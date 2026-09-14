@@ -1,0 +1,38 @@
+//! The app's Rust half, which is where the protocol lives.
+//!
+//! `mobile-app.md` §3: `tauri-plugin-blec` exposes a Rust handler as well as a
+//! JS one, and it is the *same* handler — so the radio is driven from here, by
+//! code that depends on the daemon's own `duck-ipc-proto` and `btd::framing`.
+//! The webview gets typed commands and never parses a robot reply.
+//!
+//! That is the argument for Tauri over every other cross-platform toolkit, and
+//! it is not the usual one: they all give you one codebase, only this one lets
+//! the client speak the server's own types. The property it buys is that the
+//! app cannot drift from the daemon — a protocol change fails this build the
+//! same way it fails `btd`'s routing table.
+
+mod robot;
+
+/// Run the transport spike and hand the webview what it saw.
+#[tauri::command]
+async fn probe() -> robot::Probe {
+    robot::probe().await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // `try_init` rather than `init`: a phone with Bluetooth switched off should
+    // open to a screen that says so, not fail to launch.
+    let mut app = tauri::Builder::default();
+    app = match tauri_plugin_blec::try_init() {
+        Ok(plugin) => app.plugin(plugin),
+        Err(e) => {
+            eprintln!("blec failed to initialise: {e:?}");
+            app
+        }
+    };
+
+    app.invoke_handler(tauri::generate_handler![probe])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

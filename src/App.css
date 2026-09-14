@@ -1,0 +1,149 @@
+/*
+ * Phone-shaped from the start, because the desktop window is the accident here
+ * and the phone is the target. The safe-area insets and the portrait lock are
+ * two of the things `mobile-app.md` §2 says to take from the Reachy Mini app as
+ * code rather than rediscover on a notched screen.
+ */
+
+:root {
+  --bg: #14161a;
+  --fg: #e8e6e3;
+  --dim: #8a8f98;
+  --ok: #4ade80;
+  --bad: #f87171;
+  --line: #262a31;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding-inline: 16px;
+  padding-block: calc(env(safe-area-inset-top) + 20px)
+    calc(env(safe-area-inset-bottom) + 32px);
+}
+
+h1 {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.sub {
+  margin: 4px 0 20px;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+h2 {
+  margin: 24px 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+
+.answer {
+  color: var(--fg);
+  font-size: 15px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+button {
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #3b82f6;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+button:disabled {
+  background: #2a3340;
+  color: var(--dim);
+}
+
+.error {
+  color: var(--bad);
+  font-size: 13px;
+}
+
+.robot {
+  margin: 0;
+  font-size: 14px;
+  color: var(--dim);
+}
+
+.robot strong {
+  color: var(--fg);
+  font-size: 16px;
+}
+
+.steps,
+.seen {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+
+.steps .head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+}
+
+.steps.ok,
+.steps li.ok .head span:first-child {
+  color: var(--ok);
+}
+
+.steps li.bad .head span:first-child {
+  color: var(--bad);
+}
+
+.ms {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  background: #0e1014;
+  border-radius: 6px;
+  color: var(--dim);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.seen li {
+  border-top: 1px solid var(--line);
+  padding: 7px 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.seen li.ours {
+  color: var(--fg);
+}

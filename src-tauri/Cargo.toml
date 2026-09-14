@@ -1,0 +1,74 @@
+[package]
+name = "microduck-app"
+version = "0.1.0"
+description = "The microduck phone app — the robot over BLE, from a phone"
+authors = ["Pollen Robotics"]
+edition = "2021"
+
+[lib]
+# The `_lib` suffix is Tauri's convention: the lib and the bin cannot share a
+# name on Windows (rust-lang/cargo#8519).
+name = "microduck_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# **The protocol, from the daemon rather than reimplemented.** This is the whole
+# argument for Tauri here, and it is not the usual one: every cross-platform
+# toolkit gives you one codebase, only this one lets the client speak the
+# server's own types. `docs/design/mobile-app.md` §3 in the daemon repo.
+#
+# `btd` is pulled for `framing` alone — the *client* half of the module the
+# robot chunks with, so an asymmetry between them shows up as this app not
+# working rather than as two implementations agreeing with each other. It
+# builds for iOS and Android because `bluer` sits behind
+# `cfg(target_os = "linux")` in that crate.
+#
+# It also drags `clap` and `tracing-subscriber` in for a module that needs
+# neither. Known, accepted for now: extracting `framing` into its own crate is
+# the fix, and doing it after this app exists means doing it against a real
+# list of what is actually used rather than a guess.
+#
+# No rev pinned yet. `main` is what the board runs, and a protocol change that
+# breaks this build is the signal this dependency exists to give.
+duck-ipc-proto = { git = "https://github.com/pollen-robotics/microduck" }
+btd = { git = "https://github.com/pollen-robotics/microduck" }
+
+# BLE central. Wraps `btleplug` and — the reason to use it rather than
+# `btleplug` bare — handles the Android BLE init and its runtime permissions.
+#
+# **0.14, not the 0.8 the Reachy Mini app pins, and that deletes two things it
+# has to carry.** 0.14 is built on `btleplug` 0.13, which fixed the
+# CoreBluetooth crash on connect that app vendors a patched `btleplug` for:
+# `set_characteristics` now merges instead of replacing, and the two
+# `.expect("Got descriptors for a … we don't know about")` panics are gone
+# (deviceplug/btleplug#397). 0.12 still has all three.
+#
+# And there are **no npm bindings here on purpose.** `@mnlphlp/plugin-blec` is
+# published only up to 0.12.0 while the crate is at 0.14, which is the
+# lock-step problem that app documents — and it does not reach us, because the
+# webview never touches BLE. We drive the same handler from Rust.
+tauri-plugin-blec = "0.14"
+
+# The UUID type the GATT surface is addressed by. `btd::gatt` exports the two
+# constants; this is the type they are.
+uuid = "1"
+
+# `timeout` around a reply that may never arrive, and an mpsc to carry
+# notification chunks out of the subscription callback. Tauri brings its own
+# runtime, so this is the API surface rather than a second executor.
+tokio = { version = "1", features = ["time", "sync", "macros"] }
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

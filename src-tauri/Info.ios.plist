@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Required, or the first scan kills the app rather than failing it.
+	     iOS shows this string in the permission prompt, so it is user-facing
+	     copy and not a placeholder. -->
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>microduck talks to your robot over Bluetooth — to put it on a wifi network, update it, and check that it is well.</string>
+</dict>
+</plist>
