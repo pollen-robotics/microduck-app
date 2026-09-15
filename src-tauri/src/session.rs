@@ -135,6 +135,19 @@ pub struct Session {
     /// newline and has no way to tell whose bytes are whose.
     writing: AsyncMutex<()>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
+    /// Calls that never answer and have to be re-made after every reconnect.
+    ///
+    /// **This is the update screen's whole problem.** An apply restarts `btd`
+    /// about five seconds after its reply goes out (`restart-order.md` §1), so
+    /// the link drops *during the operation the user is watching*. The session
+    /// reconnects and re-authenticates by itself, but a subscription is state
+    /// on the robot's side of a connection that no longer exists, and nothing
+    /// would ever tell the screen that its progress had stopped arriving.
+    ///
+    /// `updaterd` keeps the latest progress per component and replays it to a
+    /// new subscriber, so re-making the call is genuinely all that is needed —
+    /// the screen picks up where it left off rather than from nothing.
+    watching: Mutex<Vec<Call>>,
     next_id: AtomicU64,
     /// Set by the disconnect callback, read by the next call. A flag rather
     /// than a channel because there is exactly one consumer and it only ever
@@ -151,6 +164,7 @@ impl Session {
             link: AsyncMutex::new(None),
             writing: AsyncMutex::new(()),
             pending: Arc::new(Mutex::new(HashMap::new())),
+            watching: Mutex::new(Vec::new()),
             next_id: AtomicU64::new(1),
             dropped: Arc::new(AtomicBool::new(false)),
         }
@@ -173,6 +187,40 @@ impl Session {
     /// The ATT MTU of the live link, for the diagnostics panel.
     pub async fn mtu(&self) -> Option<u16> {
         self.link.lock().await.as_ref().map(|l| l.mtu)
+    }
+
+    /// Start a subscription: write it, and expect no reply, ever.
+    ///
+    /// A `Stream` call holds its connection open and answers nothing
+    /// (`app-path-design.md` §3.5), so waiting for one by id would time out
+    /// against a robot doing exactly what it should. Notifications arrive on
+    /// [`NOTIFY_EVENT`] like any other id-less line.
+    ///
+    /// Remembered, so a reconnect re-makes it. Idempotent: subscribing twice
+    /// leaves one subscription, because the screen that wants one does not want
+    /// to reason about how many times it has been mounted.
+    pub async fn watch(&self, call: &Call) -> Result<(), String> {
+        // **Connect first, then remember it.** The other order sends it twice
+        // whenever this is the call that opens the link: `ensure_ready` replays
+        // everything in `watching`, so a subscription registered a line earlier
+        // goes out in the replay and again in the write below.
+        self.ensure_ready().await.map_err(CallError::into_string)?;
+        {
+            let mut watching = self.watching.lock().unwrap();
+            if !watching.contains(call) {
+                watching.push(call.clone());
+            }
+        }
+        self.write(call).await.map_err(CallError::into_string)
+    }
+
+    /// Stop re-making a subscription after reconnects.
+    ///
+    /// The robot's side ends with the connection; this is only about not
+    /// resurrecting it. There is no `unsubscribe` to send and none is wanted —
+    /// `btd` would have to parse replies to know what to send it on.
+    pub fn unwatch(&self, call: &Call) {
+        self.watching.lock().unwrap().retain(|c| c != call);
     }
 
     /// Make a call, connecting and authenticating if that is what it takes.
@@ -236,6 +284,21 @@ impl Session {
         }
 
         self.emit_state(LinkState::Up);
+
+        // Re-made *after* authentication and before the caller's own request,
+        // so a screen watching an update sees progress resume without having
+        // noticed it stopped.
+        let watching = self.watching.lock().unwrap().clone();
+        for call in &watching {
+            if let Err(e) = self.write(call).await {
+                tracing_warn(&format!(
+                    "could not restore {}: {}",
+                    call.method(),
+                    e.into_string()
+                ));
+            }
+        }
+
         Ok(())
     }
 
@@ -276,6 +339,14 @@ impl Session {
         .await
     }
 
+    /// Write a request and do not wait for anything.
+    async fn write(&self, call: &Call) -> Result<(), CallError> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let line = serde_json::to_string(&Request::call(Id::Number(id), call))
+            .map_err(|e| CallError::Other(e.to_string()))?;
+        self.write_line(&line).await
+    }
+
     /// Write one request and wait for the reply carrying its id.
     ///
     /// The line is built by `proto::Request::call`, which is what every other
@@ -290,17 +361,9 @@ impl Session {
         let line = serde_json::to_string(&Request::call(Id::Number(id), call))
             .map_err(|e| CallError::Other(e.to_string()))?;
 
-        let write = {
-            let _writing = self.writing.lock().await;
-            let guard = self.link.lock().await;
-            let Some(link) = guard.as_ref() else {
-                return Err(CallError::Link("the link went away".into()));
-            };
-            link.write_line(&line).await
-        };
-        if let Err(e) = write {
+        if let Err(e) = self.write_line(&line).await {
             self.pending.lock().unwrap().remove(&id);
-            return Err(CallError::Link(e));
+            return Err(e);
         }
 
         match tokio::time::timeout(budget(call), rx).await {
@@ -317,6 +380,16 @@ impl Session {
                 )))
             }
         }
+    }
+
+    /// Put one line on the wire, holding the write lock for its chunks only.
+    async fn write_line(&self, line: &str) -> Result<(), CallError> {
+        let _writing = self.writing.lock().await;
+        let guard = self.link.lock().await;
+        let Some(link) = guard.as_ref() else {
+            return Err(CallError::Link("the link went away".into()));
+        };
+        link.write_line(line).await.map_err(CallError::Link)
     }
 
     /// Forget the link without touching which robot we are bound to.
@@ -408,3 +481,12 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<link::Advertised>, St
 #[cfg(all(test, feature = "mock"))]
 #[path = "session/tests.rs"]
 mod tests;
+
+/// A warning the app has nowhere better to put yet.
+///
+/// The Rust side has no logging set up — a phone has no terminal to read it in,
+/// and wiring one is its own decision. Until then this is honest about being a
+/// placeholder rather than pretending a dropped error was handled.
+fn tracing_warn(message: &str) {
+    eprintln!("microduck: {message}");
+}

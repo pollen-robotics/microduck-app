@@ -82,3 +82,60 @@ export const onLinkState = (fn: (state: LinkState) => void) =>
  */
 export const onNotification = (fn: (value: unknown) => void) =>
   listen<unknown>('robot-notification', (e) => fn(e.payload));
+
+// ── updates ──────────────────────────────────────────────────────────────────
+
+/** Mirrors `duck_ipc_proto::Phase`. */
+export type Phase =
+  | 'idle' | 'preflight' | 'checking' | 'downloading' | 'verifying' | 'extracting'
+  | 'running_pre_hook' | 'swapping' | 'running_post_hook' | 'applying'
+  | 'health_gate' | 'committing' | 'rolling_back';
+
+/** Mirrors `duck_ipc_proto::Progress`, the payload of a progress notification. */
+export type Progress = {
+  component: string;
+  phase: Phase;
+  /** 0-100 for downloads, `null` for phases with nothing to measure. */
+  percent: number | null;
+  detail: string | null;
+};
+
+/** Mirrors `duck_ipc_proto::ComponentStatus`. */
+export type ComponentStatus = {
+  component: string;
+  installed: string | null;
+  phase: Phase;
+  /** `null` when no health probe is configured. */
+  healthy: boolean | null;
+  pinned: string | null;
+};
+
+/** Mirrors `duck_ipc_proto::CheckResult`, which is a tagged union on `state`. */
+export type CheckResult =
+  | { state: 'up_to_date'; installed: string }
+  | { state: 'available'; installed: string | null; candidate: string; mandatory: boolean; changelog: string | null }
+  | { state: 'incompatible'; candidate: string; reason: string }
+  | { state: string; [k: string]: unknown };
+
+/** Mirrors `duck_ipc_proto::InstalledRelease`. */
+export type InstalledRelease = {
+  version: string;
+  active: boolean;
+  golden: boolean;
+  source_revision: string | null;
+};
+
+export const updateStatus = () => invoke<ComponentStatus[]>('update_status');
+export const updateCheck = () => invoke<CheckResult>('update_check');
+export const updateApply = () => invoke<unknown>('update_apply');
+export const updateWatch = () => invoke<void>('update_watch');
+export const updateUnwatch = () => invoke<void>('update_unwatch');
+export const updateInstalled = () => invoke<InstalledRelease[]>('update_installed');
+export const updateRollback = () => invoke<unknown>('update_rollback');
+
+/** An `update.progress` notification, picked out of the id-less stream. */
+export const onProgress = (fn: (p: Progress) => void) =>
+  onNotification((value) => {
+    const line = value as { method?: string; params?: Progress };
+    if (line?.method === 'update.progress' && line.params) fn(line.params);
+  });

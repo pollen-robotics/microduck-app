@@ -230,3 +230,42 @@ input {
   color: var(--fg);
   font-size: 16px; /* 16px or iOS zooms the page on focus. */
 }
+
+/* A download's progress. Only downloads have a percentage; every other phase
+   is a name, so there is no bar to draw and none is drawn. */
+.bar {
+  height: 4px;
+  margin: 8px 0;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+  transition: width 0.3s ease;
+}
+
+nav {
+  display: flex;
+  gap: 6px;
+  margin: 14px 0 4px;
+}
+
+nav button {
+  flex: 1;
+  padding: 9px;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+nav button[aria-current='true'] {
+  border-color: transparent;
+  background: #222834;
+  color: var(--fg);
+}

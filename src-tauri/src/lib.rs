@@ -55,6 +55,13 @@ pub fn run() {
             commands::net_scan,
             commands::net_connect,
             commands::net_forget,
+            commands::update_status,
+            commands::update_check,
+            commands::update_apply,
+            commands::update_watch,
+            commands::update_unwatch,
+            commands::update_installed,
+            commands::update_rollback,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

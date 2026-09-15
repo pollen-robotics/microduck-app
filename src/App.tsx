@@ -9,12 +9,16 @@
 
 import { useEffect, useState } from 'react';
 import Robots from './screens/Robots';
+import Update from './screens/Update';
 import Wifi from './screens/Wifi';
 import { linkMtu, onLinkState, type Advertised, type LinkState } from './robot/api';
 import './App.css';
 
+type Tab = 'wifi' | 'update';
+
 export default function App() {
   const [robot, setRobot] = useState<Advertised | null>(null);
+  const [tab, setTab] = useState<Tab>('wifi');
   const [link, setLink] = useState<LinkState>('down');
   const [mtu, setMtu] = useState<number | null>(null);
 
@@ -47,7 +51,15 @@ export default function App() {
             {link === 'connecting' && 'connecting…'}
             {link === 'down' && 'not connected — the next action will connect'}
           </p>
-          <Wifi />
+          <nav>
+            <button aria-current={tab === 'wifi'} onClick={() => setTab('wifi')}>
+              wifi
+            </button>
+            <button aria-current={tab === 'update'} onClick={() => setTab('update')}>
+              update
+            </button>
+          </nav>
+          {tab === 'wifi' ? <Wifi /> : <Update />}
         </>
       )}
     </main>

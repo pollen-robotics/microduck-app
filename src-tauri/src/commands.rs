@@ -8,7 +8,11 @@
 //! The list is short on purpose and will grow one call at a time. What BLE may
 //! carry is `btd/src/route.rs` and nothing here widens it.
 
-use duck_ipc_proto::{Call, NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult};
+use duck_ipc_proto::{
+    ApplyOptions, ApplyParams, Call, CheckResult, ComponentId, ComponentParams, ComponentStatus,
+    InstalledRelease, NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult,
+    Target,
+};
 use serde_json::Value;
 use tauri::State;
 
@@ -124,4 +128,100 @@ pub async fn net_connect(
 #[tauri::command]
 pub async fn net_forget(ssid: String, session: State<'_, Session>) -> Result<Value, String> {
     result_of(session.call(&Call::NetForget(NetForgetParams { ssid })).await?)
+}
+
+// ── updates, which is what the app is for ────────────────────────────────────
+//
+// `docs/project/roadmap.md` M6 is "a non-developer updates the robot from the
+// phone", and `docs/project/update-over-ble.md` is what driving this path
+// turned up when `duckctl` did it first. Everything below is one of the calls
+// that page names.
+
+/// The component every one of these is about.
+///
+/// One string, in one place. `daemon` is the only component an app has any
+/// business updating — the policies and the detector have their own paths and
+/// their own screens to come.
+fn daemon() -> ComponentId {
+    ComponentId::new("daemon")
+}
+
+/// Where the robot is now: version, phase, whether its health probe passes.
+#[tauri::command]
+pub async fn update_status(session: State<'_, Session>) -> Result<Vec<ComponentStatus>, String> {
+    typed(session.call(&Call::Status).await?)
+}
+
+/// Is there something newer? Reaches the network, so it is on the slow lane and
+/// gets a slow budget.
+#[tauri::command]
+pub async fn update_check(session: State<'_, Session>) -> Result<CheckResult, String> {
+    typed(
+        session
+            .call(&Call::Check(ComponentParams { component: daemon() }))
+            .await?,
+    )
+}
+
+/// Install the newest release.
+///
+/// **The reply comes back before the robot is done**, and then `btd` restarts
+/// about five seconds later (`restart-order.md` §1) — so the link drops
+/// underneath whoever tapped this. That is expected, and the session
+/// re-subscribes on its own; see `Session::watching`.
+#[tauri::command]
+pub async fn update_apply(session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::Apply(ApplyParams {
+                component: daemon(),
+                target: Target::Latest,
+                options: ApplyOptions::default(),
+            }))
+            .await?,
+    )
+}
+
+/// Ask for progress notifications, and keep asking after every reconnect.
+///
+/// Answers nothing by design, so this returns as soon as the request is on the
+/// wire. Progress arrives on the `robot-notification` event.
+#[tauri::command]
+pub async fn update_watch(session: State<'_, Session>) -> Result<(), String> {
+    session.watch(&Call::Subscribe).await
+}
+
+/// Stop restoring the subscription after reconnects, when a screen goes away.
+#[tauri::command]
+pub async fn update_unwatch(session: State<'_, Session>) -> Result<(), String> {
+    session.unwatch(&Call::Subscribe);
+    Ok(())
+}
+
+/// Releases already on the board — what `rollback` and `select` can reach
+/// without downloading anything.
+#[tauri::command]
+pub async fn update_installed(
+    session: State<'_, Session>,
+) -> Result<Vec<InstalledRelease>, String> {
+    typed(
+        session
+            .call(&Call::ListInstalled(ComponentParams { component: daemon() }))
+            .await?,
+    )
+}
+
+/// Back to the release that ran before this one.
+///
+/// Routed over BLE deliberately (`btd/src/route.rs`): the engine reverts a
+/// release that fails its health gate on its own, but a release that installs,
+/// passes, and then behaves *worse* is reverted by a person — and the person is
+/// holding a phone and has no ssh.
+#[tauri::command]
+pub async fn update_rollback(session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::Rollback(ComponentParams { component: daemon() }))
+            .await?,
+    )
 }

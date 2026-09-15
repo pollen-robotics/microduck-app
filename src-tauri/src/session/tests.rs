@@ -348,3 +348,86 @@ async fn an_id_less_line_is_a_notification_and_never_a_reply() {
     assert_eq!(result.get("result").and_then(|r| r.get("state")), Some(&json!("connected")));
     assert_eq!(events.notifications().len(), 1, "the id-less line should have been an event");
 }
+
+#[tokio::test]
+async fn a_subscription_is_remade_after_the_reconnect_it_causes() {
+    let _guard = serial();
+    let world = MockWorld::global();
+    clear(world);
+    let mut robot = FakeRobot::new(a_robot(world));
+    let methods = robot.methods();
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    session.bind(&discover().await).await;
+
+    // `update.subscribe` holds its connection and answers nothing — the Stream
+    // lane (`app-path-design.md` §3.5). Waiting for a reply by id would time
+    // out against a robot behaving correctly.
+    let answer = |method: &str| -> Option<Value> {
+        (method != "update.subscribe").then(|| json!({}))
+    };
+
+    let watched = with_robot(&mut robot, answer, session.watch(&Call::Subscribe)).await;
+    assert!(watched.is_ok(), "subscribe failed: {watched:?}");
+
+    // **This is what an update does to its own connection.** `btd` restarts
+    // about five seconds after the apply's reply goes out, so the link dies
+    // under the screen that is watching the progress.
+    assert!(robot.device.drop_link(), "the link should have been up");
+
+    let after = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
+    assert!(after.is_ok(), "the session did not recover: {after:?}");
+
+    // Asked for again without the screen knowing. `updaterd` replays the latest
+    // progress to a new subscriber, so this is genuinely all it takes for the
+    // progress bar to resume rather than stop silently at whatever it reached.
+    let asked = methods.lock().unwrap().clone();
+    assert_eq!(asked.iter().filter(|m| *m == "update.subscribe").count(), 2);
+
+    // And re-made *after* the PIN, not before: §3.2 discards the session with
+    // the peer, so a subscription sent first would be refused.
+    let second_auth = asked
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| *m == "system.authenticate")
+        .nth(1)
+        .map(|(i, _)| i)
+        .expect("expected a second authentication");
+    let second_watch = asked
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| *m == "update.subscribe")
+        .nth(1)
+        .map(|(i, _)| i)
+        .expect("expected a second subscribe");
+    assert!(second_watch > second_auth);
+}
+
+#[tokio::test]
+async fn unwatching_stops_it_coming_back() {
+    let _guard = serial();
+    let world = MockWorld::global();
+    clear(world);
+    let mut robot = FakeRobot::new(a_robot(world));
+    let methods = robot.methods();
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    session.bind(&discover().await).await;
+
+    let answer = |method: &str| -> Option<Value> {
+        (method != "update.subscribe").then(|| json!({}))
+    };
+    let _ = with_robot(&mut robot, answer, session.watch(&Call::Subscribe)).await;
+    session.unwatch(&Call::Subscribe);
+
+    assert!(robot.device.drop_link());
+    let after = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
+    assert!(after.is_ok());
+
+    // A screen that has gone away does not get its subscription resurrected on
+    // its behalf — the robot would send progress nobody is rendering.
+    assert_eq!(
+        methods.lock().unwrap().iter().filter(|m| *m == "update.subscribe").count(),
+        1
+    );
+}
