@@ -258,10 +258,11 @@ async fn the_first_call_authenticates_before_it_asks_anything() {
     assert!(out.is_ok(), "call failed: {out:?}");
 
     // **The order is the assertion.** §3.2 discards the session with the peer,
-    // so anything asked before the PIN would be refused.
+    // so anything asked before the PIN would be refused — including `hello`,
+    // which is why the greeting comes second despite being the introduction.
     assert_eq!(
         *methods.lock().unwrap(),
-        vec!["system.authenticate", "net.status"]
+        vec!["system.authenticate", "hello", "net.status"]
     );
     assert_eq!(events.states(), vec![LinkState::Connecting, LinkState::Up]);
 }
@@ -482,4 +483,34 @@ async fn unwatching_stops_it_coming_back() {
             .count(),
         1
     );
+}
+
+#[tokio::test]
+async fn a_robot_that_will_not_say_hello_is_still_served() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    clear(world);
+    let mut robot = FakeRobot::new(a_robot(world));
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    session.bind(&discover().await).await;
+
+    // An older robot that does not know `hello`. **This must not be fatal.**
+    // `app-path-design.md` §3: a version difference says the two peers were not
+    // built together, not which calls stop working — and refusing here would
+    // refuse calls the robot answers perfectly well, over the transport that
+    // exists for a robot with no network.
+    let answer = |method: &str| -> Option<Value> { (method != "hello").then(|| json!({})) };
+
+    let out = tokio::time::timeout(
+        Duration::from_secs(60),
+        with_robot(&mut robot, answer, session.call(&Call::NetStatus)),
+    )
+    .await
+    .expect("the session hung waiting for a greeting it should not need");
+    assert!(
+        out.is_ok(),
+        "an unanswered hello must not cost the session: {out:?}"
+    );
+    assert!(session.greeting().is_none());
 }

@@ -102,15 +102,19 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
-
-      # Tauri needs the NDK explicitly; the runner ships one but does not point
-      # at it. Taking the highest installed version rather than pinning one,
-      # because a pin here rots silently when the image moves on.
+      # No `setup-android`: the runner image already ships the SDK and an NDK,
+      # and that action fails trying to install a legacy `tools` package Google
+      # no longer publishes. Using what is there is both simpler and one less
+      # thing to break when the image moves.
+      #
+      # Tauri needs the NDK named explicitly. Highest installed rather than a
+      # pinned version, because a pin rots silently when the image moves on.
       - name: Find the NDK
         run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
           NDK_ROOT=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
           echo "NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+          echo "using NDK at $NDK_ROOT"
 
       - run: npm ci
 
