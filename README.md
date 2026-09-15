@@ -47,11 +47,23 @@ the Pollen Robotics team, and `tauri ios init` bakes it into the generated
 Xcode project. Without it Xcode refuses the build with *"Signing for
 microduck-app_iOS requires a development team"*.
 
-There is **one manual step in Xcode** that cannot be put in a config file:
-select the project, then General → Frameworks, Libraries and Embedded Content,
-and add **CoreBluetooth**. Without it the app builds and then finds no adapter.
-`src-tauri/gen/apple/` is generated but not ignored, so committing it after that
-step is what keeps the next person from repeating it.
+**There is no manual Xcode step.** The plugin's README says to add the
+CoreBluetooth framework by hand in the project settings; `bundle.iOS.frameworks`
+does it instead, and `otool -L` on the built binary confirms it is linked.
+`NSBluetoothAlwaysUsageDescription` comes from `src-tauri/Info.ios.plist`, which
+the CLI merges into the generated `Info.plist` at build time — not at `init`, so
+do not go looking for it in the freshly generated project.
+
+Everything under `src-tauri/gen/apple/` therefore reproduces from those two
+files and is gitignored. Delete it and re-run `ios init` whenever the config
+changes: the team and the framework are baked into the Xcode project at
+generation time, so an already-generated project will not pick them up.
+
+To check the toolchain without a phone:
+
+```bash
+npm run tauri ios build -- --debug --target aarch64-sim --no-sign
+```
 
 Android needs a JDK and the Android SDK, neither of which is required for
 anything yet.
