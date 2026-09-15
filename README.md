@@ -19,14 +19,20 @@ be thrown away once they are answered (§6 of that page).
 
 ## Running it
 
-On a desktop, which exercises everything except the phone's Bluetooth stack:
+First, in any fresh clone — `node_modules` is not in the repo, and the `tauri`
+command every script below shells out to lives in it:
 
 ```bash
 npm install
+```
+
+On a desktop, which exercises everything except the phone's Bluetooth stack:
+
+```bash
 npm run tauri dev
 ```
 
-On an iPhone:
+On an iPhone, once per clone:
 
 ```bash
 npm run tauri ios init
@@ -36,10 +42,16 @@ npm run tauri ios init
 npm run ios:dev
 ```
 
-`ios init` is once per checkout. After it, Xcode opens and there is **one
-manual step** that cannot be scripted: select the project, then General →
-Frameworks, Libraries and Embedded Content, and add **CoreBluetooth**. Without
-it the app builds and then finds no adapter.
+Signing is already set: `bundle.iOS.developmentTeam` in `tauri.conf.json` is
+the Pollen Robotics team, and `tauri ios init` bakes it into the generated
+Xcode project. Without it Xcode refuses the build with *"Signing for
+microduck-app_iOS requires a development team"*.
+
+There is **one manual step in Xcode** that cannot be put in a config file:
+select the project, then General → Frameworks, Libraries and Embedded Content,
+and add **CoreBluetooth**. Without it the app builds and then finds no adapter.
+`src-tauri/gen/apple/` is generated but not ignored, so committing it after that
+step is what keeps the next person from repeating it.
 
 Android needs a JDK and the Android SDK, neither of which is required for
 anything yet.
