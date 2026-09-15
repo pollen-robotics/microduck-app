@@ -1,0 +1,67 @@
+# What has to hold before anything is pushed.
+#
+# **macOS, not Linux, and that is a deliberate cost.** A Linux runner is cheaper
+# and would check the same Rust logic — but it would also compile `bluer` and a
+# vendored libdbus, because `btd` gates its radio on `cfg(target_os = "linux")`
+# and our dependency on it is for `framing` alone. More to the point, the build
+# that matters for this repo is the one that produces an iPhone app, and only a
+# macOS runner can tell us that `aarch64-apple-ios` still compiles. That is the
+# failure most likely to arrive silently, from a dependency rather than from
+# anything anybody wrote here.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Warnings are errors, the same as the daemon repo. The alternative is a lint
+# nobody reads and a clippy run that means nothing.
+env:
+  RUSTFLAGS: -D warnings
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          # The target this app actually ships to. Checked below, because a
+          # dependency that does not build for iOS is not something to discover
+          # while plugging in a phone.
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # The frontend first: it is seconds, and `tauri-build` wants `dist/` to
+      # exist before the Rust side will configure.
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+      - run: cargo fmt --check
+        working-directory: src-tauri
+
+      # **`--features mock` matters here.** Without it the test modules are not
+      # compiled at all, so their lints are not checked — which is exactly how
+      # seven `MutexGuard` held across an await reached `main` once.
+      - run: cargo clippy --all-targets --features mock
+        working-directory: src-tauri
+
+      - run: cargo test --features mock
+        working-directory: src-tauri
+
+      # The one thing a Linux runner could not do for us.
+      - run: cargo check --target aarch64-apple-ios
+        working-directory: src-tauri
