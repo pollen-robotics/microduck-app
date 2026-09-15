@@ -301,6 +301,29 @@ export type Fetched = {
   description: string | null;
 };
 
+/** Mirrors `duck_ipc_proto::SkillParams`. The same shape read and written, so
+ *  a client can list, change one field and send it back. */
+export type Skill = {
+  name: string;
+  path?: string | null;
+  /** Seconds it runs. */
+  duration?: number | null;
+};
+
+/** Mirrors `duck_ipc_proto::SkillsResult`. **Both lists matter**: `built_in`
+ *  names `robot.do` answers to that the daemon drives itself, so they are not
+ *  in the editable table and cannot be edited — but a robot can do them. */
+export type Skills = { skills: Skill[]; built_in: string[] };
+
+/** Mirrors `duck_ipc_proto::IntentResult`. `accepted: false` with a reason is
+ *  an answer — a robot whose control loop is not running says so. */
+export type Intent = { accepted: boolean; reason?: string | null };
+
+export const robotSkills = () => invoke<Skills>('robot_skills');
+
+/** **The robot moves when this succeeds.** */
+export const robotDo = (skill: string) => invoke<Intent>('robot_do', { skill });
+
 export const robotPolicies = () => invoke<Policies>('robot_policies');
 export const policyCheck = () => invoke<PolicyCheck>('policy_check');
 export const policyInstall = (version?: string) =>

@@ -1,5 +1,6 @@
 /**
- * What the robot walks with, and trying somebody else's.
+ * What the robot does with its body: the things you can ask it to do, and what
+ * it walks with.
  *
  * `btd/src/route.rs` is careful about why this is allowed over a radio at all,
  * and the reasoning is worth keeping next to the screen that acts on it: what
@@ -30,11 +31,14 @@ import {
   policySearch,
   resetAllPolicies,
   resetSlot,
+  robotDo,
   robotPolicies,
+  robotSkills,
   type Fetched,
   type Policies,
   type PolicyCheck,
   type PolicyHit,
+  type Skills,
 } from '../robot/api';
 
 export default function Gaits() {
@@ -43,6 +47,8 @@ export default function Gaits() {
   const [query, setQuery] = useState('microduck');
   const [hits, setHits] = useState<PolicyHit[] | null>(null);
   const [fetched, setFetched] = useState<Fetched | null>(null);
+  const [skills, setSkills] = useState<Skills | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +57,25 @@ export default function Gaits() {
     setError(null);
     try {
       setPolicies(await robotPolicies());
+      setSkills(await robotSkills());
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Ask for a skill. The robot moves if it says yes. */
+  async function ask(name: string) {
+    setBusy(name);
+    setError(null);
+    setSaid(null);
+    try {
+      const answer = await robotDo(name);
+      // `accepted: false` is an answer rather than a failure — a control loop
+      // that is not running, or a skill already under way. Worth showing as
+      // the robot's own words rather than as an error.
+      setSaid(answer.accepted ? `${name} — off it goes` : (answer.reason ?? `${name} was refused`));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -75,8 +100,38 @@ export default function Gaits() {
     }
   }
 
+  // Both lists: the editable table, and the ones the daemon drives itself.
+  // A robot can do both and a client showing only the first hides half of it.
+  const askable = [
+    ...(skills?.skills.map((s) => s.name) ?? []),
+    ...(skills?.built_in ?? []),
+  ];
+
   return (
     <>
+      <h2>ask it to do something</h2>
+      {policies && !policies.enabled && (
+        <p className="sub">
+          The control loop is not running, so nothing will happen — the robot
+          will say so rather than move.
+        </p>
+      )}
+      <p className="sub">
+        It moves when you tap. Give it room, and put it somewhere it can fall
+        without hitting anything.
+      </p>
+      <div className="slots">
+        {askable.map((name) => (
+          <button key={name} disabled={!!busy} onClick={() => void ask(name)}>
+            {busy === name ? '…' : name}
+          </button>
+        ))}
+      </div>
+      {askable.length === 0 && skills && (
+        <p className="sub">This robot has no skills configured.</p>
+      )}
+      {said && <p className="sub">{said}</p>}
+
       <h2>what it walks with</h2>
       {policies && (
         <p className="robot">

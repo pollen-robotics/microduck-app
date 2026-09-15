@@ -82,6 +82,8 @@ pub fn run() {
             commands::load_policy,
             commands::reset_slot,
             commands::reset_all_policies,
+            commands::robot_skills,
+            commands::robot_do,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

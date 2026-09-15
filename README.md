@@ -90,8 +90,9 @@ anything yet.
 | `src-tauri/src/commands.rs` | The short list the webview may call |
 | `src/screens/` | The screens, which render results and parse nothing |
 
-Six screens: the robot itself (health, daemons, renaming, restart), wifi, gaits,
-update, logs, and the Hugging Face account.
+Six screens: the robot itself (health, daemons, renaming, restart), moves (ask
+it to do a skill, and what it walks with), wifi, update, logs, and the Hugging
+Face account.
 
 The app opens on the robot it was last used with. The **serial** is the
 identity — it is the only handle that survives both a rename and a change of

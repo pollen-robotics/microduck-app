@@ -10,11 +10,11 @@
 
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, ApplyOptions, ApplyParams, Call, CheckResult,
-    ComponentId, ComponentParams, ComponentStatus, HealthResult, InstalledRelease,
-    LoadPolicyParams, LogsParams, LogsResult, NetConnectParams, NetForgetParams, NetScanResult,
-    NetStatusResult, PoliciesResult, PolicyCheckResult, PolicyFetchParams, PolicyFetchResult,
-    PolicyInstallParams, PolicySearchParams, PolicySearchResult, ServiceUnit, SetNameParams,
-    SetNameResult, SystemInfoResult, Target, MAX_LOG_LINES,
+    ComponentId, ComponentParams, ComponentStatus, DoParams, HealthResult, InstalledRelease,
+    IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams, NetForgetParams,
+    NetScanResult, NetStatusResult, PoliciesResult, PolicyCheckResult, PolicyFetchParams,
+    PolicyFetchResult, PolicyInstallParams, PolicySearchParams, PolicySearchResult, ServiceUnit,
+    SetNameParams, SetNameResult, SkillsResult, SystemInfoResult, Target, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -693,4 +693,40 @@ pub async fn reset_all_policies(session: State<'_, Session>) -> Result<Value, St
             .call(&Call::RobotLoadPolicy(LoadPolicyParams::default()))
             .await?,
     )
+}
+
+// ── asking the robot to do something ─────────────────────────────────────────
+//
+// **A skill is not teleop**, and `btd/src/route.rs` says it sat in that group
+// for longer than it deserved. It is one request — "do the bow" — not fifty a
+// second, so the notification budget and the latency argument that keep
+// `robot.move` off the radio simply do not reach it. Nor does it need a control
+// link at all: the deadman zeroes the twist by itself, so a robot with nothing
+// driving it stands still and bows.
+
+/// Everything this robot can be asked to do.
+///
+/// **Two lists, and a client needs both.** `skills` is the editable table, and
+/// `built_in` names the ones the daemon drives itself — `ground_pick` writes a
+/// scripted phase, `sit_toggle` is latched — which `robot.do` answers to but
+/// which do not appear in the table. Showing only the first would hide half of
+/// what a robot can do.
+#[tauri::command]
+pub async fn robot_skills(session: State<'_, Session>) -> Result<SkillsResult, String> {
+    typed(session.call(&Call::RobotSkills).await?)
+}
+
+/// Ask for one.
+///
+/// **The robot moves when this succeeds**, which is the whole reason the screen
+/// above it says so before the tap rather than after.
+///
+/// `accepted: false` with a reason is an answer, not a failure — a robot whose
+/// control loop is not running, or which is already mid-skill, says so. An
+/// unknown name is refused with the names it does know, the same shape as a bad
+/// policy slot, so a stale list in the app produces a useful sentence rather
+/// than a shrug.
+#[tauri::command]
+pub async fn robot_do(skill: String, session: State<'_, Session>) -> Result<IntentResult, String> {
+    typed(session.call(&Call::RobotDo(DoParams { skill })).await?)
 }
