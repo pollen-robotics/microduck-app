@@ -14,6 +14,7 @@
 
 import { useEffect, useState } from 'react';
 import Account from './screens/Account';
+import Gaits from './screens/Gaits';
 import HealthScreen from './screens/Health';
 import LogsScreen from './screens/Logs';
 import Robots from './screens/Robots';
@@ -30,7 +31,7 @@ import {
 } from './robot/api';
 import './App.css';
 
-const TABS = ['robot', 'wifi', 'update', 'logs', 'account'] as const;
+const TABS = ['robot', 'wifi', 'gaits', 'update', 'logs', 'account'] as const;
 type Tab = (typeof TABS)[number];
 
 /** Whichever robot the app is pointed at, however it got there. */
@@ -111,6 +112,7 @@ export default function App() {
           </nav>
           {tab === 'robot' && <HealthScreen />}
           {tab === 'wifi' && <Wifi />}
+          {tab === 'gaits' && <Gaits />}
           {tab === 'update' && <Update />}
           {tab === 'logs' && <LogsScreen />}
           {tab === 'account' && <Account />}

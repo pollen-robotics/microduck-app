@@ -76,6 +76,14 @@ export const systemInfo = () => invoke<SystemInfo>('system_info');
 export const robotHealth = () => invoke<Health>('robot_health');
 export const systemServices = () => invoke<ServiceUnit[]>('system_services');
 
+/** `name` as *stored*, which may be a trimmed version of what was sent — show
+ *  this rather than the input. */
+export const setName = (name: string) => invoke<{ name: string }>('set_name', { name });
+
+/** Restarts the robot. The link goes with it; the session reconnects when it
+ *  comes back, the same as through an update. */
+export const systemReboot = () => invoke<unknown>('system_reboot');
+
 // ── account ──────────────────────────────────────────────────────────────────
 
 /** Mirrors `duck_ipc_proto::AccountLoginResult`. */
@@ -241,3 +249,69 @@ export type Remembered = {
 export const rememberedRobot = () => invoke<Remembered | null>('remembered_robot');
 export const resumeRobot = () => invoke<void>('resume_robot');
 export const forgetRobot = () => invoke<void>('forget_robot');
+
+// ── gaits ────────────────────────────────────────────────────────────────────
+
+/** Mirrors `duck_ipc_proto::PolicySlot`. */
+export type PolicySlot = {
+  /** `"walk"`, `"stand"`, … */
+  slot: string;
+  /** The file running in it. Absent means the slot is empty — a capability this
+   *  robot does not have, rather than a fault. */
+  path: string | null;
+  /** `"official"`, `"community"` or `"local"`. A string rather than an enum so
+   *  a client older than an origin reports it verbatim instead of failing. */
+  origin: string | null;
+  /** Config overrides this slot, rather than it resolving to the mode default. */
+  overridden: boolean;
+  /** Why the slot is not running what was asked of it — an override that failed
+   *  to load, with `path` naming what is actually running instead. */
+  error: string | null;
+};
+
+/** Mirrors `duck_ipc_proto::PoliciesResult`. */
+export type Policies = { mode: string; enabled: boolean; slots: PolicySlot[] };
+
+/** Mirrors `duck_ipc_proto::PolicySearchHit`. */
+export type PolicyHit = {
+  id: string;
+  origin: string;
+  likes: number | null;
+  downloads: number | null;
+};
+
+/** Mirrors `duck_ipc_proto::PolicyCheckResult`, for the official set. */
+export type PolicyCheck = {
+  repo: string | null;
+  installed: string | null;
+  available: string | null;
+  versions: string[];
+  unreachable: string | null;
+};
+
+/** Mirrors `duck_ipc_proto::PolicyFetchResult`. Downloaded, not yet running. */
+export type Fetched = {
+  path: string;
+  repo: string;
+  revision: string;
+  commit: string | null;
+  file: string;
+  origin: string;
+  name: string | null;
+  description: string | null;
+};
+
+export const robotPolicies = () => invoke<Policies>('robot_policies');
+export const policyCheck = () => invoke<PolicyCheck>('policy_check');
+export const policyInstall = (version?: string) =>
+  invoke<unknown>('policy_install', { version: version ?? null });
+export const policySearch = (query: string) =>
+  invoke<{ models: PolicyHit[] }>('policy_search', { query });
+export const policyFetch = (repo: string, revision?: string) =>
+  invoke<Fetched>('policy_fetch', { repo, revision: revision ?? null });
+
+/** **Persists** — this is what the robot boots into, not a try-until-reboot. */
+export const loadPolicy = (slot: string, path: string) =>
+  invoke<unknown>('load_policy', { slot, path });
+export const resetSlot = (slot: string) => invoke<unknown>('reset_slot', { slot });
+export const resetAllPolicies = () => invoke<unknown>('reset_all_policies');

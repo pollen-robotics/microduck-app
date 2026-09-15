@@ -21,7 +21,9 @@
 import { useEffect, useState } from 'react';
 import {
   robotHealth,
+  setName,
   systemInfo,
+  systemReboot,
   systemServices,
   type Health,
   type ServiceUnit,
@@ -42,6 +44,8 @@ export default function HealthScreen() {
   const [services, setServices] = useState<ServiceUnit[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [confirmReboot, setConfirmReboot] = useState(false);
 
   async function refresh() {
     setBusy(true);
@@ -64,6 +68,37 @@ export default function HealthScreen() {
     void refresh();
   }, []);
 
+  async function rename(to: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      // The robot stores a trimmed version and says so, so the reply is what
+      // gets shown — echoing the input would show a name it does not have.
+      const stored = await setName(to.trim());
+      setInfo((was) => (was ? { ...was, name: stored.name } : was));
+      setRenaming(null);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reboot() {
+    setBusy(true);
+    setError(null);
+    setConfirmReboot(false);
+    try {
+      await systemReboot();
+    } catch (e) {
+      // The robot going away *is* the reply here, so a link error is the
+      // expected outcome rather than a failure worth showing.
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <h2>this robot</h2>
@@ -74,6 +109,38 @@ export default function HealthScreen() {
           up {uptime(info.uptime_seconds)}
           {info.serial && ` · serial ${info.serial}`}
         </p>
+      )}
+
+      {info && renaming === null && (
+        <button className="quiet" onClick={() => setRenaming(info.name)}>
+          Rename this robot
+        </button>
+      )}
+
+      {renaming !== null && (
+        <div className="ask">
+          <p className="row-sub">
+            Three robots in a list all have names like <code>duck-c51b</code>,
+            and none of them says which one is in front of you. Calling yours
+            something is the cheapest fix there is.
+          </p>
+          <input
+            value={renaming}
+            autoFocus
+            maxLength={40}
+            onChange={(e) => setRenaming(e.target.value)}
+          />
+          <button disabled={busy || renaming.trim().length === 0} onClick={() => void rename(renaming)}>
+            {busy ? 'renaming…' : 'Rename'}
+          </button>
+          <button className="quiet" onClick={() => setRenaming(null)}>
+            Cancel
+          </button>
+          <p className="row-sub">
+            The name in a scan list follows within a few seconds — the robot
+            re-reads it rather than being told.
+          </p>
+        </div>
       )}
 
       <h2>health</h2>
@@ -140,6 +207,27 @@ export default function HealthScreen() {
       <button className="quiet" onClick={refresh} disabled={busy}>
         {busy ? 'reading…' : 'Refresh'}
       </button>
+
+      <h2>restart</h2>
+      {confirmReboot ? (
+        <div className="ask">
+          <p className="row-sub">
+            The robot restarts and this app loses it for a minute or so, then
+            picks it up again. Nothing is discarded — settings, wifi and the
+            installed release all survive.
+          </p>
+          <button disabled={busy} onClick={() => void reboot()}>
+            {busy ? 'restarting…' : 'Restart the robot'}
+          </button>
+          <button className="quiet" onClick={() => setConfirmReboot(false)}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button className="quiet" onClick={() => setConfirmReboot(true)} disabled={busy}>
+          Restart the robot
+        </button>
+      )}
     </>
   );
 }

@@ -10,9 +10,11 @@
 
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, ApplyOptions, ApplyParams, Call, CheckResult,
-    ComponentId, ComponentParams, ComponentStatus, HealthResult, InstalledRelease, LogsParams,
-    LogsResult, NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, ServiceUnit,
-    SystemInfoResult, Target, MAX_LOG_LINES,
+    ComponentId, ComponentParams, ComponentStatus, HealthResult, InstalledRelease,
+    LoadPolicyParams, LogsParams, LogsResult, NetConnectParams, NetForgetParams, NetScanResult,
+    NetStatusResult, PoliciesResult, PolicyCheckResult, PolicyFetchParams, PolicyFetchResult,
+    PolicyInstallParams, PolicySearchParams, PolicySearchResult, ServiceUnit, SetNameParams,
+    SetNameResult, SystemInfoResult, Target, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -330,6 +332,45 @@ pub async fn update_rollback(session: State<'_, Session>) -> Result<Value, Strin
     )
 }
 
+/// Give the robot a name.
+///
+/// **Renaming from the app is the reason this method exists** (`route.rs`), and
+/// it is the user-side answer to a problem §8.2 leaves open: three robots in a
+/// list have three distinct derived names, and none of them says which one is
+/// in your hands. Nothing in the tree can make a robot wave yet — but somebody
+/// who calls theirs "kitchen" has solved their own version of the problem, and
+/// that costs no hardware.
+///
+/// **Show what comes back, not what was sent.** The robot stores a trimmed
+/// version and the reply says so; a screen that echoed the input would show a
+/// name the robot does not have.
+///
+/// The advertisement follows within a few seconds — `btd` polls `configd`
+/// rather than watching for this call, so the name in a scan list is eventually
+/// the new one without anything here having to arrange it.
+#[tauri::command]
+pub async fn set_name(name: String, session: State<'_, Session>) -> Result<SetNameResult, String> {
+    typed(
+        session
+            .call(&Call::SystemSetName(SetNameParams { name }))
+            .await?,
+    )
+}
+
+/// Restart the robot.
+///
+/// Drastic but recoverable, and it is what an app offers when a robot is
+/// confused — the alternative being "unplug it", which for a walking robot is
+/// worse. Unlike `update.resetToGolden` it discards nothing, which is why one
+/// is routed over a radio and the other never will be.
+///
+/// The link goes with it, and that needs no handling: the session reconnects
+/// when the robot comes back, the same as it does through an update.
+#[tauri::command]
+pub async fn system_reboot(session: State<'_, Session>) -> Result<Value, String> {
+    result_of(session.call(&Call::SystemReboot).await?)
+}
+
 /// The tail of one daemon's journal.
 ///
 /// **The call this transport exists for, in the case it exists for.** A robot
@@ -518,4 +559,138 @@ mod tests {
         assert!(message.contains("security"), "{message}");
         assert!(message.contains("shape this app expects"), "{message}");
     }
+}
+
+// ── gaits, and trying somebody else's ────────────────────────────────────────
+//
+// The most obviously appealing thing in the routed set, and `btd/src/route.rs`
+// is careful about why it is allowed: what makes it survivable is unchanged and
+// was always the point — the manifest gate before the download, the shape gate
+// at load, the joint clamps, the fall reflex. So this was never about danger.
+// It was about who is *watching*, and BLE answers that better than anything
+// else: ten metres of radio range means whoever tapped it is looking at the
+// robot, and the bond is PIN-checked.
+//
+// Two facts the screen above these has to carry, because a person tapping
+// "try" deserves both. **A load that fails keeps the controller that was
+// running**, so the failure mode is "nothing happened" rather than a gaitless
+// robot on the floor. And **this persists**: `robotd` writes the slot into its
+// config before it queues the swap, so a gait chosen from a phone is the gait
+// the robot boots into. Undo is real and it is one call.
+
+/// What each slot is running, and whether config is overriding it.
+#[tauri::command]
+pub async fn robot_policies(session: State<'_, Session>) -> Result<PoliciesResult, String> {
+    typed(session.call(&Call::RobotPolicies).await?)
+}
+
+/// Is there a newer *official* policy set? The counterpart of `update.check`
+/// for gaits, and the same kind of question: it reaches the network and changes
+/// nothing.
+#[tauri::command]
+pub async fn policy_check(session: State<'_, Session>) -> Result<PolicyCheckResult, String> {
+    typed(session.call(&Call::PolicyCheck).await?)
+}
+
+/// Install the official set. `None` means whatever `policy.check` calls newest,
+/// which saves a client making two calls to do the obvious thing.
+#[tauri::command]
+pub async fn policy_install(
+    version: Option<String>,
+    session: State<'_, Session>,
+) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::PolicyInstall(PolicyInstallParams { version }))
+            .await?,
+    )
+}
+
+/// Search the Hub for somebody else's gait.
+#[tauri::command]
+pub async fn policy_search(
+    query: String,
+    session: State<'_, Session>,
+) -> Result<PolicySearchResult, String> {
+    typed(
+        session
+            .call(&Call::PolicySearch(PolicySearchParams { query }))
+            .await?,
+    )
+}
+
+/// Download one onto the robot, without running it.
+///
+/// Separate from loading it on purpose, and the split is the useful part: this
+/// is where the manifest is checked and where the robot learns what the thing
+/// calls itself, so a screen can show a name and a description before anybody
+/// decides to put it in charge of fifteen servos.
+///
+/// `file` absent means "the only `.onnx` in the repo", which is what every
+/// microduck policy repo published so far actually has. A repo with several is
+/// a refusal naming them rather than a guess.
+#[tauri::command]
+pub async fn policy_fetch(
+    repo: String,
+    revision: Option<String>,
+    session: State<'_, Session>,
+) -> Result<PolicyFetchResult, String> {
+    typed(
+        session
+            .call(&Call::PolicyFetch(PolicyFetchParams {
+                repo,
+                revision,
+                file: None,
+            }))
+            .await?,
+    )
+}
+
+/// Run a downloaded `.onnx` in one slot.
+///
+/// **Persists.** `robotd` writes the slot key into its config before queueing
+/// the swap, so this is what the robot boots into — not a try-until-reboot.
+/// That is deliberate and it is why the undo below exists as its own command
+/// rather than as advice.
+#[tauri::command]
+pub async fn load_policy(
+    slot: String,
+    path: String,
+    session: State<'_, Session>,
+) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::RobotLoadPolicy(LoadPolicyParams {
+                slot: Some(slot),
+                path: Some(path),
+            }))
+            .await?,
+    )
+}
+
+/// Put one slot back to the mode's default.
+#[tauri::command]
+pub async fn reset_slot(slot: String, session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::RobotLoadPolicy(LoadPolicyParams {
+                slot: Some(slot),
+                path: None,
+            }))
+            .await?,
+    )
+}
+
+/// Put everything back.
+///
+/// Neither a slot nor a path: the protocol spells "drop every override" as the
+/// empty call, which makes the undo for an afternoon of experimenting exactly
+/// one tap with nothing to get right.
+#[tauri::command]
+pub async fn reset_all_policies(session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::RobotLoadPolicy(LoadPolicyParams::default()))
+            .await?,
+    )
 }

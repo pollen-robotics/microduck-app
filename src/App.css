@@ -304,3 +304,27 @@ nav button[aria-current='true'] {
 .row[aria-current='true'] .row-main {
   color: var(--ok);
 }
+
+/* Slot buttons, which want to sit side by side rather than stack: choosing one
+   is one decision, not a list to work down. */
+.slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.slots button {
+  width: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--fg);
+}
+
+/* A slot running something other than its default. */
+.tag {
+  color: var(--ok);
+  font-size: 11px;
+  font-weight: 500;
+}

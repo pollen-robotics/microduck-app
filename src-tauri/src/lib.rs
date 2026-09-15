@@ -72,6 +72,16 @@ pub fn run() {
             commands::resume_robot,
             commands::forget_robot,
             commands::system_logs,
+            commands::set_name,
+            commands::system_reboot,
+            commands::robot_policies,
+            commands::policy_check,
+            commands::policy_install,
+            commands::policy_search,
+            commands::policy_fetch,
+            commands::load_policy,
+            commands::reset_slot,
+            commands::reset_all_policies,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
