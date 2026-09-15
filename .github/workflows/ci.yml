@@ -85,12 +85,17 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          # The four Android ABIs `tauri android build` compiles for.
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          # **arm64 only.** Every Android phone since about 2017 is arm64, and
+          # `minSdkVersion` is 26 (2017) anyway, so the other three ABIs are
+          # weight nobody will install. Building all four also filled the
+          # runner's disk — the APK came out at 158 MB and the job then died
+          # putting the cache back.
+          targets: aarch64-linux-android
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
+      # No `rust-cache` here, deliberately. It is what ran out of disk: an
+      # Android debug target directory next to the SDK, the NDK and Gradle's
+      # own caches does not fit, and a slower job that finishes beats a fast
+      # one that does not.
 
       - uses: actions/setup-node@v4
         with:
@@ -123,7 +128,7 @@ jobs:
       # produces an app whose drive screen cannot connect.
       - run: ./scripts/android-init.sh
 
-      - run: npm run tauri android build -- --debug
+      - run: npm run tauri android build -- --debug --target aarch64
 
       - uses: actions/upload-artifact@v4
         with:

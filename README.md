@@ -86,6 +86,9 @@ send them the file. It installs by tapping it, once their phone is set to allow
 that. This is the reason the Android job exists: iOS needs TestFlight and an
 Apple account to reach another person's phone, and Android needs a file.
 
+arm64 only, which is every Android phone since about 2017 — and `minSdkVersion`
+is 26, from the same year, so the other ABIs would be weight nobody installs.
+
 To build one locally you need a JDK 17 and the Android SDK with an NDK, plus
 `ANDROID_HOME` and `NDK_HOME` pointing at them. Then:
 
