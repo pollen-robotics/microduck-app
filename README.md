@@ -107,7 +107,10 @@ fails with a WebSocket error and no other clue. The script applies it and is
 safe to re-run.
 
 The BLE permissions need nothing: `tauri-plugin-blec` declares them in its own
-manifest and Android's merger folds them in.
+manifest and Android's merger folds them in. It does set the floor, though —
+`minSdkVersion` is 26 (Android 8.0) in `tauri.conf.json` because the plugin
+declares that and Tauri's default of 24 is lower, which the manifest merger
+refuses rather than silently accepts.
 
 ## What is where
 
