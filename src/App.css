@@ -289,3 +289,18 @@ nav button[aria-current='true'] {
 .bad {
   color: var(--bad);
 }
+
+/* A journal tail. Horizontal scroll rather than wrapping: a log line's shape
+   carries meaning, and rewrapping it destroys the alignment that makes a
+   stack of them readable. */
+.journal {
+  max-height: 46vh;
+  overflow: auto;
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.row[aria-current='true'] .row-main {
+  color: var(--ok);
+}

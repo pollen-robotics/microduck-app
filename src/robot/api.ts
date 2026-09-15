@@ -206,3 +206,38 @@ export const onProgress = (fn: (p: Progress) => void) =>
     const line = value as { method?: string; params?: Progress };
     if (line?.method === 'update.progress' && line.params) fn(line.params);
   });
+
+// ── logs ─────────────────────────────────────────────────────────────────────
+
+/** Mirrors `duck_ipc_proto::LogsResult`. */
+export type Logs = {
+  /** The unit as systemd names it, so asking for `robotd` shows what was read. */
+  unit: string;
+  /** Oldest first, the way a journal reads. A line wrapped in `-- … --` is the
+   *  robot's own insertion, not journald's — it marks where a daemon restarted,
+   *  which a tail spanning an update otherwise cannot show. */
+  lines: string[];
+  /** Lines were dropped from the front to fit. Not an error: it is what asking
+   *  for more than the radio can carry looks like. */
+  truncated: boolean;
+};
+
+/** The robot clamps this too; it is here so the UI does not offer more. */
+export const MAX_LOG_LINES = 500;
+
+export const systemLogs = (unit: string, lines: number, boot: number) =>
+  invoke<Logs>('system_logs', { unit, lines, boot });
+
+// ── which robot this phone opens on ──────────────────────────────────────────
+
+/** Mirrors `crate::remembered::Remembered`. The serial is the identity; the
+ *  address is a cache that dies when the adapter's address moves. */
+export type Remembered = {
+  serial: string | null;
+  address: string;
+  name: string;
+};
+
+export const rememberedRobot = () => invoke<Remembered | null>('remembered_robot');
+export const resumeRobot = () => invoke<void>('resume_robot');
+export const forgetRobot = () => invoke<void>('forget_robot');

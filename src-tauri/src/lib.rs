@@ -16,11 +16,13 @@
 //! | [`link`] | bytes: scan, connect, chunk, reassemble |
 //! | [`session`] | the app's core: reconnect, re-authenticate, correlate by id |
 //! | [`commands`] | the short list the webview may call |
+//! | [`remembered`] | which robot this phone opens on, and how it is checked |
 
 use tauri::Manager;
 
 mod commands;
 mod link;
+mod remembered;
 mod session;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -66,6 +68,10 @@ pub fn run() {
             commands::account_status,
             commands::account_login,
             commands::account_logout,
+            commands::remembered_robot,
+            commands::resume_robot,
+            commands::forget_robot,
+            commands::system_logs,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

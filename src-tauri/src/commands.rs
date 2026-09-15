@@ -10,14 +10,15 @@
 
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, ApplyOptions, ApplyParams, Call, CheckResult,
-    ComponentId, ComponentParams, ComponentStatus, HealthResult, InstalledRelease,
-    NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, ServiceUnit,
-    SystemInfoResult, Target,
+    ComponentId, ComponentParams, ComponentStatus, HealthResult, InstalledRelease, LogsParams,
+    LogsResult, NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, ServiceUnit,
+    SystemInfoResult, Target, MAX_LOG_LINES,
 };
 use serde_json::Value;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::link::Advertised;
+use crate::remembered::{self, Remembered};
 use crate::session::Session;
 
 /// Unwrap a JSON-RPC envelope into its result, or the error's message.
@@ -80,9 +81,89 @@ pub async fn link_mtu(session: State<'_, Session>) -> Result<Option<u16>, String
 }
 
 /// Name, serial, uptime — the robot describing itself.
+///
+/// **This is where a remembered robot is checked**, because it is the first
+/// moment the robot says who it is. A session that is resuming holds out for a
+/// serial (`Session::expect_serial`); one that is obeying a tap holds out for
+/// nothing. A mismatch is refused rather than adopted: a Bluetooth address that
+/// has moved to another board would otherwise hand somebody a different robot
+/// under their own robot's name, and on a shelf of three that is a real thing
+/// to do to someone.
+///
+/// A match — or a deliberate pick — is remembered, which also keeps the stored
+/// name current after a rename.
 #[tauri::command]
-pub async fn system_info(session: State<'_, Session>) -> Result<SystemInfoResult, String> {
-    typed(session.call(&Call::SystemInfo).await?)
+pub async fn system_info(
+    app: AppHandle,
+    session: State<'_, Session>,
+) -> Result<SystemInfoResult, String> {
+    let info: SystemInfoResult = typed(session.call(&Call::SystemInfo).await?)?;
+
+    is_the_expected_robot(session.expected_serial().as_deref(), &info)?;
+    session.serial_confirmed();
+
+    if let Some(address) = session.bound_to() {
+        remembered::save(
+            &app,
+            &Remembered {
+                serial: info.serial.clone(),
+                address,
+                name: info.name.clone(),
+            },
+        );
+    }
+
+    Ok(info)
+}
+
+/// Is this the robot the app was resuming?
+///
+/// `None` expected means nobody is claiming anything — a deliberate pick from
+/// the list is consent to whatever answers at that address, and there is
+/// nothing to check.
+///
+/// An expectation the robot cannot meet is refused rather than adopted, which
+/// includes a robot that reports no serial at all: it cannot prove it is the
+/// one that was remembered, and "probably fine" is not a thing to assume about
+/// whose robot you are about to reconfigure.
+fn is_the_expected_robot(expected: Option<&str>, info: &SystemInfoResult) -> Result<(), String> {
+    let Some(expected) = expected else {
+        return Ok(());
+    };
+    if info.serial.as_deref() == Some(expected) {
+        return Ok(());
+    }
+    Err(format!(
+        "This is a different robot — it calls itself {} and is not the one this app remembers. \
+         Its Bluetooth address may have been reused. Pick it from the list again if it is the \
+         one you want.",
+        info.name
+    ))
+}
+
+/// The robot this app opens on, if it has been told one.
+///
+/// Read before anything connects, so the first screen can name the robot rather
+/// than showing a scan to somebody who has only one.
+#[tauri::command]
+pub fn remembered_robot(app: AppHandle) -> Option<Remembered> {
+    remembered::load(&app)
+}
+
+/// Go back to the remembered robot: try its address, insist on its serial.
+#[tauri::command]
+pub async fn resume_robot(app: AppHandle, session: State<'_, Session>) -> Result<(), String> {
+    let Some(robot) = remembered::load(&app) else {
+        return Err("no robot is remembered".into());
+    };
+    session.resume(&robot.address, robot.serial).await;
+    Ok(())
+}
+
+/// Stop opening on this robot. Does not touch the robot itself.
+#[tauri::command]
+pub fn forget_robot(app: AppHandle) {
+    remembered::forget(&app);
 }
 
 /// Is the robot alright? The one `robot.*` call a settings screen wants.
@@ -249,6 +330,41 @@ pub async fn update_rollback(session: State<'_, Session>) -> Result<Value, Strin
     )
 }
 
+/// The tail of one daemon's journal.
+///
+/// **The call this transport exists for, in the case it exists for.** A robot
+/// whose wifi never came up, or whose `robotd` died on boot, cannot be reached
+/// by ssh — and that robot is exactly the one whose journal somebody needs
+/// (`btd/src/route.rs`). Refusing it here would mean the logs are readable over
+/// every transport except the one available when things are broken.
+///
+/// It is also the largest reply this app asks for, which is not incidental: a
+/// journal tail is what found `btd` sending notification values two bytes over
+/// the 512-octet limit a characteristic value may hold, because it was the only
+/// reply long enough to cross a chunk boundary.
+///
+/// `configd` picks the unit from a fixed list and refuses anything else, so an
+/// unknown name comes back naming the ones it will read rather than as a shrug.
+/// `lines` is clamped on the robot's side too; passing a number past the
+/// ceiling is not an error.
+#[tauri::command]
+pub async fn system_logs(
+    unit: String,
+    lines: usize,
+    boot: i32,
+    session: State<'_, Session>,
+) -> Result<LogsResult, String> {
+    typed(
+        session
+            .call(&Call::SystemLogs(LogsParams {
+                unit,
+                lines: lines.min(MAX_LOG_LINES),
+                boot,
+            }))
+            .await?,
+    )
+}
+
 // ── the Hugging Face account ─────────────────────────────────────────────────
 //
 // Signing the robot in is what makes it reachable from outside the LAN at all,
@@ -290,9 +406,50 @@ pub async fn account_logout(session: State<'_, Session>) -> Result<Value, String
 
 #[cfg(test)]
 mod tests {
-    use super::{result_of, typed};
-    use duck_ipc_proto::{NetScanResult, NetStatusResult};
+    use super::{is_the_expected_robot, result_of, typed};
+    use duck_ipc_proto::{NetScanResult, NetStatusResult, SystemInfoResult};
     use serde_json::json;
+
+    fn info(name: &str, serial: Option<&str>) -> SystemInfoResult {
+        SystemInfoResult {
+            name: name.into(),
+            serial: serial.map(str::to_string),
+            uptime_seconds: 42,
+        }
+    }
+
+    /// A deliberate pick expects nothing, so whatever answers is what was
+    /// chosen.
+    #[test]
+    fn a_pick_from_the_list_adopts_whatever_answers() {
+        assert!(is_the_expected_robot(None, &info("duck-c51b", Some("abc"))).is_ok());
+        assert!(is_the_expected_robot(None, &info("duck-c51b", None)).is_ok());
+    }
+
+    /// Resuming onto the same robot is the ordinary case.
+    #[test]
+    fn a_matching_serial_is_the_robot_that_was_remembered() {
+        assert!(is_the_expected_robot(Some("abc"), &info("duck-c51b", Some("abc"))).is_ok());
+    }
+
+    /// **The case this exists for.** A Bluetooth address that has moved to
+    /// another board would otherwise hand somebody a different robot under
+    /// their own robot's name — and then write their wifi credentials into it.
+    #[test]
+    fn a_reused_address_is_refused_by_name() {
+        let refusal = is_the_expected_robot(Some("abc"), &info("duck-9f02", Some("xyz")))
+            .expect_err("a different serial must not be adopted");
+        assert!(refusal.contains("duck-9f02"), "{refusal}");
+        assert!(refusal.contains("different robot"), "{refusal}");
+    }
+
+    /// A robot with no serial cannot prove it is the one that was remembered,
+    /// and "probably fine" is not an assumption to make about whose robot is
+    /// about to be reconfigured.
+    #[test]
+    fn a_robot_that_cannot_identify_itself_is_not_assumed_to_be_the_one() {
+        assert!(is_the_expected_robot(Some("abc"), &info("duck-c51b", None)).is_err());
+    }
 
     /// The ordinary case: a `result` comes back as itself.
     #[test]

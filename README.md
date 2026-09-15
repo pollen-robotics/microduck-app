@@ -90,8 +90,15 @@ anything yet.
 | `src-tauri/src/commands.rs` | The short list the webview may call |
 | `src/screens/` | The screens, which render results and parse nothing |
 
-Four screens: the robot itself (health, daemons, what it is), wifi, update, and
-the Hugging Face account.
+Five screens: the robot itself (health, daemons, what it is), wifi, update,
+logs, and the Hugging Face account.
+
+The app opens on the robot it was last used with. The **serial** is the
+identity — it is the only handle that survives both a rename and a change of
+Bluetooth address — and the address is a cache that makes the reconnect fast.
+So the address is how it tries and the serial is how it checks: a remembered
+address that has been reused by another board is refused by name rather than
+silently adopted.
 
 Tests come in two kinds. The session's run against `blec`'s in-process mock, so
 a dropped link is an ordinary test rather than something only a board can show

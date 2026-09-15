@@ -127,6 +127,17 @@ pub struct Session {
     /// that dies with the adapter's. This is that cache; re-binding after a
     /// failed reconnect is the repair.
     target: Mutex<Option<String>>,
+    /// The serial this session insists on, when it is resuming rather than
+    /// obeying a tap.
+    ///
+    /// **The difference is consent.** Picking a robot from the list is somebody
+    /// choosing whatever answers at that address. Reopening the app is not —
+    /// it is a claim that the robot at the remembered address is still the one
+    /// they meant, and a Bluetooth address that has moved to another board
+    /// makes that claim false (`app-path-design.md` §8.6). Set on resume,
+    /// cleared on a deliberate pick, and checked the first time the robot says
+    /// who it is.
+    expect_serial: Mutex<Option<String>>,
     /// The live link. An async mutex because reconnecting is awaited under it,
     /// which is also what stops two concurrent calls both reconnecting.
     link: AsyncMutex<Option<Link>>,
@@ -161,6 +172,7 @@ impl Session {
             handler,
             events,
             target: Mutex::new(None),
+            expect_serial: Mutex::new(None),
             link: AsyncMutex::new(None),
             writing: AsyncMutex::new(()),
             pending: Arc::new(Mutex::new(HashMap::new())),
@@ -170,8 +182,28 @@ impl Session {
         }
     }
 
+    /// Resume a remembered robot: the address to try, and the serial it must
+    /// turn out to be.
+    pub async fn resume(&self, address: &str, serial: Option<String>) {
+        self.bind(address).await;
+        *self.expect_serial.lock().unwrap() = serial;
+    }
+
+    /// The serial this session is holding out for, if any.
+    pub fn expected_serial(&self) -> Option<String> {
+        self.expect_serial.lock().unwrap().clone()
+    }
+
+    /// Stop insisting — the robot has identified itself and matched.
+    pub fn serial_confirmed(&self) {
+        *self.expect_serial.lock().unwrap() = None;
+    }
+
     /// Point the session at a robot. Does not connect: the first call does.
     pub async fn bind(&self, address: &str) {
+        // A deliberate pick is consent to whatever answers there, so it clears
+        // any expectation a resume had set.
+        *self.expect_serial.lock().unwrap() = None;
         let previous = self.target.lock().unwrap().replace(address.to_string());
         if previous.as_deref() != Some(address) {
             // A different robot is a different session in every sense `btd`
