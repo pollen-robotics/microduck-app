@@ -111,7 +111,12 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
     let mut seen: Vec<Advertised> = devices.iter().map(Advertised::from).collect();
     // RSSI is a sort key and never identity — signal through a body or a table
     // reorders robots freely (§8.2). Sorting by it is exactly what it is for.
-    seen.sort_by_key(|d| (!d.plausible(), std::cmp::Reverse(d.rssi.unwrap_or(i16::MIN))));
+    seen.sort_by_key(|d| {
+        (
+            !d.plausible(),
+            std::cmp::Reverse(d.rssi.unwrap_or(i16::MIN)),
+        )
+    });
     Ok(seen)
 }
 
@@ -163,7 +168,11 @@ impl Link {
         let chunk = usize::from(mtu).saturating_sub(ATT_HEADER).max(FLOOR_MTU);
 
         Ok((
-            Self { handler, chunk, mtu },
+            Self {
+                handler,
+                chunk,
+                mtu,
+            },
             spawn_reassembler(chunk_rx),
         ))
     }
@@ -194,7 +203,9 @@ impl Link {
 /// error ends the stream: the reassembler's state is no longer trustworthy and
 /// the honest response is to make the link look dead, which is a case the
 /// session already handles.
-fn spawn_reassembler(mut chunks: mpsc::UnboundedReceiver<Vec<u8>>) -> mpsc::UnboundedReceiver<String> {
+fn spawn_reassembler(
+    mut chunks: mpsc::UnboundedReceiver<Vec<u8>>,
+) -> mpsc::UnboundedReceiver<String> {
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         let mut reassembler = Reassembler::for_replies();

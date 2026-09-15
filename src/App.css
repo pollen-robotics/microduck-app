@@ -269,3 +269,23 @@ nav button[aria-current='true'] {
   background: #222834;
   color: var(--fg);
 }
+
+/* The device-flow code. Deliberately the largest thing on its screen: every
+   rule about this flow exists so the code is read before anything else. */
+.code {
+  margin: 10px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-align: center;
+  color: var(--fg);
+}
+
+.ok {
+  color: var(--ok);
+}
+
+.bad {
+  color: var(--bad);
+}

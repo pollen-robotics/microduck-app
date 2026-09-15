@@ -8,17 +8,22 @@
  */
 
 import { useEffect, useState } from 'react';
+import Account from './screens/Account';
+import HealthScreen from './screens/Health';
 import Robots from './screens/Robots';
 import Update from './screens/Update';
 import Wifi from './screens/Wifi';
 import { linkMtu, onLinkState, type Advertised, type LinkState } from './robot/api';
 import './App.css';
 
-type Tab = 'wifi' | 'update';
+const TABS = ['robot', 'wifi', 'update', 'account'] as const;
+type Tab = (typeof TABS)[number];
 
 export default function App() {
   const [robot, setRobot] = useState<Advertised | null>(null);
-  const [tab, setTab] = useState<Tab>('wifi');
+  // Lands on the robot itself: "is it alright" is the question someone has
+  // before they have a task.
+  const [tab, setTab] = useState<Tab>('robot');
   const [link, setLink] = useState<LinkState>('down');
   const [mtu, setMtu] = useState<number | null>(null);
 
@@ -52,14 +57,20 @@ export default function App() {
             {link === 'down' && 'not connected — the next action will connect'}
           </p>
           <nav>
-            <button aria-current={tab === 'wifi'} onClick={() => setTab('wifi')}>
-              wifi
-            </button>
-            <button aria-current={tab === 'update'} onClick={() => setTab('update')}>
-              update
-            </button>
+            {TABS.map((name) => (
+              <button
+                key={name}
+                aria-current={tab === name}
+                onClick={() => setTab(name)}
+              >
+                {name}
+              </button>
+            ))}
           </nav>
-          {tab === 'wifi' ? <Wifi /> : <Update />}
+          {tab === 'robot' && <HealthScreen />}
+          {tab === 'wifi' && <Wifi />}
+          {tab === 'update' && <Update />}
+          {tab === 'account' && <Account />}
         </>
       )}
     </main>

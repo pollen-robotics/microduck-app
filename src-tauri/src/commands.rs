@@ -9,9 +9,10 @@
 //! carry is `btd/src/route.rs` and nothing here widens it.
 
 use duck_ipc_proto::{
-    ApplyOptions, ApplyParams, Call, CheckResult, ComponentId, ComponentParams, ComponentStatus,
-    InstalledRelease, NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult,
-    Target,
+    AccountLoginParams, AccountStatusResult, ApplyOptions, ApplyParams, Call, CheckResult,
+    ComponentId, ComponentParams, ComponentStatus, HealthResult, InstalledRelease,
+    NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, ServiceUnit,
+    SystemInfoResult, Target,
 };
 use serde_json::Value;
 use tauri::State;
@@ -32,7 +33,10 @@ fn result_of(envelope: Value) -> Result<Value, String> {
             .get("message")
             .and_then(Value::as_str)
             .unwrap_or("the robot refused the call");
-        let code = error.get("code").and_then(Value::as_str).unwrap_or_default();
+        let code = error
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         return Err(if code.is_empty() {
             message.to_string()
         } else {
@@ -75,16 +79,25 @@ pub async fn link_mtu(session: State<'_, Session>) -> Result<Option<u16>, String
     Ok(session.mtu().await)
 }
 
-/// Name, serial, release — the robot describing itself.
+/// Name, serial, uptime — the robot describing itself.
 #[tauri::command]
-pub async fn system_info(session: State<'_, Session>) -> Result<Value, String> {
-    result_of(session.call(&Call::SystemInfo).await?)
+pub async fn system_info(session: State<'_, Session>) -> Result<SystemInfoResult, String> {
+    typed(session.call(&Call::SystemInfo).await?)
 }
 
 /// Is the robot alright? The one `robot.*` call a settings screen wants.
 #[tauri::command]
-pub async fn robot_health(session: State<'_, Session>) -> Result<Value, String> {
-    result_of(session.call(&Call::RobotHealth).await?)
+pub async fn robot_health(session: State<'_, Session>) -> Result<HealthResult, String> {
+    typed(session.call(&Call::RobotHealth).await?)
+}
+
+/// Which daemons are up, and which release each is running.
+///
+/// The one daemon it cannot report on is `btd` itself — which answering at all
+/// proves is running (`btd/src/route.rs`).
+#[tauri::command]
+pub async fn system_services(session: State<'_, Session>) -> Result<Vec<ServiceUnit>, String> {
+    typed(session.call(&Call::SystemServices).await?)
 }
 
 /// Which network the robot is on, and what it knows.
@@ -127,7 +140,11 @@ pub async fn net_connect(
 /// Forget a network the robot knows.
 #[tauri::command]
 pub async fn net_forget(ssid: String, session: State<'_, Session>) -> Result<Value, String> {
-    result_of(session.call(&Call::NetForget(NetForgetParams { ssid })).await?)
+    result_of(
+        session
+            .call(&Call::NetForget(NetForgetParams { ssid }))
+            .await?,
+    )
 }
 
 // ── updates, which is what the app is for ────────────────────────────────────
@@ -158,7 +175,9 @@ pub async fn update_status(session: State<'_, Session>) -> Result<Vec<ComponentS
 pub async fn update_check(session: State<'_, Session>) -> Result<CheckResult, String> {
     typed(
         session
-            .call(&Call::Check(ComponentParams { component: daemon() }))
+            .call(&Call::Check(ComponentParams {
+                component: daemon(),
+            }))
             .await?,
     )
 }
@@ -206,7 +225,9 @@ pub async fn update_installed(
 ) -> Result<Vec<InstalledRelease>, String> {
     typed(
         session
-            .call(&Call::ListInstalled(ComponentParams { component: daemon() }))
+            .call(&Call::ListInstalled(ComponentParams {
+                component: daemon(),
+            }))
             .await?,
     )
 }
@@ -221,7 +242,123 @@ pub async fn update_installed(
 pub async fn update_rollback(session: State<'_, Session>) -> Result<Value, String> {
     result_of(
         session
-            .call(&Call::Rollback(ComponentParams { component: daemon() }))
+            .call(&Call::Rollback(ComponentParams {
+                component: daemon(),
+            }))
             .await?,
     )
+}
+
+// ── the Hugging Face account ─────────────────────────────────────────────────
+//
+// Signing the robot in is what makes it reachable from outside the LAN at all,
+// and BLE is the transport for it — `btd/src/route.rs` says why at length, and
+// the short version is that it is the *only* transport that works on a duck
+// fresh out of a box. A robot with no wifi has no console to open and no LAN to
+// open it from, so joining a network and signing in is one flow on one radio.
+
+/// Who the robot belongs to, plus any login still in flight.
+///
+/// Three independent facts rather than one state: a forced login can be in
+/// flight while the robot still belongs to the previous account, and a failed
+/// one leaves both the old account and a reason.
+#[tauri::command]
+pub async fn account_status(session: State<'_, Session>) -> Result<AccountStatusResult, String> {
+    typed(session.call(&Call::AccountStatus).await?)
+}
+
+/// Begin the device flow, and get back a code for a person to read.
+///
+/// **The reply is the point**: about eighty bytes carrying a short code, and
+/// the robot does the polling from there. So the phone needs no link at all
+/// while the user is off approving it, which is what makes iOS tearing the GATT
+/// link down mid-flow a non-event rather than a lost login.
+#[tauri::command]
+pub async fn account_login(force: bool, session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::AccountLogin(AccountLoginParams { force }))
+            .await?,
+    )
+}
+
+/// Forget the account. The robot stops being reachable from outside its LAN.
+#[tauri::command]
+pub async fn account_logout(session: State<'_, Session>) -> Result<Value, String> {
+    result_of(session.call(&Call::AccountLogout).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{result_of, typed};
+    use duck_ipc_proto::{NetScanResult, NetStatusResult};
+    use serde_json::json;
+
+    /// The ordinary case: a `result` comes back as itself.
+    #[test]
+    fn a_result_is_unwrapped_from_its_envelope() {
+        let envelope = json!({ "jsonrpc": "2.0", "id": 1, "result": { "state": "connected" } });
+        assert_eq!(
+            result_of(envelope).unwrap(),
+            json!({ "state": "connected" })
+        );
+    }
+
+    /// A method this release does not have, or a parameter it does not know,
+    /// names itself — `app-path-design.md` §3 says that is what makes carrying
+    /// on across a version difference safe rather than merely optimistic. So
+    /// the code is kept rather than flattened into "the call failed".
+    #[test]
+    fn an_error_keeps_the_name_the_robot_gave_it() {
+        let envelope = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "error": { "code": "METHOD_NOT_FOUND", "message": "no such method" },
+        });
+        let message = result_of(envelope).unwrap_err();
+        assert!(message.contains("METHOD_NOT_FOUND"), "{message}");
+        assert!(message.contains("no such method"), "{message}");
+    }
+
+    /// An error with no code still has to say something a person can act on.
+    #[test]
+    fn an_error_without_a_code_still_reads() {
+        let envelope = json!({ "error": { "message": "the robot is busy" } });
+        assert_eq!(result_of(envelope).unwrap_err(), "the robot is busy");
+    }
+
+    /// The daemon's own types, parsed from the daemon's own serialisation.
+    ///
+    /// Not circular: what it pins is that these commands read the `result` of
+    /// the envelope rather than the envelope, which is the mistake that
+    /// produces a shape error against a robot that answered perfectly well.
+    #[test]
+    fn a_typed_reply_is_read_from_the_result_and_not_the_envelope() {
+        let status = NetStatusResult {
+            state: duck_ipc_proto::NetState::Connected,
+            ssid: Some("Livebox".into()),
+            signal: Some(62),
+            ip4: Some("192.168.1.50".into()),
+            ip6: None,
+            mac: None,
+            iface: Some("wlan0".into()),
+        };
+        let envelope = json!({ "jsonrpc": "2.0", "id": 1, "result": status });
+        let read: NetStatusResult = typed(envelope).unwrap();
+        assert_eq!(read.ssid.as_deref(), Some("Livebox"));
+        assert_eq!(read.state, duck_ipc_proto::NetState::Connected);
+    }
+
+    /// A reply whose shape this build does not expect says so in words, naming
+    /// the field — which is what turned a corrupted `security` key into a
+    /// legible complaint rather than a blank screen.
+    #[test]
+    fn a_shape_mismatch_names_the_field() {
+        let envelope = json!({
+            "result": { "networks": [{ "ssid": "x", "signal": 30, "saved": false }] },
+        });
+        let message = typed::<NetScanResult>(envelope).unwrap_err();
+        assert!(message.contains("security"), "{message}");
+        assert!(message.contains("shape this app expects"), "{message}");
+    }
 }

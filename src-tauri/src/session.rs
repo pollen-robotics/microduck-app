@@ -267,7 +267,12 @@ impl Session {
 
         let (link, lines) = self.open(&address).await?;
 
-        spawn_pump(lines, self.pending.clone(), self.events.clone(), self.dropped.clone());
+        spawn_pump(
+            lines,
+            self.pending.clone(),
+            self.events.clone(),
+            self.dropped.clone(),
+        );
         *guard = Some(link);
         drop(guard);
 
@@ -410,8 +415,10 @@ impl Session {
     }
 
     fn emit_state(&self, state: LinkState) {
-        self.events
-            .emit(LINK_EVENT, serde_json::to_value(state).unwrap_or(Value::Null));
+        self.events.emit(
+            LINK_EVENT,
+            serde_json::to_value(state).unwrap_or(Value::Null),
+        );
     }
 }
 

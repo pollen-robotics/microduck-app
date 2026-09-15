@@ -13,7 +13,7 @@
 //! One global world and one global handler, so these take turns behind
 //! [`SERIAL`] and clear the world between them.
 
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use btd::gatt::{RPC_UUID, SERVICE_UUID};
@@ -27,10 +27,14 @@ use super::{Events, LinkState, Session, LINK_EVENT, NOTIFY_EVENT};
 const ADDR: [u8; 6] = [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01];
 
 /// The world and the handler are process-global, so tests take turns.
-static SERIAL: Mutex<()> = Mutex::new(());
+///
+/// `tokio`'s mutex rather than `std`'s, because the guard is held across every
+/// await in a test body — which is exactly what an async-aware one is for, and
+/// what clippy asks for under `-D warnings`.
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn serial() -> MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+async fn serial() -> tokio::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().await
 }
 
 /// Initialise the plugin's global handler exactly once.
@@ -119,7 +123,12 @@ struct FakeRobot {
 
 impl FakeRobot {
     fn new(device: DeviceHandle) -> Self {
-        Self { device, seen: Arc::new(Mutex::new(Vec::new())), consumed: 0, buffer: Vec::new() }
+        Self {
+            device,
+            seen: Arc::new(Mutex::new(Vec::new())),
+            consumed: 0,
+            buffer: Vec::new(),
+        }
     }
 
     fn methods(&self) -> Arc<Mutex<Vec<String>>> {
@@ -133,7 +142,9 @@ impl FakeRobot {
     fn pump(&mut self, answer: &dyn Fn(&str) -> Option<Value>) {
         for op in self.device.ops().into_iter().skip(self.consumed) {
             self.consumed += 1;
-            let Op::Write(uuid, bytes, _) = op else { continue };
+            let Op::Write(uuid, bytes, _) = op else {
+                continue;
+            };
             if uuid == RPC_UUID {
                 self.buffer.extend_from_slice(&bytes);
             }
@@ -141,8 +152,14 @@ impl FakeRobot {
 
         while let Some(at) = self.buffer.iter().position(|b| *b == b'\n') {
             let line: Vec<u8> = self.buffer.drain(..=at).collect();
-            let Ok(request) = serde_json::from_slice::<Value>(&line) else { continue };
-            let method = request.get("method").and_then(Value::as_str).unwrap_or("").to_string();
+            let Ok(request) = serde_json::from_slice::<Value>(&line) else {
+                continue;
+            };
+            let method = request
+                .get("method")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let id = request.get("id").cloned().unwrap_or(Value::Null);
             self.seen.lock().unwrap().push(method.clone());
 
@@ -200,24 +217,34 @@ async fn discover() -> String {
 
 #[tokio::test]
 async fn an_advertisement_is_read_without_connecting() {
-    let _guard = serial();
+    let _guard = serial().await;
     let world = MockWorld::global();
     clear(world);
     let device = a_robot(world);
 
     let seen = super::scan(handler()).await.expect("scan failed");
-    let robot = seen.iter().find(|d| d.name == "duck-c51b").expect("robot not in the scan");
+    let robot = seen
+        .iter()
+        .find(|d| d.name == "duck-c51b")
+        .expect("robot not in the scan");
 
-    assert!(robot.serves_us, "the advertised service should be recognised");
+    assert!(
+        robot.serves_us,
+        "the advertised service should be recognised"
+    );
     // The whole point of §8.2: a list says where a robot lives before anything
     // costs a bond and a PIN.
     assert_eq!(robot.ipv4.as_deref(), Some("192.168.1.50"));
-    assert_eq!(device.count_ops(&Op::Connect), 0, "scanning must not connect");
+    assert_eq!(
+        device.count_ops(&Op::Connect),
+        0,
+        "scanning must not connect"
+    );
 }
 
 #[tokio::test]
 async fn the_first_call_authenticates_before_it_asks_anything() {
-    let _guard = serial();
+    let _guard = serial().await;
     let world = MockWorld::global();
     clear(world);
     let mut robot = FakeRobot::new(a_robot(world));
@@ -232,13 +259,16 @@ async fn the_first_call_authenticates_before_it_asks_anything() {
 
     // **The order is the assertion.** §3.2 discards the session with the peer,
     // so anything asked before the PIN would be refused.
-    assert_eq!(*methods.lock().unwrap(), vec!["system.authenticate", "net.status"]);
+    assert_eq!(
+        *methods.lock().unwrap(),
+        vec!["system.authenticate", "net.status"]
+    );
     assert_eq!(events.states(), vec![LinkState::Connecting, LinkState::Up]);
 }
 
 #[tokio::test]
 async fn a_dropped_link_reconnects_and_authenticates_again() {
-    let _guard = serial();
+    let _guard = serial().await;
     let world = MockWorld::global();
     clear(world);
     let mut robot = FakeRobot::new(a_robot(world));
@@ -261,7 +291,10 @@ async fn a_dropped_link_reconnects_and_authenticates_again() {
     // `system.authenticate` for two `net.status` would mean every screen has to
     // know about reconnects, and the point of this layer is that none does.
     let asked = methods.lock().unwrap().clone();
-    assert_eq!(asked.iter().filter(|m| *m == "system.authenticate").count(), 2);
+    assert_eq!(
+        asked.iter().filter(|m| *m == "system.authenticate").count(),
+        2
+    );
     assert_eq!(asked.last().map(String::as_str), Some("net.status"));
 
     // The doomed attempt between them is expected and worth naming: the write
@@ -273,7 +306,7 @@ async fn a_dropped_link_reconnects_and_authenticates_again() {
 
 #[tokio::test(start_paused = true)]
 async fn a_silent_call_times_out_and_is_not_retried() {
-    let _guard = serial();
+    let _guard = serial().await;
     let world = MockWorld::global();
     clear(world);
     let mut robot = FakeRobot::new(a_robot(world));
@@ -284,22 +317,31 @@ async fn a_silent_call_times_out_and_is_not_retried() {
 
     // The robot authenticates and then says nothing, so the call times out
     // rather than failing at the link.
-    let answer = |method: &str| -> Option<Value> {
-        (method != "net.connect").then(|| json!({}))
-    };
-    let call = Call::NetConnect(NetConnectParams { ssid: "x".into(), psk: Some("y".into()) });
+    let answer = |method: &str| -> Option<Value> { (method != "net.connect").then(|| json!({})) };
+    let call = Call::NetConnect(NetConnectParams {
+        ssid: "x".into(),
+        psk: Some("y".into()),
+    });
     let out = with_robot(&mut robot, answer, session.call(&call)).await;
     assert!(out.is_err(), "silence should not read as success");
 
     // Asked once. A retry would have produced the same silence and hidden it
     // behind twice the wait — a timeout is an answer about the robot, not about
     // the link.
-    assert_eq!(methods.lock().unwrap().iter().filter(|m| *m == "net.connect").count(), 1);
+    assert_eq!(
+        methods
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| *m == "net.connect")
+            .count(),
+        1
+    );
 }
 
 #[tokio::test]
 async fn an_id_less_line_is_a_notification_and_never_a_reply() {
-    let _guard = serial();
+    let _guard = serial().await;
     let world = MockWorld::global();
     clear(world);
     let mut robot = FakeRobot::new(a_robot(world));
@@ -345,13 +387,20 @@ async fn an_id_less_line_is_a_notification_and_never_a_reply() {
     // The call got its own reply rather than the notification, which is what
     // correlating on ids buys and what arrival order would have lost.
     let result = out.expect("the call should have succeeded");
-    assert_eq!(result.get("result").and_then(|r| r.get("state")), Some(&json!("connected")));
-    assert_eq!(events.notifications().len(), 1, "the id-less line should have been an event");
+    assert_eq!(
+        result.get("result").and_then(|r| r.get("state")),
+        Some(&json!("connected"))
+    );
+    assert_eq!(
+        events.notifications().len(),
+        1,
+        "the id-less line should have been an event"
+    );
 }
 
 #[tokio::test]
 async fn a_subscription_is_remade_after_the_reconnect_it_causes() {
-    let _guard = serial();
+    let _guard = serial().await;
     let world = MockWorld::global();
     clear(world);
     let mut robot = FakeRobot::new(a_robot(world));
@@ -363,9 +412,8 @@ async fn a_subscription_is_remade_after_the_reconnect_it_causes() {
     // `update.subscribe` holds its connection and answers nothing — the Stream
     // lane (`app-path-design.md` §3.5). Waiting for a reply by id would time
     // out against a robot behaving correctly.
-    let answer = |method: &str| -> Option<Value> {
-        (method != "update.subscribe").then(|| json!({}))
-    };
+    let answer =
+        |method: &str| -> Option<Value> { (method != "update.subscribe").then(|| json!({})) };
 
     let watched = with_robot(&mut robot, answer, session.watch(&Call::Subscribe)).await;
     assert!(watched.is_ok(), "subscribe failed: {watched:?}");
@@ -405,7 +453,7 @@ async fn a_subscription_is_remade_after_the_reconnect_it_causes() {
 
 #[tokio::test]
 async fn unwatching_stops_it_coming_back() {
-    let _guard = serial();
+    let _guard = serial().await;
     let world = MockWorld::global();
     clear(world);
     let mut robot = FakeRobot::new(a_robot(world));
@@ -414,9 +462,8 @@ async fn unwatching_stops_it_coming_back() {
     let session = Session::new(handler(), Arc::new(Recorder::default()));
     session.bind(&discover().await).await;
 
-    let answer = |method: &str| -> Option<Value> {
-        (method != "update.subscribe").then(|| json!({}))
-    };
+    let answer =
+        |method: &str| -> Option<Value> { (method != "update.subscribe").then(|| json!({})) };
     let _ = with_robot(&mut robot, answer, session.watch(&Call::Subscribe)).await;
     session.unwatch(&Call::Subscribe);
 
@@ -427,7 +474,12 @@ async fn unwatching_stops_it_coming_back() {
     // A screen that has gone away does not get its subscription resurrected on
     // its behalf — the robot would send progress nobody is rendering.
     assert_eq!(
-        methods.lock().unwrap().iter().filter(|m| *m == "update.subscribe").count(),
+        methods
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| *m == "update.subscribe")
+            .count(),
         1
     );
 }

@@ -16,12 +16,7 @@ on an iPhone and reported an ATT MTU of 515, so replies come back 512 bytes at a
 time rather than 20. What is here now is the session layer §4 calls the app's
 actual core, and two screens on top of it — pick a robot, and wifi.
 
-Tests for the session run against `blec`'s in-process mock, so a dropped link is
-an ordinary test rather than something only a board can show you:
 
-```bash
-cargo test --features mock
-```
 
 ## Running it
 
@@ -94,6 +89,25 @@ anything yet.
 | `src-tauri/src/session.rs` | The core: reconnect, re-authenticate, correlate by id |
 | `src-tauri/src/commands.rs` | The short list the webview may call |
 | `src/screens/` | The screens, which render results and parse nothing |
+
+Four screens: the robot itself (health, daemons, what it is), wifi, update, and
+the Hugging Face account.
+
+Tests come in two kinds. The session's run against `blec`'s in-process mock, so
+a dropped link is an ordinary test rather than something only a board can show
+you. The command layer's need no radio at all — they pin how a JSON-RPC envelope
+becomes a typed value, which is where a wrong answer looks like a broken robot.
+
+```bash
+cargo test --features mock
+```
+
+Run clippy the way CI does before pushing, **including the feature** — without
+it the test modules are not compiled and their lints are not checked:
+
+```bash
+RUSTFLAGS="-D warnings" cargo clippy --all-targets --features mock
+```
 
 **The protocol lives in Rust**, and that is the whole reason this is Tauri
 rather than anything else. `tauri-plugin-blec` exposes the same handler to Rust

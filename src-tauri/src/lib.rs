@@ -62,6 +62,10 @@ pub fn run() {
             commands::update_unwatch,
             commands::update_installed,
             commands::update_rollback,
+            commands::system_services,
+            commands::account_status,
+            commands::account_login,
+            commands::account_logout,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -33,8 +33,75 @@ export const scan = () => invoke<Advertised[]>('scan');
 export const selectRobot = (address: string) => invoke<void>('select_robot', { address });
 export const linkMtu = () => invoke<number | null>('link_mtu');
 
-export const systemInfo = () => invoke<unknown>('system_info');
-export const robotHealth = () => invoke<unknown>('robot_health');
+/** Mirrors `duck_ipc_proto::SystemInfoResult`. */
+export type SystemInfo = {
+  name: string;
+  /** The SoC serial — the durable handle, surviving both a rename and a change
+   *  of Bluetooth address. `null` where there is none to read. */
+  serial: string | null;
+  uptime_seconds: number;
+};
+
+/** Mirrors `duck_ipc_proto::Battery`. Absent means *not read yet*, which is not
+ *  the same as empty and must never be drawn as an empty battery. */
+export type Battery = { volts: number; percent: number };
+
+/** Mirrors `duck_ipc_proto::MotorThermal`. */
+export type MotorThermal = { hottest: string; max_c: number; mean_c: number };
+
+/** Mirrors `duck_ipc_proto::HealthResult`. */
+export type Health = {
+  healthy: boolean;
+  /** Only meaningful when `healthy` is false: the fault is a property of the
+   *  board rather than of the running release, so rolling back cannot fix it. */
+  degraded?: boolean;
+  reason?: string | null;
+  battery?: Battery | null;
+  motors?: MotorThermal | null;
+};
+
+/** Mirrors `duck_ipc_proto::UnitState`. */
+export type UnitState = 'active' | 'restarting' | 'failed' | 'inactive';
+
+/** Mirrors `duck_ipc_proto::ServiceUnit`. */
+export type ServiceUnit = {
+  unit: string;
+  state: UnitState;
+  /** What the running process published about itself, or `null` when it
+   *  published nothing — stopped, or a build too old to publish. */
+  identity: { service: string; version: string; revision?: string | null } | null;
+};
+
+export const systemInfo = () => invoke<SystemInfo>('system_info');
+export const robotHealth = () => invoke<Health>('robot_health');
+export const systemServices = () => invoke<ServiceUnit[]>('system_services');
+
+// ── account ──────────────────────────────────────────────────────────────────
+
+/** Mirrors `duck_ipc_proto::AccountLoginResult`. */
+export type AccountLogin = {
+  /** The short code somebody types. Lead with this. */
+  user_code: string;
+  verification_uri: string;
+  /** RFC 8628's "page that needs no code typed into it" — **Hugging Face does
+   *  not send one**, so today this equals `verification_uri`. Treat it as
+   *  somewhere to send them, never as "the code is handled". */
+  verification_uri_complete: string;
+  /** Seconds the code is good for; in a status reply, what is left. */
+  expires_in: number;
+  interval: number;
+};
+
+/** Mirrors `duck_ipc_proto::AccountStatusResult`. Three independent facts. */
+export type AccountStatus = {
+  account: { username: string; expires_in?: number } | null;
+  login: AccountLogin | null;
+  last_error: string | null;
+};
+
+export const accountStatus = () => invoke<AccountStatus>('account_status');
+export const accountLogin = (force: boolean) => invoke<unknown>('account_login', { force });
+export const accountLogout = () => invoke<unknown>('account_logout');
 
 /** Mirrors `duck_ipc_proto::NetState`. */
 export type NetState = 'connected' | 'connecting' | 'disconnected' | 'unavailable';
