@@ -11,11 +11,17 @@ The robot half of the same path is
 and it owns every question about the GATT surface, the routing table and
 pairing.
 
-**Right now this is the spike, not the app.** One screen that runs one pass —
-scan, connect, subscribe, `hello`, `system.authenticate`, `system.info` — on a
-real phone, reporting what it saw at each step. It exists to answer four
-questions about the transport before any screen is designed, and it is meant to
-be thrown away once they are answered (§6 of that page).
+The spike that came first has served its purpose and is gone (§6): it ran green
+on an iPhone and reported an ATT MTU of 515, so replies come back 512 bytes at a
+time rather than 20. What is here now is the session layer §4 calls the app's
+actual core, and two screens on top of it — pick a robot, and wifi.
+
+Tests for the session run against `blec`'s in-process mock, so a dropped link is
+an ordinary test rather than something only a board can show you:
+
+```bash
+cargo test --features mock
+```
 
 ## Running it
 
@@ -84,9 +90,10 @@ anything yet.
 
 | | |
 |---|---|
-| `src-tauri/src/robot.rs` | The spike: the BLE session and the protocol, in Rust |
-| `src-tauri/src/lib.rs` | Plugin registration and the one command the webview may call |
-| `src/App.tsx` | The one screen, which renders a result and parses nothing |
+| `src-tauri/src/link.rs` | Bytes: scan, connect, chunk, reassemble |
+| `src-tauri/src/session.rs` | The core: reconnect, re-authenticate, correlate by id |
+| `src-tauri/src/commands.rs` | The short list the webview may call |
+| `src/screens/` | The screens, which render results and parse nothing |
 
 **The protocol lives in Rust**, and that is the whole reason this is Tauri
 rather than anything else. `tauri-plugin-blec` exposes the same handler to Rust

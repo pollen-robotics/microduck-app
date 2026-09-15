@@ -41,7 +41,8 @@ pub fn run() {
             // The session needs the handler and an `AppHandle` to emit link
             // state on, so it is built here rather than at plugin init.
             let handler = tauri_plugin_blec::get_handler()?;
-            app.manage(session::Session::new(handler, app.handle().clone()));
+            let events = std::sync::Arc::new(app.handle().clone());
+            app.manage(session::Session::new(handler, events));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

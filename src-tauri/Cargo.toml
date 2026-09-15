@@ -14,6 +14,15 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+# `blec`'s in-process mock of the btleplug backend, which is what makes the
+# session layer testable without a robot. Off by default and desktop-only: with
+# it on, the plugin talks to a scripted `MockWorld` instead of the platform
+# Bluetooth stack, so it must never be enabled for a build that ships.
+#
+#   cargo test --features mock
+[features]
+mock = ["tauri-plugin-blec/mock"]
+
 [dependencies]
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
@@ -64,6 +73,14 @@ uuid = "1"
 # notification chunks out of the subscription callback. Tauri brings its own
 # runtime, so this is the API surface rather than a second executor.
 tokio = { version = "1", features = ["time", "sync", "macros"] }
+
+[dev-dependencies]
+# `CharPropFlags`, to declare what the mock robot's characteristic does. The
+# same major `tauri-plugin-blec` 0.14 is built on, so it is the same type.
+btleplug = "0.13"
+# `rt` for `#[tokio::test]`, and `test-util` for `start_paused` — a call that
+# waits out its timeout should not make the suite wait with it.
+tokio = { version = "1", features = ["rt", "test-util"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

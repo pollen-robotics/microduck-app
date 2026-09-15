@@ -8,8 +8,8 @@
 //! The list is short on purpose and will grow one call at a time. What BLE may
 //! carry is `btd/src/route.rs` and nothing here widens it.
 
-use duck_ipc_proto::{NetScanResult, NetStatusResult};
-use serde_json::{json, Value};
+use duck_ipc_proto::{Call, NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult};
+use serde_json::Value;
 use tauri::State;
 
 use crate::link::Advertised;
@@ -74,19 +74,19 @@ pub async fn link_mtu(session: State<'_, Session>) -> Result<Option<u16>, String
 /// Name, serial, release — the robot describing itself.
 #[tauri::command]
 pub async fn system_info(session: State<'_, Session>) -> Result<Value, String> {
-    result_of(session.call("system.info", json!({})).await?)
+    result_of(session.call(&Call::SystemInfo).await?)
 }
 
 /// Is the robot alright? The one `robot.*` call a settings screen wants.
 #[tauri::command]
 pub async fn robot_health(session: State<'_, Session>) -> Result<Value, String> {
-    result_of(session.call("robot.health", json!({})).await?)
+    result_of(session.call(&Call::RobotHealth).await?)
 }
 
 /// Which network the robot is on, and what it knows.
 #[tauri::command]
 pub async fn net_status(session: State<'_, Session>) -> Result<NetStatusResult, String> {
-    typed(session.call("net.status", json!({})).await?)
+    typed(session.call(&Call::NetStatus).await?)
 }
 
 /// A radio sweep for networks. Slow by nature — `btd` puts it on its own lane
@@ -94,7 +94,7 @@ pub async fn net_status(session: State<'_, Session>) -> Result<NetStatusResult, 
 /// session's one timeout is sized for it.
 #[tauri::command]
 pub async fn net_scan(session: State<'_, Session>) -> Result<NetScanResult, String> {
-    typed(session.call("net.scan", json!({})).await?)
+    typed(session.call(&Call::NetScan).await?)
 }
 
 /// Join a network.
@@ -109,9 +109,13 @@ pub async fn net_connect(
     passphrase: String,
     session: State<'_, Session>,
 ) -> Result<Value, String> {
+    // An empty box means an open network, and `psk: None` is how the daemon
+    // spells that — sending `""` would have NetworkManager try to authenticate
+    // with an empty key instead.
+    let psk = (!passphrase.is_empty()).then_some(passphrase);
     result_of(
         session
-            .call("net.connect", json!({ "ssid": ssid, "psk": passphrase }))
+            .call(&Call::NetConnect(NetConnectParams { ssid, psk }))
             .await?,
     )
 }
@@ -119,5 +123,5 @@ pub async fn net_connect(
 /// Forget a network the robot knows.
 #[tauri::command]
 pub async fn net_forget(ssid: String, session: State<'_, Session>) -> Result<Value, String> {
-    result_of(session.call("net.forget", json!({ "ssid": ssid })).await?)
+    result_of(session.call(&Call::NetForget(NetForgetParams { ssid })).await?)
 }

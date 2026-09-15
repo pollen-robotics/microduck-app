@@ -31,8 +31,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::Serialize;
-use serde_json::{json, Value};
+use duck_ipc_proto::{AuthenticateParams, Call, Id, Lane, Request};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_blec::Handler;
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
@@ -48,18 +49,41 @@ use crate::link::{self, Link};
 /// constant becomes a parameter and a screen appears above it.
 const PIN: &str = "000000";
 
-/// How long one call may take before it is given up on.
+/// How long a call may take, **decided by the daemon's own lane table**.
 ///
-/// One budget rather than per-method ones, because the client does not decide
-/// how long the robot takes — `app-path-design.md` §3.5 groups calls into lanes
-/// on the *robot* side precisely so a slow one does not block a fast one, and a
-/// client that also guessed would be guessing about the wrong thing. Generous
-/// enough for `net.scan`, which is a radio sweep.
-const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// One budget for everything was wrong, and wrong in the direction that looks
+/// like a broken robot: `net.scan` is a radio sweep and took longer than a
+/// lookup, so it reported "did not answer in time" against a robot that was
+/// busy answering.
+///
+/// The fix is not a list of slow methods kept here — that is the drift this
+/// whole app is arranged to avoid. `app-path-design.md` §3.5 already groups
+/// every call by how long it holds a connection, `proto::Call::destination`
+/// returns that lane, and the exhaustive match behind it means a new method
+/// cannot be added without someone choosing one. So the client reads the
+/// server's answer, and a method that becomes slow in the daemon gets a longer
+/// budget here without anybody remembering.
+fn budget(call: &Call) -> Duration {
+    match call.destination().map(|(_, lane)| lane) {
+        // A lookup. `duckctl` uses the same 15s.
+        Some(Lane::Prompt) | None => Duration::from_secs(15),
+        // The network, or a radio sweep.
+        Some(Lane::Slow) => Duration::from_secs(60),
+        // Changes the robot, and the budget has to outlast the robot's own
+        // deadline rather than guess at it: `configd` polls NetworkManager for
+        // up to 45s before it calls a join failed, so a client that gives up
+        // sooner gives up before the robot has decided. An update is minutes.
+        Some(Lane::Operation) => Duration::from_secs(180),
+        // Never answers by design — it writes notifications until the peer goes
+        // away. Nothing here calls one yet, and a budget is the wrong shape for
+        // it if anything ever does.
+        Some(Lane::Stream) => Duration::from_secs(15),
+    }
+}
 
 /// What the webview is told about the link, so a screen can say "reconnecting"
 /// rather than freezing.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LinkState {
     Down,
@@ -74,10 +98,26 @@ pub const LINK_EVENT: &str = "link";
 /// reply. Forwarded to the webview verbatim under this event.
 pub const NOTIFY_EVENT: &str = "robot-notification";
 
+/// Somewhere to put an event.
+///
+/// A trait rather than an `AppHandle` because the session is the part of this
+/// app worth testing hardest, and a reconnect test should not need a webview to
+/// exist. `blec`'s mock backend can drop a link on demand; this is the other
+/// half of being able to assert what happens next.
+pub trait Events: Send + Sync + 'static {
+    fn emit(&self, event: &str, payload: Value);
+}
+
+impl Events for AppHandle {
+    fn emit(&self, event: &str, payload: Value) {
+        let _ = Emitter::emit(self, event, payload);
+    }
+}
+
 /// A robot the session is bound to, and the link to it if there is one.
 pub struct Session {
     handler: &'static Handler,
-    app: AppHandle,
+    events: Arc<dyn Events>,
     /// The address this session is for. Set by [`Session::bind`] and kept
     /// across reconnects — it is what makes a drop recoverable without asking
     /// the user which robot they meant again.
@@ -103,10 +143,10 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(handler: &'static Handler, app: AppHandle) -> Self {
+    pub fn new(handler: &'static Handler, events: Arc<dyn Events>) -> Self {
         Self {
             handler,
-            app,
+            events,
             target: Mutex::new(None),
             link: AsyncMutex::new(None),
             writing: AsyncMutex::new(()),
@@ -142,19 +182,19 @@ impl Session {
     /// one `PERMISSION_DENIED` into two and tell the user nothing new. A dead
     /// link is not an answer, and the whole point of this layer is that a
     /// screen never has to know one happened.
-    pub async fn call(&self, method: &str, params: Value) -> Result<Value, String> {
-        match self.call_once(method, &params).await {
+    pub async fn call(&self, call: &Call) -> Result<Value, String> {
+        match self.call_once(call).await {
             Err(CallError::Link(_)) => {
                 self.tear_down().await;
-                self.call_once(method, &params).await.map_err(CallError::into_string)
+                self.call_once(call).await.map_err(CallError::into_string)
             }
             other => other.map_err(CallError::into_string),
         }
     }
 
-    async fn call_once(&self, method: &str, params: &Value) -> Result<Value, CallError> {
+    async fn call_once(&self, call: &Call) -> Result<Value, CallError> {
         self.ensure_ready().await?;
-        self.request(method, params.clone()).await
+        self.request(call).await
     }
 
     /// Connected, subscribed and authenticated, or an error saying which part
@@ -177,14 +217,9 @@ impl Session {
         *guard = None;
         self.emit_state(LinkState::Connecting);
 
-        let dropped = self.dropped.clone();
-        let (link, lines) = Link::open(self.handler, &address, move || {
-            dropped.store(true, Ordering::Release);
-        })
-        .await
-        .map_err(CallError::Link)?;
+        let (link, lines) = self.open(&address).await?;
 
-        spawn_pump(lines, self.pending.clone(), self.app.clone(), self.dropped.clone());
+        spawn_pump(lines, self.pending.clone(), self.events.clone(), self.dropped.clone());
         *guard = Some(link);
         drop(guard);
 
@@ -192,7 +227,9 @@ impl Session {
         // the peer, so a reconnecting phone is an unauthenticated one and a
         // caller that skipped this would get its own call refused instead.
         let auth = self
-            .request("system.authenticate", json!({ "pin": PIN }))
+            .request(&Call::SystemAuthenticate(AuthenticateParams {
+                pin: PIN.to_string(),
+            }))
             .await?;
         if auth.get("error").is_some() {
             return Err(CallError::Other("the robot refused the PIN".into()));
@@ -202,19 +239,56 @@ impl Session {
         Ok(())
     }
 
+    /// Open a link, scanning first if the radio does not know this address yet.
+    ///
+    /// **A connect is only possible to a peripheral the stack has seen.** The
+    /// app scans before it picks a robot, so the first connect is fine — but the
+    /// session outlives that scan, and a phone that has been backgrounded long
+    /// enough can come back with the discovery cache emptied underneath it.
+    /// Reconnecting then fails on a robot that is sitting right there.
+    ///
+    /// So a failed open is retried once behind a scan. That is the same shape
+    /// as §3.3's advice and for a related reason: what a central will let you
+    /// connect to is what it has recently heard, not what exists.
+    async fn open(
+        &self,
+        address: &str,
+    ) -> Result<(Link, tokio::sync::mpsc::UnboundedReceiver<String>), CallError> {
+        match self.link_to(address).await {
+            Ok(open) => Ok(open),
+            Err(first) => {
+                if link::scan(self.handler).await.is_err() {
+                    return Err(CallError::Link(first));
+                }
+                self.link_to(address).await.map_err(CallError::Link)
+            }
+        }
+    }
+
+    async fn link_to(
+        &self,
+        address: &str,
+    ) -> Result<(Link, tokio::sync::mpsc::UnboundedReceiver<String>), String> {
+        let dropped = self.dropped.clone();
+        Link::open(self.handler, address, move || {
+            dropped.store(true, Ordering::Release);
+        })
+        .await
+    }
+
     /// Write one request and wait for the reply carrying its id.
-    async fn request(&self, method: &str, params: Value) -> Result<Value, CallError> {
+    ///
+    /// The line is built by `proto::Request::call`, which is what every other
+    /// client of this API uses. Hand-assembling the envelope here would be the
+    /// one place a method could be paired with another method's parameters —
+    /// the drift `duck-ipc-proto` exists to prevent.
+    async fn request(&self, call: &Call) -> Result<Value, CallError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().unwrap().insert(id, tx);
 
-        let line = serde_json::to_string(&json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }))
-        .map_err(|e| CallError::Other(e.to_string()))?;
+        let line = serde_json::to_string(&Request::call(Id::Number(id), call))
+            .map_err(|e| CallError::Other(e.to_string()))?;
 
         let write = {
             let _writing = self.writing.lock().await;
@@ -229,14 +303,18 @@ impl Session {
             return Err(CallError::Link(e));
         }
 
-        match tokio::time::timeout(CALL_TIMEOUT, rx).await {
+        match tokio::time::timeout(budget(call), rx).await {
             Ok(Ok(reply)) => Ok(reply),
             // The pump dropped the waiter, which it does when the line stream
             // ends — that is the link, not the call.
             Ok(Err(_)) => Err(CallError::Link("the link closed while waiting".into())),
             Err(_) => {
                 self.pending.lock().unwrap().remove(&id);
-                Err(CallError::Other(format!("{method} did not answer in time")))
+                Err(CallError::Other(format!(
+                    "{} did not answer within {:?}",
+                    call.method(),
+                    budget(call)
+                )))
             }
         }
     }
@@ -244,16 +322,23 @@ impl Session {
     /// Forget the link without touching which robot we are bound to.
     async fn tear_down(&self) {
         let mut guard = self.link.lock().await;
+        let was_up = guard.is_some();
         if let Some(link) = guard.take() {
             link.close().await;
         }
         self.dropped.store(false, Ordering::Release);
         self.pending.lock().unwrap().clear();
-        self.emit_state(LinkState::Down);
+        // Only if there was something to lose. A `Down` for a link that was
+        // never up reads on screen as "you lost the robot" to someone who has
+        // not connected to one yet.
+        if was_up {
+            self.emit_state(LinkState::Down);
+        }
     }
 
     fn emit_state(&self, state: LinkState) {
-        let _ = self.app.emit(LINK_EVENT, state);
+        self.events
+            .emit(LINK_EVENT, serde_json::to_value(state).unwrap_or(Value::Null));
     }
 }
 
@@ -261,7 +346,7 @@ impl Session {
 fn spawn_pump(
     mut lines: tokio::sync::mpsc::UnboundedReceiver<String>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
-    app: AppHandle,
+    events: Arc<dyn Events>,
     dropped: Arc<AtomicBool>,
 ) {
     tokio::spawn(async move {
@@ -286,7 +371,7 @@ fn spawn_pump(
                 // Id-less: a subscription notification, `update.progress` being
                 // the one that matters. Not a reply, so no waiter is resolved.
                 None => {
-                    let _ = app.emit(NOTIFY_EVENT, value);
+                    events.emit(NOTIFY_EVENT, value);
                 }
             }
         }
@@ -319,3 +404,7 @@ impl CallError {
 pub async fn scan(handler: &'static Handler) -> Result<Vec<link::Advertised>, String> {
     link::scan(handler).await
 }
+
+#[cfg(all(test, feature = "mock"))]
+#[path = "session/tests.rs"]
+mod tests;
