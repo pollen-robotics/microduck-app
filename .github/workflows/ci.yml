@@ -65,3 +65,64 @@ jobs:
       # The one thing a Linux runner could not do for us.
       - run: cargo check --target aarch64-apple-ios
         working-directory: src-tauri
+
+  # **An APK somebody else can install**, which is the whole reason this job
+  # exists. iOS needs TestFlight and an Apple account to put a build on another
+  # person's phone; Android needs a file. So every push produces one, and
+  # handing the app to a tester is downloading an artifact and sending it.
+  #
+  # Debug-signed, so it installs without a signing key in this repo and cannot
+  # go to the Play Store. That is the right trade for "try this and tell me what
+  # breaks" — and a release key is a decision to make when there is something to
+  # release, not a secret to add now.
+  #
+  # Ubuntu rather than macOS: nothing here is Apple's, the runner already has a
+  # JDK and the Android SDK, and it is a fraction of the cost.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          # The four Android ABIs `tauri android build` compiles for.
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      # Tauri needs the NDK explicitly; the runner ships one but does not point
+      # at it. Taking the highest installed version rather than pinning one,
+      # because a pin here rots silently when the image moves on.
+      - name: Find the NDK
+        run: |
+          NDK_ROOT=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          echo "NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+
+      - run: npm ci
+
+      # Never `tauri android init` directly — the manifest patch that permits
+      # cleartext to the robot lives in this script, and an init without it
+      # produces an app whose drive screen cannot connect.
+      - run: ./scripts/android-init.sh
+
+      - run: npm run tauri android build -- --debug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: microduck-debug-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

@@ -78,8 +78,36 @@ a directory this repo regenerates, so there is nothing here to patch.
 device console, or a signing dialog. Symlinking node and npm into
 `/usr/local/bin` is what makes its run button work.
 
-Android needs a JDK and the Android SDK, neither of which is required for
-anything yet.
+## Android
+
+**To give the app to somebody else, take the APK off CI.** Every push builds a
+debug-signed one and uploads it as an artifact — download it from the run and
+send them the file. It installs by tapping it, once their phone is set to allow
+that. This is the reason the Android job exists: iOS needs TestFlight and an
+Apple account to reach another person's phone, and Android needs a file.
+
+To build one locally you need a JDK 17 and the Android SDK with an NDK, plus
+`ANDROID_HOME` and `NDK_HOME` pointing at them. Then:
+
+```bash
+./scripts/android-init.sh
+```
+
+```bash
+npm run tauri android build -- --debug
+```
+
+**Use that script rather than `tauri android init`.** The generated project is
+written from a template every time, so anything edited inside
+`src-tauri/gen/android/` is lost on the next init — and the one thing that has
+to be there is easy to miss, because its absence is not a build failure. Android
+has blocked plaintext HTTP since API 28, and `mediad` signals over `ws://` on an
+address that cannot have a certificate, so without the patch the drive screen
+fails with a WebSocket error and no other clue. The script applies it and is
+safe to re-run.
+
+The BLE permissions need nothing: `tauri-plugin-blec` declares them in its own
+manifest and Android's merger folds them in.
 
 ## What is where
 
