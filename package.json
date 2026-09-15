@@ -9,8 +9,10 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "typecheck": "tsc --noEmit",
-    "ios:dev": "tauri ios dev --open",
-    "ios:build": "tauri ios build"
+    "ios:dev": "tauri ios dev",
+    "ios:build": "tauri ios build",
+    "ios:xcode": "tauri ios dev --open",
+    "ios:sim": "tauri ios build -- --debug --target aarch64-sim --no-sign"
   },
   "dependencies": {
     "react": "^19.1.0",

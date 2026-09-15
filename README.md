@@ -62,8 +62,20 @@ generation time, so an already-generated project will not pick them up.
 To check the toolchain without a phone:
 
 ```bash
-npm run tauri ios build -- --debug --target aarch64-sim --no-sign
+npm run ios:sim
 ```
+
+**Build from the terminal, not from Xcode's run button.** Tauri's generated
+build phase calls bare `npm`, and Xcode runs build phases under a sanitised
+PATH: it has `/usr/local/bin` and not `/opt/homebrew/bin`, where Homebrew puts
+node on Apple Silicon. From the GUI that fails with `npm: command not found`
+partway through an otherwise fine build. `npm run ios:dev` inherits the shell's
+PATH and does not care. The script is generated from Tauri's own template into
+a directory this repo regenerates, so there is nothing here to patch.
+
+`npm run ios:xcode` opens Xcode anyway, for the times only Xcode will do — the
+device console, or a signing dialog. Symlinking node and npm into
+`/usr/local/bin` is what makes its run button work.
 
 Android needs a JDK and the Android SDK, neither of which is required for
 anything yet.
