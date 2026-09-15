@@ -10,29 +10,51 @@
 //! the client speak the server's own types. The property it buys is that the
 //! app cannot drift from the daemon — a protocol change fails this build the
 //! same way it fails `btd`'s routing table.
+//!
+//! | | |
+//! |---|---|
+//! | [`link`] | bytes: scan, connect, chunk, reassemble |
+//! | [`session`] | the app's core: reconnect, re-authenticate, correlate by id |
+//! | [`commands`] | the short list the webview may call |
 
-mod robot;
+use tauri::Manager;
 
-/// Run the transport spike and hand the webview what it saw.
-#[tauri::command]
-async fn probe() -> robot::Probe {
-    robot::probe().await
-}
+mod commands;
+mod link;
+mod session;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // `try_init` rather than `init`: a phone with Bluetooth switched off should
     // open to a screen that says so, not fail to launch.
-    let mut app = tauri::Builder::default();
-    app = match tauri_plugin_blec::try_init() {
-        Ok(plugin) => app.plugin(plugin),
+    let mut builder = tauri::Builder::default();
+    builder = match tauri_plugin_blec::try_init() {
+        Ok(plugin) => builder.plugin(plugin),
         Err(e) => {
             eprintln!("blec failed to initialise: {e:?}");
-            app
+            builder
         }
     };
 
-    app.invoke_handler(tauri::generate_handler![probe])
+    builder
+        .setup(|app| {
+            // The session needs the handler and an `AppHandle` to emit link
+            // state on, so it is built here rather than at plugin init.
+            let handler = tauri_plugin_blec::get_handler()?;
+            app.manage(session::Session::new(handler, app.handle().clone()));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::scan,
+            commands::select_robot,
+            commands::link_mtu,
+            commands::system_info,
+            commands::robot_health,
+            commands::net_status,
+            commands::net_scan,
+            commands::net_connect,
+            commands::net_forget,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

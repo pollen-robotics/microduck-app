@@ -1,0 +1,215 @@
+//! The radio, and nothing above it.
+//!
+//! Finding a robot, opening a link, chunking a line onto it, and reassembling
+//! the lines that come back. Everything here is about bytes and none of it
+//! knows what a method is — [`crate::session`] is the half that does.
+//!
+//! The split matters because the two fail differently. A link drops; a call is
+//! refused. Keeping them in one place is how a refusal ends up being retried
+//! and a drop ends up being reported to the user.
+
+use std::sync::{Arc, Mutex};
+
+use btd::framing::{self, Reassembler};
+use btd::gatt::{RPC_UUID, SERVICE_UUID};
+use serde::Serialize;
+use tauri_plugin_blec::models::{BleDevice, ScanFilter, WriteType};
+use tauri_plugin_blec::{Handler, OnDisconnectHandler};
+use tokio::sync::mpsc;
+
+/// How long to scan before concluding no robot is in range.
+///
+/// `btd` advertises every 100-150 ms (`app-path-design.md` §3.4), so a robot
+/// that is there is found in well under a second. The rest of this budget is
+/// for the scan response carrying the name, which is a second exchange a
+/// central can miss.
+pub const SCAN_MS: u64 = 4000;
+
+/// The ATT floor, and the chunk size until a link says otherwise.
+const FLOOR_MTU: usize = 20;
+
+/// Bytes of ATT header that are not payload.
+const ATT_HEADER: usize = 3;
+
+/// Manufacturer-data company id the advertisement's IPv4 travels under.
+///
+/// The id the Bluetooth SIG reserves for internal and interoperability
+/// testing. Anyone may use it, so **this is not an identity check** — it is
+/// read only from a device that also advertised [`SERVICE_UUID`], which is
+/// (`app-path-design.md` §8.2).
+const COMPANY_ID: u16 = 0xFFFF;
+
+/// A robot as an advertisement describes it, before anything has connected.
+///
+/// Everything here is knowable without a link, which is the point: the first
+/// screen is a list, and a list that costs a bond and a PIN per row is not one.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Advertised {
+    pub address: String,
+    pub name: String,
+    pub rssi: Option<i16>,
+    /// Whether the advertisement named our service. The authoritative identity
+    /// test is "serves our characteristic", and that is knowable only after
+    /// connecting — this is the strongest evidence available before.
+    pub serves_us: bool,
+    pub bonded: bool,
+    /// The IPv4 from the advertisement, or `None` on a release from before it
+    /// existed. `0.0.0.0` is a robot with no network, which is a different
+    /// state and deliberately not collapsed into `None`.
+    pub ipv4: Option<String>,
+}
+
+impl Advertised {
+    fn from(dev: &BleDevice) -> Self {
+        let ipv4 = dev
+            .manufacturer_data
+            .get(&COMPANY_ID)
+            .filter(|bytes| bytes.len() == 4)
+            .map(|b| format!("{}.{}.{}.{}", b[0], b[1], b[2], b[3]));
+        Self {
+            address: dev.address.clone(),
+            name: dev.name.clone(),
+            rssi: dev.rssi,
+            serves_us: dev.services.contains(&SERVICE_UUID),
+            bonded: dev.is_bonded,
+            ipv4,
+        }
+    }
+
+    /// Is this plausibly one of ours?
+    ///
+    /// The advertised service is the strong signal. The name is the weak one
+    /// and is needed anyway: the name travels in the **scan response**, and a
+    /// central can miss that exchange — so a robot reported with neither is a
+    /// plausible robot rather than something to filter out (§8.2). We keep the
+    /// weak tier rather than the missing one, and let connecting decide.
+    fn plausible(&self) -> bool {
+        self.serves_us || self.name.starts_with("duck-")
+    }
+}
+
+/// Everything the scan saw, ours first and strongest signal first within that.
+///
+/// **Unfiltered, deliberately.** `app-path-design.md` §3.3: a filtered scan on
+/// CoreBluetooth returns only peripherals matching the filter, and a later
+/// lookup by identifier can then match nothing else. The Reachy Mini app's scan
+/// core arrived at the same rule independently.
+pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> {
+    let (tx, mut rx) = mpsc::channel::<Vec<BleDevice>>(16);
+    handler
+        .discover(Some(tx), SCAN_MS, ScanFilter::None, false)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Each tick carries the whole cumulative list, so the last one is the
+    // answer rather than something to accumulate.
+    let mut devices: Vec<BleDevice> = Vec::new();
+    while let Some(batch) = rx.recv().await {
+        devices = batch;
+    }
+
+    let mut seen: Vec<Advertised> = devices.iter().map(Advertised::from).collect();
+    // RSSI is a sort key and never identity — signal through a body or a table
+    // reorders robots freely (§8.2). Sorting by it is exactly what it is for.
+    seen.sort_by_key(|d| (!d.plausible(), std::cmp::Reverse(d.rssi.unwrap_or(i16::MIN))));
+    Ok(seen)
+}
+
+/// An open link: connected, subscribed, and delivering reassembled lines.
+pub struct Link {
+    handler: &'static Handler,
+    /// Payload bytes per write, from the MTU this link negotiated.
+    pub chunk: usize,
+    /// The ATT MTU as reported, kept for diagnostics — it is the number
+    /// `app-path-design.md` §3.6 is about.
+    pub mtu: u16,
+}
+
+impl Link {
+    /// Connect, subscribe, and start reassembling.
+    ///
+    /// Does **not** authenticate: that is the session's job, because it is the
+    /// thing that has to be redone after every reconnect and this type has no
+    /// idea one happened.
+    /// Returns the link and the stream of lines it will deliver. They are
+    /// separate because a writer and the pump that dispatches replies are
+    /// different owners with different lifetimes — the pump reads until the
+    /// link dies, while callers keep writing to it throughout.
+    pub async fn open(
+        handler: &'static Handler,
+        address: &str,
+        on_drop: impl FnOnce() + Send + 'static,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<String>), String> {
+        handler
+            .connect(address, OnDisconnectHandler::from_sync(on_drop), false)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let (chunk_tx, chunk_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        // `Option` so the sender is dropped when the subscription outlives the
+        // link: a callback holding a live sender forever would keep the
+        // reassembler task alive across reconnects.
+        let sink = Arc::new(Mutex::new(Some(chunk_tx)));
+        handler
+            .subscribe(RPC_UUID, None, move |data: Vec<u8>| {
+                if let Some(tx) = sink.lock().unwrap().as_ref() {
+                    let _ = tx.send(data);
+                }
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let mtu = handler.mtu().await.unwrap_or(FLOOR_MTU as u16);
+        let chunk = usize::from(mtu).saturating_sub(ATT_HEADER).max(FLOOR_MTU);
+
+        Ok((
+            Self { handler, chunk, mtu },
+            spawn_reassembler(chunk_rx),
+        ))
+    }
+
+    /// Write one NDJSON line, chunked for this link.
+    ///
+    /// `WithResponse` rather than the unacknowledged form: a refusal has to be
+    /// visible, which is the same reason `duckctl` uses it. `btd` accepts both.
+    pub async fn write_line(&self, line: &str) -> Result<(), String> {
+        for chunk in framing::chunks(line, self.chunk) {
+            self.handler
+                .send_data(RPC_UUID, None, &chunk, WriteType::WithResponse)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub async fn close(&self) {
+        let _ = self.handler.disconnect().await;
+    }
+}
+
+/// Turn a stream of notification chunks into a stream of lines.
+///
+/// A task rather than reassembling inline, because a reply may span many
+/// notifications and the caller is waiting on a line, not on bytes. A framing
+/// error ends the stream: the reassembler's state is no longer trustworthy and
+/// the honest response is to make the link look dead, which is a case the
+/// session already handles.
+fn spawn_reassembler(mut chunks: mpsc::UnboundedReceiver<Vec<u8>>) -> mpsc::UnboundedReceiver<String> {
+    let (tx, rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut reassembler = Reassembler::for_replies();
+        while let Some(chunk) = chunks.recv().await {
+            match reassembler.push(&chunk) {
+                Ok(lines) => {
+                    for line in lines {
+                        if tx.send(line).is_err() {
+                            return;
+                        }
+                    }
+                }
+                Err(_) => return,
+            }
+        }
+    });
+    rx
+}
