@@ -7,5 +7,25 @@
 	     copy and not a placeholder. -->
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>microduck talks to your robot over Bluetooth — to put it on a wifi network, update it, and check that it is well.</string>
+
+	<!-- **Required to reach the robot at all over wifi**, and the failure
+	     without it is silent rather than loud: since iOS 14 an app that
+	     contacts a local address gets nothing back until the user has allowed
+	     it, and the prompt does not appear unless this key explains why. A
+	     video stream from 192.168.x.x is exactly that case. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>microduck streams video from your robot and drives it over your own wifi network. Nothing leaves your network.</string>
+
+	<!-- App Transport Security blocks plaintext HTTP by default, and `mediad`
+	     serves its signalling over `ws://` on the robot's own address — there
+	     is no certificate to have for 192.168.x.x, and a LAN is the case this
+	     path exists for. `NSAllowsLocalNetworking` permits exactly that and
+	     nothing wider: local names and private address ranges stay reachable
+	     while the open internet still requires TLS. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

@@ -338,3 +338,31 @@ export const loadPolicy = (slot: string, path: string) =>
   invoke<unknown>('load_policy', { slot, path });
 export const resetSlot = (slot: string) => invoke<unknown>('reset_slot', { slot });
 export const resetAllPolicies = () => invoke<unknown>('reset_all_policies');
+
+// ── teleop lines, built in Rust ──────────────────────────────────────────────
+//
+// These return a JSON-RPC *line* rather than sending anything: the datachannel
+// belongs to the webview, and the protocol belongs to the daemon. `teleop.rs`
+// builds them from `duck-ipc-proto`, so a field renamed there fails the Rust
+// build instead of silently steering wrong.
+//
+// They are notifications — no id, no reply — which is how continuous intents
+// travel. At 50 Hz a reply per message would be pure overhead.
+
+/** Forward m/s, left m/s, turning-left rad/s, in the robot's trunk frame. */
+export const moveLine = (vx: number, vy: number, vyaw: number) =>
+  invoke<string>('teleop_move', { vx, vy, vyaw });
+
+/** The twist a finger lifting off a control has to produce.
+ *
+ *  **Not an emergency stop**, and nothing should imply it is: the real backstop
+ *  is `robotd`'s deadman, which zeroes the twist when intents stop arriving —
+ *  so a dropped link stops the robot whether or not this was sent. */
+export const stopLine = () => invoke<string>('teleop_stop');
+
+export const headLine = (
+  neck_pitch: number,
+  head_pitch: number,
+  head_yaw: number,
+  head_roll: number,
+) => invoke<string>('teleop_head', { neckPitch: neck_pitch, headPitch: head_pitch, headYaw: head_yaw, headRoll: head_roll });

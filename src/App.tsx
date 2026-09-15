@@ -18,6 +18,7 @@ import Gaits from './screens/Gaits';
 import HealthScreen from './screens/Health';
 import LogsScreen from './screens/Logs';
 import Robots from './screens/Robots';
+import Teleop from './screens/Teleop';
 import Update from './screens/Update';
 import Wifi from './screens/Wifi';
 import {
@@ -31,7 +32,7 @@ import {
 } from './robot/api';
 import './App.css';
 
-const TABS = ['robot', 'moves', 'wifi', 'update', 'logs', 'account'] as const;
+const TABS = ['robot', 'drive', 'moves', 'wifi', 'update', 'logs', 'account'] as const;
 type Tab = (typeof TABS)[number];
 
 /** Whichever robot the app is pointed at, however it got there. */
@@ -112,6 +113,7 @@ export default function App() {
           </nav>
           {tab === 'robot' && <HealthScreen />}
           {tab === 'wifi' && <Wifi />}
+          {tab === 'drive' && <Teleop />}
           {tab === 'moves' && <Gaits />}
           {tab === 'update' && <Update />}
           {tab === 'logs' && <LogsScreen />}

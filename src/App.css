@@ -328,3 +328,38 @@ nav button[aria-current='true'] {
   font-size: 11px;
   font-weight: 500;
 }
+
+/* The robot's camera. 16:9 with a black ground so the box does not jump when
+   the first frame arrives. */
+.stream {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-width: 100%;
+  border-radius: 10px;
+  background: #000;
+  object-fit: contain;
+}
+
+/* A drive pad: three by three, with the corners empty. Big targets, because
+   this is a thumb on a phone looking at a video rather than at the buttons. */
+.pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+  touch-action: none; /* or a held button scrolls the page instead of driving */
+}
+
+.pad button {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: #222834;
+  color: var(--fg);
+  font-size: 20px;
+  user-select: none;
+}
+
+.pad button:active {
+  background: #3b82f6;
+}

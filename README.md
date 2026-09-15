@@ -90,9 +90,17 @@ anything yet.
 | `src-tauri/src/commands.rs` | The short list the webview may call |
 | `src/screens/` | The screens, which render results and parse nothing |
 
-Six screens: the robot itself (health, daemons, renaming, restart), moves (ask
-it to do a skill, and what it walks with), wifi, update, logs, and the Hugging
-Face account.
+Seven screens: the robot itself (health, daemons, renaming, restart), drive
+(video and teleop over WebRTC), moves (ask it to do a skill, and what it walks
+with), wifi, update, logs, and the Hugging Face account.
+
+**Two transports, and they are not rivals.** Everything except `drive` goes
+over BLE, which is the one that works when the robot has no network — the case
+the radio exists for. `drive` needs a network by definition, and gets the
+address to use from `net.status` over the radio. The protocol is the daemon's
+on both: even the twists sent down WebRTC's datachannel are built in
+`src-tauri/src/teleop.rs` from `duck-ipc-proto`, so the webview moves bytes it
+did not compose.
 
 The app opens on the robot it was last used with. The **serial** is the
 identity — it is the only handle that survives both a rename and a change of

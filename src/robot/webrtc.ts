@@ -1,0 +1,240 @@
+/**
+ * The other transport: video and a datachannel, over the robot's own wifi.
+ *
+ * `mobile-app.md` §1.2 anticipated this — the app owns the robot over BLE and
+ * opens a WebRTC session when there is a network to open one on. The two are
+ * not rivals: BLE is what works when there is no network, which is the case the
+ * whole radio path exists for, and this is where video and driving belong. A
+ * 20-byte notification budget is not a control transport.
+ *
+ * **This file is the exception to "the protocol lives in Rust", and only
+ * halfway.** A peer connection and a `<video>` element are the webview's by
+ * nature. But the lines that go down the datachannel are built in
+ * `src-tauri/src/teleop.rs` from the daemon's own types, so what is here is
+ * signalling and plumbing — there is deliberately not a single JSON-RPC method
+ * name in it.
+ *
+ * The protocol below is `mediad`'s, read off its own console
+ * (`mediad/webclient/index.html`) rather than guessed at. Getting the `peer`
+ * message shapes wrong is the one mistake that produces silence rather than an
+ * error.
+ */
+
+/** `mediad`'s signalling port. */
+const SIGNALLING_PORT = 8443;
+
+/** What a caller needs to know, in words rather than as a state machine. */
+export type Phase =
+  | 'idle'
+  | 'signalling'
+  | 'negotiating'
+  | 'connected'
+  | 'failed'
+  | 'closed';
+
+export type Events = {
+  onPhase: (phase: Phase, detail?: string) => void;
+  /** The robot's video, ready to attach to a `<video>`. */
+  onStream: (stream: MediaStream) => void;
+  /** An id-less line from the robot — `robot.state` is the one that streams. */
+  onNotification: (value: unknown) => void;
+};
+
+/**
+ * One session with one robot.
+ *
+ * Deliberately not a React hook: a peer connection outliving a re-render is the
+ * normal case, and tying its lifetime to one is how you get two.
+ */
+export class Session {
+  private ws: WebSocket | null = null;
+  private pc: RTCPeerConnection | null = null;
+  private control: RTCDataChannel | null = null;
+  private sessionId: string | null = null;
+  private closed = false;
+
+  constructor(
+    private readonly host: string,
+    private readonly events: Events,
+  ) {}
+
+  get open(): boolean {
+    return this.control?.readyState === 'open';
+  }
+
+  /** Send a line the Rust side built. Dropped if the channel is not open —
+   *  which for a continuous intent is right: the next one is 100 ms away, and
+   *  `robotd`'s deadman stops the robot if none arrive. */
+  send(line: string): void {
+    if (this.control?.readyState === 'open') this.control.send(line);
+  }
+
+  connect(): void {
+    this.closed = false;
+    const url = `ws://${this.host}:${SIGNALLING_PORT}`;
+    this.events.onPhase('signalling');
+
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(url);
+    } catch (e) {
+      this.events.onPhase('failed', String(e));
+      return;
+    }
+    this.ws = ws;
+
+    ws.onerror = () => {
+      // **The failure worth naming**, because on a phone it has a cause the
+      // message would not suggest: iOS will not let an app touch a local
+      // address until the user has allowed it, and a refusal looks exactly
+      // like a robot that is not there.
+      this.events.onPhase(
+        'failed',
+        `No answer from ${url}. If this is the first time, iOS may be asking ` +
+          `for permission to reach devices on your network — allow it and try ` +
+          `again. Otherwise the robot may not be on this network, or mediad ` +
+          `may not be running.`,
+      );
+    };
+    ws.onclose = () => {
+      if (!this.closed) this.events.onPhase('closed');
+    };
+    ws.onmessage = (event) => {
+      void this.onSignalling(String(event.data));
+    };
+  }
+
+  close(): void {
+    this.closed = true;
+    this.control?.close();
+    this.pc?.close();
+    this.ws?.close();
+    this.control = null;
+    this.pc = null;
+    this.ws = null;
+    this.sessionId = null;
+    this.events.onPhase('idle');
+  }
+
+  private post(message: Record<string, unknown>): void {
+    this.ws?.send(JSON.stringify(message));
+  }
+
+  private async onSignalling(raw: string): Promise<void> {
+    const msg = JSON.parse(raw) as Record<string, any>;
+
+    switch (msg.type) {
+      case 'welcome':
+        // The server names us, then we ask who is producing. `list` takes no
+        // fields.
+        this.post({ type: 'list' });
+        break;
+
+      case 'list': {
+        const producers: any[] = msg.producers ?? [];
+        if (producers.length === 0) {
+          this.events.onPhase(
+            'failed',
+            'The robot is reachable but is not producing video. `mediad` ' +
+              'registers as a producer when its pipeline starts, so its ' +
+              'journal is where this goes next.',
+          );
+          return;
+        }
+        // On a LAN there is exactly one producer and it is this robot. A
+        // session already under way means this listing is a robot appearing,
+        // not an invitation — two consumers on one robot is refused anyway.
+        if (this.sessionId) break;
+        this.events.onPhase('negotiating');
+        this.post({ type: 'startSession', peerId: producers[0].id });
+        break;
+      }
+
+      case 'sessionStarted':
+        this.sessionId = msg.sessionId;
+        this.newPeerConnection();
+        break;
+
+      case 'peer':
+        // **The robot offers and we answer**, which is the direction the
+        // sender wants: it knows what it is sending. `sdp` and `ice` ride
+        // flattened alongside `sessionId`.
+        if (!this.pc) break;
+        if (msg.sdp) {
+          await this.pc.setRemoteDescription(msg.sdp);
+          const answer = await this.pc.createAnswer();
+          await this.pc.setLocalDescription(answer);
+          this.post({
+            type: 'peer',
+            sessionId: this.sessionId,
+            sdp: { type: 'answer', sdp: answer.sdp },
+          });
+        } else if (msg.ice) {
+          await this.pc.addIceCandidate({
+            candidate: msg.ice.candidate,
+            sdpMLineIndex: msg.ice.sdpMLineIndex,
+          });
+        }
+        break;
+
+      case 'endSession':
+      case 'error':
+        this.events.onPhase('failed', msg.details ?? 'the robot ended the session');
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  private newPeerConnection(): void {
+    // No ICE servers: this is a LAN, both ends can see each other, and a STUN
+    // round trip would only add a pause. Reaching a robot from outside its
+    // network is a different path with a relay in it.
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    this.pc = pc;
+
+    pc.ontrack = (event) => {
+      if (event.streams[0]) this.events.onStream(event.streams[0]);
+    };
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        this.post({
+          type: 'peer',
+          sessionId: this.sessionId,
+          ice: {
+            candidate: event.candidate.candidate,
+            sdpMLineIndex: event.candidate.sdpMLineIndex,
+          },
+        });
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') this.events.onPhase('connected');
+      if (pc.connectionState === 'failed') {
+        this.events.onPhase('failed', 'the media connection could not be established');
+      }
+    };
+
+    // **The robot creates the datachannel, so we receive it.** `mediad` opens
+    // one per consumer rather than waiting for the peer, so a client that opens
+    // nothing still gets a control surface — and one that opened its own would
+    // get a second, unrouted channel.
+    pc.ondatachannel = (event) => {
+      this.control = event.channel;
+      this.control.onmessage = (e) => {
+        try {
+          const line = JSON.parse(String(e.data));
+          // Replies are correlated by the caller; an id-less line is a
+          // notification, which is what `robot.state` streams.
+          if (line && line.id === undefined) this.events.onNotification(line);
+        } catch {
+          // A line this client cannot read is the robot's business, not a
+          // reason to tear the session down.
+        }
+      };
+    };
+  }
+}

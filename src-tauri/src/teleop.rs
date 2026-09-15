@@ -1,0 +1,132 @@
+//! Driving the robot over WebRTC, with the protocol still owned by the daemon.
+//!
+//! **The media has to live in the webview and the protocol does not, so it
+//! doesn't.** A `RTCPeerConnection` and a `<video>` element are the webview's
+//! by nature — WKWebView does WebRTC natively, and there is no Rust equivalent
+//! to embed in a phone that would get frames onto a screen any other way. But
+//! the `control` datachannel carries the *same* JSON-RPC as BLE
+//! (`remote-webrtc.md` §5), and hand-writing those envelopes in TypeScript
+//! would reintroduce exactly the drift `mobile-app.md` §3 arranges the whole
+//! app to avoid.
+//!
+//! So the split is: **the webview moves the bytes, this module decides what
+//! they are.** Every function here returns a line built by
+//! `proto::Request` from a `proto::Call`, and the webview's only job is
+//! `channel.send(line)`. A field renamed in the daemon fails this build, where
+//! a `{vx, vy, vyaw}` object literal in a `.ts` file would keep compiling and
+//! start steering wrong.
+//!
+//! **These are notifications, not calls.** `duck_ipc_proto::Request::notify`
+//! sends no id and expects no reply, which is how continuous intents travel:
+//! at 50 Hz a reply per message would be pure overhead, and there is nothing
+//! useful to say about a velocity that is superseded 20 ms later. Discrete
+//! commands still use `Request::call` — "refused, and here is why" is an answer
+//! the caller needs.
+
+use duck_ipc_proto::{Call, HeadParams, LookParams, MoveParams, Request};
+
+/// Serialise a notification, or say why it could not be.
+///
+/// Infallible in practice — these types always serialise — but the signature
+/// keeps that an assertion rather than an `unwrap` in a path that steers a
+/// robot.
+fn notify(call: &Call) -> Result<String, String> {
+    serde_json::to_string(&Request::notify(call)).map_err(|e| e.to_string())
+}
+
+/// A velocity twist: forward, left, and turning left, all positive.
+///
+/// The frame is the robot's trunk, right-handed, `x` forward and `y` left, in
+/// metres and radians per second. That convention is written down once in
+/// `duck-ipc-proto` precisely because it was not, and every consumer then
+/// determined it empirically and disagreed — which is the same reason this
+/// takes three named numbers rather than an array.
+#[tauri::command]
+pub fn teleop_move(vx: f64, vy: f64, vyaw: f64) -> Result<String, String> {
+    notify(&Call::RobotMove(MoveParams { vx, vy, vyaw }))
+}
+
+/// Stop. The twist that means "no longer asking for anything".
+///
+/// Worth its own command rather than three zeros at a call site, because it is
+/// the one a finger lifting off a control has to produce and getting it wrong
+/// is a robot that keeps walking.
+///
+/// Not an emergency stop, and nothing here should imply it is: `robot.stop`
+/// stays refused over the radio (`btd/src/route.rs`) on the grounds that a stop
+/// button over a sometimes-absent link is worse than none, because it *looks*
+/// like an e-stop. The real backstop is `robotd`'s deadman, which zeroes the
+/// twist when intents stop arriving — so a dropped link stops the robot whether
+/// or not this was sent.
+#[tauri::command]
+pub fn teleop_stop() -> Result<String, String> {
+    notify(&Call::RobotMove(MoveParams::default()))
+}
+
+/// Where the head points, in joint angles.
+#[tauri::command]
+pub fn teleop_head(
+    neck_pitch: f64,
+    head_pitch: f64,
+    head_yaw: f64,
+    head_roll: f64,
+) -> Result<String, String> {
+    notify(&Call::RobotHead(HeadParams {
+        neck_pitch,
+        head_pitch,
+        head_yaw,
+        head_roll,
+    }))
+}
+
+/// Where the head points, as a place to look at rather than angles to hold.
+#[tauri::command]
+pub fn teleop_look(x: f64, y: f64, z: f64, neck_pitch: f64) -> Result<String, String> {
+    notify(&Call::RobotLook(LookParams {
+        x,
+        y,
+        z,
+        neck_pitch,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wire names, pinned. This is the whole point of building the line
+    /// here rather than in TypeScript: if `MoveParams` is renamed in the
+    /// daemon, this fails rather than the robot steering oddly.
+    #[test]
+    fn a_twist_is_the_method_and_fields_the_daemon_defines() {
+        let line = teleop_move(0.2, 0.0, -0.4).unwrap();
+        let sent: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(sent["method"], "robot.move");
+        assert_eq!(sent["params"]["vx"], 0.2);
+        assert_eq!(sent["params"]["vyaw"], -0.4);
+    }
+
+    /// **No id**, which is what makes it a notification: no reply is coming and
+    /// none is waited for. A twist that expected an answer would queue 50
+    /// pending promises a second, none of which would ever resolve.
+    #[test]
+    fn a_continuous_intent_carries_no_id() {
+        let sent: serde_json::Value =
+            serde_json::from_str(&teleop_move(1.0, 0.0, 0.0).unwrap()).unwrap();
+        assert!(
+            sent.get("id").is_none(),
+            "an intent must not ask for a reply"
+        );
+        assert_eq!(sent["jsonrpc"], "2.0");
+    }
+
+    /// Stopping is all three zeros, not an absent field — a partial twist would
+    /// leave the robot doing whatever the missing axis said last.
+    #[test]
+    fn stopping_is_a_complete_zero_twist() {
+        let sent: serde_json::Value = serde_json::from_str(&teleop_stop().unwrap()).unwrap();
+        assert_eq!(sent["params"]["vx"], 0.0);
+        assert_eq!(sent["params"]["vy"], 0.0);
+        assert_eq!(sent["params"]["vyaw"], 0.0);
+    }
+}

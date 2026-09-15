@@ -17,6 +17,7 @@
 //! | [`session`] | the app's core: reconnect, re-authenticate, correlate by id |
 //! | [`commands`] | the short list the webview may call |
 //! | [`remembered`] | which robot this phone opens on, and how it is checked |
+//! | [`teleop`] | the lines the webview sends over WebRTC's datachannel |
 
 use tauri::Manager;
 
@@ -24,6 +25,7 @@ mod commands;
 mod link;
 mod remembered;
 mod session;
+mod teleop;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -84,6 +86,10 @@ pub fn run() {
             commands::reset_all_policies,
             commands::robot_skills,
             commands::robot_do,
+            teleop::teleop_move,
+            teleop::teleop_stop,
+            teleop::teleop_head,
+            teleop::teleop_look,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
