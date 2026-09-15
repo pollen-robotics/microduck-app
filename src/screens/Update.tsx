@@ -19,7 +19,9 @@ import {
   updateApply,
   updateCheck,
   updateInstalled,
+  updateLog,
   updateRollback,
+  updateSelect,
   updateStatus,
   updateUnwatch,
   updateWatch,
@@ -27,6 +29,7 @@ import {
   type CheckResult,
   type ComponentStatus,
   type InstalledRelease,
+  type LogEntry,
   type Progress,
 } from '../robot/api';
 
@@ -52,6 +55,7 @@ export default function Update() {
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [installed, setInstalled] = useState<InstalledRelease[] | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
+  const [history, setHistory] = useState<LogEntry[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -116,6 +120,41 @@ export default function Update() {
     setError(null);
     try {
       await updateRollback();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** `success`, or the reason it was not. The variants carry their own. */
+  function outcome(entry: LogEntry): string {
+    if (entry.outcome === 'success') return 'worked';
+    if (typeof entry.outcome === 'object' && 'rolled_back' in entry.outcome) {
+      return `put back — ${entry.outcome.rolled_back.reason}`;
+    }
+    if (typeof entry.outcome === 'object' && 'aborted' in entry.outcome) {
+      return `stopped — ${entry.outcome.aborted.reason}`;
+    }
+    return 'unknown';
+  }
+
+  async function readHistory() {
+    setBusy('reading history');
+    try {
+      setHistory(await updateLog(20));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function goTo(version: string) {
+    setBusy('switching');
+    setError(null);
+    try {
+      await updateSelect(version);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -200,14 +239,21 @@ export default function Update() {
       <ul className="rows">
         {installed?.map((r) => (
           <li key={r.version}>
-            <span className="row">
+            {/* Choosing one is the point of showing them: these are already on
+                the board, so this downloads nothing and is gated and
+                auto-reverted like any other transition. */}
+            <button
+              className="row"
+              disabled={!!busy || r.active}
+              onClick={() => void goTo(r.version).then(refresh)}
+            >
               <span className="row-main">{r.version}</span>
               <span className="row-sub">
-                {r.active && 'running now'}
-                {r.golden && (r.active ? ' · golden' : 'golden')}
+                {r.active ? 'running now' : 'switch to this'}
+                {r.golden && ' · golden'}
                 {r.source_revision && ` · ${r.source_revision.slice(0, 8)}`}
               </span>
-            </span>
+            </button>
           </li>
         ))}
       </ul>
@@ -216,6 +262,29 @@ export default function Update() {
           {busy === 'rolling back' ? 'going back…' : 'Go back to the previous release'}
         </button>
       )}
+
+      <h2>what updates have done</h2>
+      {/* **The record that survives a wiped journal.** An update that went
+          wrong three boots ago is not in `journalctl -b`, and this is where
+          support starts. */}
+      <button className="quiet" onClick={readHistory} disabled={!!busy}>
+        {busy === 'reading history' ? 'reading…' : 'Show the update history'}
+      </button>
+      <ul className="rows">
+        {history?.map((entry, i) => (
+          <li key={entry.run ?? i}>
+            <span className="row">
+              <span className="row-main">
+                {entry.from ?? 'nothing'} → {entry.to ?? 'nothing'}
+              </span>
+              <span className="row-sub">
+                {new Date(entry.at * 1000).toLocaleString()} · {outcome(entry)}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {history?.length === 0 && <p className="sub">This robot has never been updated.</p>}
     </>
   );
 }

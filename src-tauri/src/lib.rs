@@ -86,10 +86,15 @@ pub fn run() {
             commands::reset_all_policies,
             commands::robot_skills,
             commands::robot_do,
+            commands::robot_greeting,
+            commands::update_select,
+            commands::update_log,
+            commands::update_show,
             teleop::teleop_move,
             teleop::teleop_stop,
             teleop::teleop_head,
             teleop::teleop_look,
+            teleop::teleop_subscribe,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -363,3 +363,9 @@ nav button[aria-current='true'] {
 .pad button:active {
   background: #3b82f6;
 }
+
+/* Something to know rather than something wrong. Not the error colour, on
+   purpose: a version difference is not a fault and must not read as one. */
+.warn {
+  color: #fbbf24;
+}

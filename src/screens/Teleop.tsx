@@ -19,7 +19,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { moveLine, netStatus, stopLine } from '../robot/api';
+import { moveLine, netStatus, stopLine, subscribeLine, type RobotState } from '../robot/api';
 import { Session, type Phase } from '../robot/webrtc';
 
 /** How often a held control repeats its twist, in ms. Ten a second is well
@@ -46,6 +46,7 @@ export default function Teleop() {
   const [detail, setDetail] = useState<string | null>(null);
   const [address, setAddress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<RobotState | null>(null);
 
   // Ask the robot where it is, over the transport that works regardless.
   useEffect(() => {
@@ -69,6 +70,9 @@ export default function Teleop() {
   // rather than waiting for the deadman to notice.
   useEffect(() => {
     if (phase !== 'connected') return;
+    // Ask for state once the channel is up. Five a second is enough to know
+    // the robot has fallen and not enough to be a telemetry recorder.
+    void subscribeLine(5).then((line) => session.current?.send(line));
     const timer = setInterval(() => {
       const { vx, vy, vyaw } = drive.current;
       void moveLine(vx, vy, vyaw).then((line) => session.current?.send(line));
@@ -87,10 +91,10 @@ export default function Teleop() {
       onStream: (stream) => {
         if (video.current) video.current.srcObject = stream;
       },
-      onNotification: () => {
-        // `robot.state` streams down this channel. Nothing renders it yet;
-        // the hook is here so that when something does, it is not a change to
-        // the transport.
+      onNotification: (value) => {
+        // `robot.state` is what streams down this channel once subscribed.
+        const line = value as { method?: string; params?: RobotState };
+        if (line?.method === 'robot.state' && line.params) setState(line.params);
       },
     });
     session.current = s;
@@ -161,6 +165,28 @@ export default function Teleop() {
         <button onClick={connect} disabled={!address}>
           Connect
         </button>
+      )}
+
+      {live && state && (
+        <p className="robot">
+          {/* Fallen first, because it is the one fact that changes what the
+              person holding the phone should do next. */}
+          {state.safety.fallen && <strong className="bad">it has fallen over</strong>}
+          {!state.safety.fallen && state.safety.limp && <strong>limp</strong>}
+          {!state.safety.fallen && !state.safety.limp && <strong className="ok">upright</strong>}
+          <br />
+          {state.policy} · {state.loop.hz.toFixed(0)} Hz
+          {state.loop.missed > 0 && ` · ${state.loop.missed} missed`}
+          {state.move.limited_by && state.move.limited_by.length > 0 && (
+            <>
+              <br />
+              {/* What the robot did rather than what was asked: a twist clamped
+                  by a limit is the robot disagreeing, and silently showing the
+                  request would hide that. */}
+              limited by {state.move.limited_by.join(', ')}
+            </>
+          )}
+        </p>
       )}
 
       {live && (

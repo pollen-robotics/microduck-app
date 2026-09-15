@@ -31,7 +31,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use duck_ipc_proto::{AuthenticateParams, Call, Id, Lane, Request};
+use duck_ipc_proto::{
+    AuthenticateParams, Call, HelloParams, HelloResult, Id, Lane, Request, API_VERSION,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
@@ -138,6 +140,12 @@ pub struct Session {
     /// cleared on a deliberate pick, and checked the first time the robot says
     /// who it is.
     expect_serial: Mutex<Option<String>>,
+    /// What the robot said when it last introduced itself.
+    ///
+    /// Learned once per connection and kept, so a screen can show the release
+    /// without another round trip and a version difference can be surfaced
+    /// rather than discovered by a method failing.
+    greeting: Mutex<Option<HelloResult>>,
     /// The live link. An async mutex because reconnecting is awaited under it,
     /// which is also what stops two concurrent calls both reconnecting.
     link: AsyncMutex<Option<Link>>,
@@ -173,6 +181,7 @@ impl Session {
             events,
             target: Mutex::new(None),
             expect_serial: Mutex::new(None),
+            greeting: Mutex::new(None),
             link: AsyncMutex::new(None),
             writing: AsyncMutex::new(()),
             pending: Arc::new(Mutex::new(HashMap::new())),
@@ -214,6 +223,11 @@ impl Session {
 
     pub fn bound_to(&self) -> Option<String> {
         self.target.lock().unwrap().clone()
+    }
+
+    /// What the robot said about itself on this connection, if it has.
+    pub fn greeting(&self) -> Option<HelloResult> {
+        self.greeting.lock().unwrap().clone()
     }
 
     /// The ATT MTU of the live link, for the diagnostics panel.
@@ -318,6 +332,32 @@ impl Session {
             .await?;
         if auth.get("error").is_some() {
             return Err(CallError::Other("the robot refused the PIN".into()));
+        }
+
+        // **Introduce ourselves, and remember the answer.** `app-path-design.md`
+        // §3 is explicit that the version reports rather than refuses: nothing
+        // across this link checks it, and a client that refused on skew would
+        // refuse calls the robot would have answered — on the transport that
+        // exists for a robot with no network, where `net.connect` is the way
+        // out of the skew. So this is read, kept, and shown; it gates nothing.
+        //
+        // A `hello` that fails is not fatal either. An older robot that does
+        // not answer it still serves everything else, and treating that as a
+        // dead session would be the refusal this paragraph exists to avoid.
+        match self
+            .request(&Call::Hello(HelloParams {
+                api_version: API_VERSION,
+            }))
+            .await
+        {
+            Ok(reply) => {
+                let greeting = reply
+                    .get("result")
+                    .cloned()
+                    .and_then(|r| serde_json::from_value::<HelloResult>(r).ok());
+                *self.greeting.lock().unwrap() = greeting;
+            }
+            Err(e) => tracing_warn(&format!("hello went unanswered: {}", e.into_string())),
         }
 
         self.emit_state(LinkState::Up);

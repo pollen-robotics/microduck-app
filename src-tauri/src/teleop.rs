@@ -23,7 +23,7 @@
 //! commands still use `Request::call` — "refused, and here is why" is an answer
 //! the caller needs.
 
-use duck_ipc_proto::{Call, HeadParams, LookParams, MoveParams, Request};
+use duck_ipc_proto::{Call, HeadParams, Id, LookParams, MoveParams, Request, SubscribeParams};
 
 /// Serialise a notification, or say why it could not be.
 ///
@@ -90,6 +90,25 @@ pub fn teleop_look(x: f64, y: f64, z: f64, neck_pitch: f64) -> Result<String, St
     }))
 }
 
+/// Ask the robot to stream its state.
+///
+/// **A call rather than a notification**, unlike everything above: this one
+/// wants an answer, and the stream that follows is the answer continuing. The
+/// id is fixed because there is only ever one of these per session and nothing
+/// waits on its reply — the state lines that follow carry no id at all, which
+/// is what makes them notifications rather than a hundred late replies.
+///
+/// `hz` bounds the rate. A driving screen wants enough to know the robot has
+/// fallen and no more; this is not a telemetry recorder.
+#[tauri::command]
+pub fn teleop_subscribe(hz: u32) -> Result<String, String> {
+    serde_json::to_string(&Request::call(
+        Id::Number(1),
+        &Call::RobotSubscribe(SubscribeParams { hz: Some(hz) }),
+    ))
+    .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +137,15 @@ mod tests {
             "an intent must not ask for a reply"
         );
         assert_eq!(sent["jsonrpc"], "2.0");
+    }
+
+    /// A subscription is the one thing here that asks for an answer.
+    #[test]
+    fn subscribing_is_a_call_and_carries_an_id() {
+        let sent: serde_json::Value = serde_json::from_str(&teleop_subscribe(5).unwrap()).unwrap();
+        assert_eq!(sent["method"], "robot.subscribe");
+        assert_eq!(sent["params"]["hz"], 5);
+        assert!(sent.get("id").is_some(), "a subscription expects a reply");
     }
 
     /// Stopping is all three zeros, not an absent field — a partial twist would

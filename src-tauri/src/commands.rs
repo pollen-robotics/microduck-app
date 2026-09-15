@@ -11,10 +11,11 @@
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, ApplyOptions, ApplyParams, Call, CheckResult,
     ComponentId, ComponentParams, ComponentStatus, DoParams, HealthResult, InstalledRelease,
-    IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams, NetForgetParams,
-    NetScanResult, NetStatusResult, PoliciesResult, PolicyCheckResult, PolicyFetchParams,
-    PolicyFetchResult, PolicyInstallParams, PolicySearchParams, PolicySearchResult, ServiceUnit,
-    SetNameParams, SetNameResult, SkillsResult, SystemInfoResult, Target, MAX_LOG_LINES,
+    IntentResult, LoadPolicyParams, LogEntry, LogParams, LogsParams, LogsResult, NetConnectParams,
+    NetForgetParams, NetScanResult, NetStatusResult, PoliciesResult, PolicyCheckResult,
+    PolicyFetchParams, PolicyFetchResult, PolicyInstallParams, PolicySearchParams,
+    PolicySearchResult, RunTranscript, SelectParams, ServiceUnit, SetNameParams, SetNameResult,
+    ShowParams, SkillsResult, SystemInfoResult, Target, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -141,6 +142,35 @@ fn is_the_expected_robot(expected: Option<&str>, info: &SystemInfoResult) -> Res
          one you want.",
         info.name
     ))
+}
+
+/// What the robot said about itself, and whether it was built with this app.
+///
+/// **This reports; it never refuses.** `app-path-design.md` §3: a version
+/// difference says the two peers were not built together, not which calls stop
+/// working — and on this link it is usually none of them. A client that
+/// refused on skew would refuse calls the robot would have answered, over the
+/// transport that exists for a robot with no network, where `net.connect` is
+/// the way out of the skew. So the app warns and carries on, and a method that
+/// really is missing names itself when it is reached.
+#[tauri::command]
+pub fn robot_greeting(session: State<'_, Session>) -> Option<Greeting> {
+    session.greeting().map(|hello| Greeting {
+        api_version: hello.api_version,
+        expected: duck_ipc_proto::API_VERSION,
+        daemon_version: hello.daemon_version.map(|v| v.to_string()),
+        revision: hello.revision,
+    })
+}
+
+/// The robot's version, alongside the one this app was built against.
+#[derive(serde::Serialize)]
+pub struct Greeting {
+    pub api_version: u32,
+    /// What `duck-ipc-proto` said when this app was compiled.
+    pub expected: u32,
+    pub daemon_version: Option<String>,
+    pub revision: Option<String>,
 }
 
 /// The robot this app opens on, if it has been told one.
@@ -313,6 +343,55 @@ pub async fn update_installed(
             }))
             .await?,
     )
+}
+
+/// Move to a specific installed release.
+///
+/// Routed alongside `rollback` and for the same reason — both go to a release
+/// that has already run on this board, download nothing, and are gated and
+/// auto-reverted like any other transition. `route.rs` puts it plainly: a list
+/// of installed releases is what `select` is *for*, and being able to show them
+/// without being able to choose one would be the odd half.
+#[tauri::command]
+pub async fn update_select(version: String, session: State<'_, Session>) -> Result<Value, String> {
+    let version = version
+        .parse()
+        .map_err(|e| format!("{version} is not a version this app can read: {e}"))?;
+    result_of(
+        session
+            .call(&Call::Select(SelectParams {
+                component: daemon(),
+                version,
+            }))
+            .await?,
+    )
+}
+
+/// What this robot's updates have done, newest last.
+///
+/// **The record that survives a wiped journal**, which is why a phone being
+/// able to read it is worth having: an update that went wrong three boots ago
+/// is not in `journalctl -b`, and this is where support starts.
+#[tauri::command]
+pub async fn update_log(
+    limit: usize,
+    session: State<'_, Session>,
+) -> Result<Vec<LogEntry>, String> {
+    typed(session.call(&Call::Log(LogParams { limit })).await?)
+}
+
+/// The detail behind one of those lines.
+///
+/// `None` is the latest run, which is almost always the question — making
+/// somebody look a number up first would put a step between them and the
+/// answer at the moment they are least patient. Bigger than every other reply
+/// here, so it belongs on a tap rather than on a refresh.
+#[tauri::command]
+pub async fn update_show(
+    run: Option<u64>,
+    session: State<'_, Session>,
+) -> Result<RunTranscript, String> {
+    typed(session.call(&Call::Show(ShowParams { run })).await?)
 }
 
 /// Back to the release that ran before this one.

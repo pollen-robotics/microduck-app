@@ -27,7 +27,9 @@ import {
   onLinkState,
   rememberedRobot,
   resumeRobot,
+  robotGreeting,
   selectRobot,
+  type Greeting,
   type LinkState,
 } from './robot/api';
 import './App.css';
@@ -46,6 +48,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('robot');
   const [link, setLink] = useState<LinkState>('down');
   const [mtu, setMtu] = useState<number | null>(null);
+  const [greeting, setGreeting] = useState<Greeting | null>(null);
 
   useEffect(() => {
     const stop = onLinkState(setLink);
@@ -71,7 +74,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (link === 'up') void linkMtu().then(setMtu);
+    if (link === 'up') {
+      void linkMtu().then(setMtu);
+      void robotGreeting().then(setGreeting);
+    }
   }, [link]);
 
   async function pick(chosen: Chosen) {
@@ -104,6 +110,18 @@ export default function App() {
             {link === 'connecting' && 'connecting…'}
             {link === 'down' && 'not connected — the next action will connect'}
           </p>
+          {/* **Says so, and does nothing else.** §3: a version difference means
+              the two were not built together, not that anything has stopped
+              working — and refusing here would refuse calls the robot would
+              have answered, on the transport that exists for fixing exactly
+              that. A method that really is missing names itself when reached. */}
+          {greeting && greeting.api_version !== greeting.expected && (
+            <p className="sub warn">
+              This robot speaks API v{greeting.api_version} and the app was built
+              for v{greeting.expected}. Everything here still works; a feature
+              one of them does not have will say so when you use it.
+            </p>
+          )}
           <nav>
             {TABS.map((name) => (
               <button key={name} aria-current={tab === name} onClick={() => setTab(name)}>

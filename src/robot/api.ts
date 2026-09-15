@@ -200,6 +200,43 @@ export type InstalledRelease = {
   source_revision: string | null;
 };
 
+/** Mirrors `commands::Greeting`. `api_version` is the robot's; `expected` is
+ *  what this app was built against. They differing is worth saying and worth
+ *  nothing else — see `app-path-design.md` §3. */
+export type Greeting = {
+  api_version: number;
+  expected: number;
+  daemon_version: string | null;
+  revision: string | null;
+};
+
+/** Mirrors `duck_ipc_proto::Outcome`. */
+export type Outcome = 'success' | { rolled_back: { reason: string } } | { aborted: { reason: string } };
+
+/** Mirrors `duck_ipc_proto::LogEntry`. */
+export type LogEntry = {
+  /** Unix seconds. */
+  at: number;
+  component: string;
+  from: string | null;
+  to: string | null;
+  outcome: Outcome;
+  run: number | null;
+};
+
+/** Mirrors `duck_ipc_proto::RunTranscript`. */
+export type RunTranscript = {
+  run: number;
+  component: string;
+  events: unknown[];
+  available: number[];
+};
+
+export const robotGreeting = () => invoke<Greeting | null>('robot_greeting');
+export const updateSelect = (version: string) => invoke<unknown>('update_select', { version });
+export const updateLog = (limit: number) => invoke<LogEntry[]>('update_log', { limit });
+export const updateShow = (run?: number) => invoke<RunTranscript>('update_show', { run: run ?? null });
+
 export const updateStatus = () => invoke<ComponentStatus[]>('update_status');
 export const updateCheck = () => invoke<CheckResult>('update_check');
 export const updateApply = () => invoke<unknown>('update_apply');
@@ -359,6 +396,20 @@ export const moveLine = (vx: number, vy: number, vyaw: number) =>
  *  is `robotd`'s deadman, which zeroes the twist when intents stop arriving —
  *  so a dropped link stops the robot whether or not this was sent. */
 export const stopLine = () => invoke<string>('teleop_stop');
+
+/** Ask the robot to stream its state. A call, not an intent — the lines that
+ *  follow carry no id, which is what makes them notifications. */
+export const subscribeLine = (hz: number) => invoke<string>('teleop_subscribe', { hz });
+
+/** The part of `duck_ipc_proto::RobotState` the drive screen renders. A subset
+ *  on purpose: the full state carries every joint angle, and a phone watching a
+ *  video wants to know whether the robot fell over, not fifteen numbers. */
+export type RobotState = {
+  move: { requested: [number, number, number]; applied: [number, number, number]; limited_by?: string[] };
+  safety: { fallen: boolean; limp: boolean };
+  loop: { hz: number; missed: number };
+  policy: string;
+};
 
 export const headLine = (
   neck_pitch: number,
