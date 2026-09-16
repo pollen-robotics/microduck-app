@@ -2,7 +2,7 @@
 //!
 //! `mobile-app.md` §3: `tauri-plugin-blec` exposes a Rust handler as well as a
 //! JS one, and it is the *same* handler — so the radio is driven from here, by
-//! code that depends on the daemon's own `duck-ipc-proto` and `btd::framing`.
+//! code that depends on the daemon's own `duck-ipc-proto` and `duck_ble::framing`.
 //! The webview gets typed commands and never parses a robot reply.
 //!
 //! That is the argument for Tauri over every other cross-platform toolkit, and

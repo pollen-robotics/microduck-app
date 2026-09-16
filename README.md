@@ -162,7 +162,7 @@ RUSTFLAGS="-D warnings" cargo clippy --all-targets --features mock
 **The protocol lives in Rust**, and that is the whole reason this is Tauri
 rather than anything else. `tauri-plugin-blec` exposes the same handler to Rust
 as to JS, so the app depends on the daemon's own `duck-ipc-proto` for the wire
-types and `btd::framing` for the chunking, and drives the radio from the Rust
+types and `duck-ble` for the chunking and the GATT UUIDs, and drives the radio from the Rust
 side. The webview never parses a robot reply. A protocol change fails this
 build the same way it fails `btd`'s routing table — which is the property that
 keeps a client from drifting from its server, and it is the one the Reachy Mini
@@ -180,7 +180,9 @@ Two consequences worth knowing before changing a dependency:
   `tauri-plugin-blec` 0.14 is built on. Dropping below that version brings the
   crash back and the patch with it.
 
-`btd` is a dependency for `framing` alone, and it drags `clap` and
-`tracing-subscriber` in with it. Known; extracting `framing` into its own crate
-is the fix, and it waits on this app existing so the extraction can be made
-against a real list of what is used rather than a guess.
+The app depends on `duck-ipc-proto` and `duck-ble`, and on nothing else of the
+daemon's. `duck-ble` was extracted from `btd` for this: depending on the daemon
+for the chunking meant carrying `clap` and `tracing-subscriber` into an iPhone
+binary for the sake of one module. It also means the advertisement's address is
+decoded by the robot's own code rather than by a copy here — which is what the
+crate's own header asks for, and what this app got wrong until it existed.

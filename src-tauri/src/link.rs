@@ -10,8 +10,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use btd::framing::{self, Reassembler};
-use btd::gatt::{RPC_UUID, SERVICE_UUID};
+use duck_ble::adv;
+use duck_ble::framing::{self, Reassembler};
+use duck_ble::gatt::{RPC_UUID, SERVICE_UUID};
 use serde::Serialize;
 use tauri_plugin_blec::models::{BleDevice, ScanFilter, WriteType};
 use tauri_plugin_blec::{Handler, OnDisconnectHandler};
@@ -31,14 +32,6 @@ const FLOOR_MTU: usize = 20;
 /// Bytes of ATT header that are not payload.
 const ATT_HEADER: usize = 3;
 
-/// Manufacturer-data company id the advertisement's IPv4 travels under.
-///
-/// The id the Bluetooth SIG reserves for internal and interoperability
-/// testing. Anyone may use it, so **this is not an identity check** — it is
-/// read only from a device that also advertised [`SERVICE_UUID`], which is
-/// (`app-path-design.md` §8.2).
-const COMPANY_ID: u16 = 0xFFFF;
-
 /// A robot as an advertisement describes it, before anything has connected.
 ///
 /// Everything here is knowable without a link, which is the point: the first
@@ -53,19 +46,28 @@ pub struct Advertised {
     /// connecting — this is the strongest evidence available before.
     pub serves_us: bool,
     pub bonded: bool,
-    /// The IPv4 from the advertisement, or `None` on a release from before it
-    /// existed. `0.0.0.0` is a robot with no network, which is a different
-    /// state and deliberately not collapsed into `None`.
+    /// The IPv4 the advertisement carries, when there is one to have.
     pub ipv4: Option<String>,
+    /// Whether an address field was broadcast at all.
+    ///
+    /// **The pair is the point**, and `duck_ble::adv` is emphatic about it: an
+    /// older release broadcasts nothing, and a robot with no network
+    /// broadcasts `0.0.0.0`. Both leave `ipv4` empty and they want opposite
+    /// next moves — one needs updating, the other needs wifi — so a listing
+    /// that cannot tell them apart sends the reader to check the wrong thing.
+    pub broadcasts_address: bool,
 }
 
 impl Advertised {
     fn from(dev: &BleDevice) -> Self {
-        let ipv4 = dev
-            .manufacturer_data
-            .get(&COMPANY_ID)
-            .filter(|bytes| bytes.len() == 4)
-            .map(|b| format!("{}.{}.{}.{}", b[0], b[1], b[2], b[3]));
+        // **The robot's own decoder**, not one written here. `duck_ble::adv`
+        // says why in its header: the robot encodes with `address_data` and a
+        // client decodes with `address_in`, so the two halves cannot disagree
+        // about the layout — and a decoder written separately in the client
+        // would agree only with itself. This app had one until the crate
+        // existed to take it away.
+        let ipv4 = adv::address_in(&dev.manufacturer_data).map(|a| a.to_string());
+        let broadcasts_address = adv::has_address_field(&dev.manufacturer_data);
         Self {
             address: dev.address.clone(),
             name: dev.name.clone(),
@@ -73,6 +75,7 @@ impl Advertised {
             serves_us: dev.services.contains(&SERVICE_UUID),
             bonded: dev.is_bonded,
             ipv4,
+            broadcasts_address,
         }
     }
 

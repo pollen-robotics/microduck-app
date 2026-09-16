@@ -21,9 +21,13 @@ export type Advertised = {
    *  and needs a link. */
   serves_us: boolean;
   bonded: boolean;
-  /** From the advertisement. `null` on a release from before it carried one;
-   *  `0.0.0.0` means a robot with no network, which is a different state. */
+  /** The address the advertisement carries, when there is one. */
   ipv4: string | null;
+  /** Whether an address field was broadcast at all. **The pair is the point**:
+   *  an older release broadcasts nothing and a robot with no network
+   *  broadcasts `0.0.0.0`, which want opposite next moves — one needs
+   *  updating, the other needs wifi. */
+  broadcasts_address: boolean;
 };
 
 /** What the session says about the link underneath every screen. */

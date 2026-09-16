@@ -70,11 +70,9 @@ export default function Robots({ onPicked }: Props) {
             <button className="row" onClick={() => void pick(robot)}>
               <span className="row-main">{robot.name || '(no name)'}</span>
               <span className="row-sub">
-                {robot.ipv4 === null
-                  ? 'older release'
-                  : robot.ipv4 === '0.0.0.0'
-                    ? 'no network'
-                    : robot.ipv4}
+                {!robot.broadcasts_address
+                  ? 'older release — update it'
+                  : (robot.ipv4 ?? 'not on a network')}
                 {robot.rssi !== null && ` · ${robot.rssi} dBm`}
                 {robot.bonded && ' · paired'}
               </span>

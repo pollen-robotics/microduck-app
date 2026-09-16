@@ -16,8 +16,8 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use btd::gatt::{RPC_UUID, SERVICE_UUID};
 use btleplug::api::CharPropFlags;
+use duck_ble::gatt::{RPC_UUID, SERVICE_UUID};
 use duck_ipc_proto::{Call, NetConnectParams};
 use serde_json::{json, Value};
 use tauri_plugin_blec::mock::{DeviceHandle, DeviceSpec, MockWorld, Op, ServiceSpec};

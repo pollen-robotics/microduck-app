@@ -33,21 +33,16 @@ serde_json = "1"
 # toolkit gives you one codebase, only this one lets the client speak the
 # server's own types. `docs/design/mobile-app.md` §3 in the daemon repo.
 #
-# `btd` is pulled for `framing` alone — the *client* half of the module the
-# robot chunks with, so an asymmetry between them shows up as this app not
-# working rather than as two implementations agreeing with each other. It
-# builds for iOS and Android because `bluer` sits behind
-# `cfg(target_os = "linux")` in that crate.
+# `duck-ble` is the wire contract — the GATT UUIDs, the NDJSON chunking, and
+# how the advertisement carries the robot's address. It was extracted from
+# `btd` precisely so this app would stop depending on a Linux daemon to agree
+# about chunking, and with it goes the `clap` and `tracing-subscriber` that
+# came along for one module. It builds for iOS because there is no radio in it.
 #
-# It also drags `clap` and `tracing-subscriber` in for a module that needs
-# neither. Known, accepted for now: extracting `framing` into its own crate is
-# the fix, and doing it after this app exists means doing it against a real
-# list of what is actually used rather than a guess.
-#
-# No rev pinned yet. `main` is what the board runs, and a protocol change that
+# No rev pinned. `main` is what the board runs, and a protocol change that
 # breaks this build is the signal this dependency exists to give.
 duck-ipc-proto = { git = "https://github.com/pollen-robotics/microduck" }
-btd = { git = "https://github.com/pollen-robotics/microduck" }
+duck-ble = { git = "https://github.com/pollen-robotics/microduck" }
 
 # BLE central. Wraps `btleplug` and — the reason to use it rather than
 # `btleplug` bare — handles the Android BLE init and its runtime permissions.
@@ -65,7 +60,7 @@ btd = { git = "https://github.com/pollen-robotics/microduck" }
 # webview never touches BLE. We drive the same handler from Rust.
 tauri-plugin-blec = "0.14"
 
-# The UUID type the GATT surface is addressed by. `btd::gatt` exports the two
+# The UUID type the GATT surface is addressed by. `duck_ble::gatt` exports the two
 # constants; this is the type they are.
 uuid = "1"
 
