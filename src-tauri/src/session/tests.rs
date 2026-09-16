@@ -103,7 +103,23 @@ fn a_robot(world: &MockWorld) -> DeviceHandle {
     )
 }
 
-fn clear(world: &MockWorld) {
+/// Start from nothing: no devices, and **no link left over from the last
+/// test**.
+///
+/// The handler is process-global and every test here uses the same mock
+/// address, so a session that ended without disconnecting leaves the handler
+/// attached to a device this function is about to delete. The next test then
+/// connects "successfully" to a peripheral that no longer exists, subscribes
+/// to nothing, and its first write goes nowhere — which surfaces as
+/// `system.authenticate did not answer`, fifteen seconds later, in whichever
+/// test happened to run second.
+///
+/// Sessions do not disconnect when dropped, and should not: a link outliving
+/// the value that opened it is the normal case on a phone, where a screen is
+/// rebuilt far more often than a robot goes away. So the cleaning belongs
+/// here.
+async fn reset(world: &MockWorld) {
+    let _ = handler().disconnect().await;
     for device in world.devices() {
         world.remove_device(&device);
     }
@@ -219,7 +235,7 @@ async fn discover() -> String {
 async fn an_advertisement_is_read_without_connecting() {
     let _guard = serial().await;
     let world = MockWorld::global();
-    clear(world);
+    reset(world).await;
     let device = a_robot(world);
 
     let seen = super::scan(handler()).await.expect("scan failed");
@@ -246,7 +262,7 @@ async fn an_advertisement_is_read_without_connecting() {
 async fn the_first_call_authenticates_before_it_asks_anything() {
     let _guard = serial().await;
     let world = MockWorld::global();
-    clear(world);
+    reset(world).await;
     let mut robot = FakeRobot::new(a_robot(world));
     let methods = robot.methods();
 
@@ -271,7 +287,7 @@ async fn the_first_call_authenticates_before_it_asks_anything() {
 async fn a_dropped_link_reconnects_and_authenticates_again() {
     let _guard = serial().await;
     let world = MockWorld::global();
-    clear(world);
+    reset(world).await;
     let mut robot = FakeRobot::new(a_robot(world));
     let methods = robot.methods();
 
@@ -309,7 +325,7 @@ async fn a_dropped_link_reconnects_and_authenticates_again() {
 async fn a_silent_call_times_out_and_is_not_retried() {
     let _guard = serial().await;
     let world = MockWorld::global();
-    clear(world);
+    reset(world).await;
     let mut robot = FakeRobot::new(a_robot(world));
     let methods = robot.methods();
 
@@ -344,7 +360,7 @@ async fn a_silent_call_times_out_and_is_not_retried() {
 async fn an_id_less_line_is_a_notification_and_never_a_reply() {
     let _guard = serial().await;
     let world = MockWorld::global();
-    clear(world);
+    reset(world).await;
     let mut robot = FakeRobot::new(a_robot(world));
 
     let events = Arc::new(Recorder::default());
@@ -403,7 +419,7 @@ async fn an_id_less_line_is_a_notification_and_never_a_reply() {
 async fn a_subscription_is_remade_after_the_reconnect_it_causes() {
     let _guard = serial().await;
     let world = MockWorld::global();
-    clear(world);
+    reset(world).await;
     let mut robot = FakeRobot::new(a_robot(world));
     let methods = robot.methods();
 
@@ -456,7 +472,7 @@ async fn a_subscription_is_remade_after_the_reconnect_it_causes() {
 async fn unwatching_stops_it_coming_back() {
     let _guard = serial().await;
     let world = MockWorld::global();
-    clear(world);
+    reset(world).await;
     let mut robot = FakeRobot::new(a_robot(world));
     let methods = robot.methods();
 
@@ -489,7 +505,7 @@ async fn unwatching_stops_it_coming_back() {
 async fn a_robot_that_will_not_say_hello_is_still_served() {
     let _guard = serial().await;
     let world = MockWorld::global();
-    clear(world);
+    reset(world).await;
     let mut robot = FakeRobot::new(a_robot(world));
 
     let session = Session::new(handler(), Arc::new(Recorder::default()));
