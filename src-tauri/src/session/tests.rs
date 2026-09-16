@@ -11,7 +11,14 @@
 //! not compiled and neither is this module.
 //!
 //! One global world and one global handler, so these take turns behind
-//! [`SERIAL`] and clear the world between them.
+//! [`SERIAL`] and reset between them.
+//!
+//! **Every test runs on a paused clock**, which is what keeps the suite worth
+//! running. Nothing here is waiting on time passing for its own sake: a scan
+//! budget is four seconds, a call's budget is fifteen, and a test that wants
+//! to know what happens *after* one of those should not spend it. `tokio`
+//! advances a paused clock only when every task is idle, so the waiting
+//! collapses and the ordering under test does not change.
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -231,7 +238,7 @@ async fn discover() -> String {
         .address
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_advertisement_is_read_without_connecting() {
     let _guard = serial().await;
     let world = MockWorld::global();
@@ -258,7 +265,7 @@ async fn an_advertisement_is_read_without_connecting() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_first_call_authenticates_before_it_asks_anything() {
     let _guard = serial().await;
     let world = MockWorld::global();
@@ -283,7 +290,7 @@ async fn the_first_call_authenticates_before_it_asks_anything() {
     assert_eq!(events.states(), vec![LinkState::Connecting, LinkState::Up]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_dropped_link_reconnects_and_authenticates_again() {
     let _guard = serial().await;
     let world = MockWorld::global();
@@ -356,7 +363,7 @@ async fn a_silent_call_times_out_and_is_not_retried() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_id_less_line_is_a_notification_and_never_a_reply() {
     let _guard = serial().await;
     let world = MockWorld::global();
@@ -415,7 +422,7 @@ async fn an_id_less_line_is_a_notification_and_never_a_reply() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_subscription_is_remade_after_the_reconnect_it_causes() {
     let _guard = serial().await;
     let world = MockWorld::global();
@@ -468,7 +475,7 @@ async fn a_subscription_is_remade_after_the_reconnect_it_causes() {
     assert!(second_watch > second_auth);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn unwatching_stops_it_coming_back() {
     let _guard = serial().await;
     let world = MockWorld::global();
@@ -501,7 +508,7 @@ async fn unwatching_stops_it_coming_back() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_robot_that_will_not_say_hello_is_still_served() {
     let _guard = serial().await;
     let world = MockWorld::global();

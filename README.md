@@ -152,6 +152,10 @@ becomes a typed value, which is where a wrong answer looks like a broken robot.
 cargo test --features mock
 ```
 
+The whole suite is a third of a second: the session tests run on a paused
+clock, so a four-second scan budget and a fifteen-second call budget cost
+nothing to wait out.
+
 Run clippy the way CI does before pushing, **including the feature** — without
 it the test modules are not compiled and their lints are not checked:
 
