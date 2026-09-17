@@ -25,6 +25,7 @@
 import { useEffect, useState } from 'react';
 import {
   loadPolicy,
+  robotEnable,
   policyCheck,
   policyFetch,
   policyInstall,
@@ -41,6 +42,26 @@ import {
   type Skills,
 } from '../robot/api';
 
+/** Which policy this is, in words worth reading.
+ *
+ * **The filename does not identify anything.** A fetched policy lands at
+ * `<library>/<org>/<name>/<revision>/<file>`, and every microduck policy repo
+ * published so far ships one `policy.onnx` — so showing the basename labels
+ * every community gait on the robot identically, which is how you end up
+ * unable to tell which one is running.
+ *
+ * The directories above it are the identity, so those are what is shown. A
+ * file named something other than `policy.onnx` is kept, because then it is
+ * carrying information.
+ */
+function describe(path: string): string {
+  const parts = path.split('/').filter(Boolean);
+  const file = parts.pop() ?? path;
+  const tail = parts.slice(-3).join('/');
+  if (!tail) return file;
+  return file === 'policy.onnx' ? tail : `${tail}/${file}`;
+}
+
 export default function Gaits() {
   const [policies, setPolicies] = useState<Policies | null>(null);
   const [official, setOfficial] = useState<PolicyCheck | null>(null);
@@ -51,6 +72,9 @@ export default function Gaits() {
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What the robot said the last time driving was toggled — its words, since
+   *  nothing here may hold a belief about whether the policy is driving. */
+  const [driving, setDriving] = useState<string | null>(null);
 
   async function refresh() {
     setBusy('reading');
@@ -107,8 +131,93 @@ export default function Gaits() {
     ...(skills?.built_in ?? []),
   ];
 
+  /** Stop it driving, or start it again.
+   *
+   * **The fast way out of a gait that is not working.** Putting a slot back is
+   * a config change and takes a reload; this stops the robot driving now and
+   * returns it to its home pose, which is what somebody watching a bad gait
+   * actually wants. It is the same toggle as the robot screen's, and the same
+   * one the gamepad's Start is.
+   *
+   * Not an emergency stop, and nothing here should imply it is: `robot.stop`
+   * is refused over this transport because a stop button over a link that is
+   * sometimes absent is worse than none — it *looks* like an e-stop. The
+   * backstop is the robot's own deadman.
+   */
+  async function toggleDriving() {
+    setBusy('toggling');
+    setError(null);
+    try {
+      const answer = await robotEnable();
+      setDriving(answer.reason ?? (answer.accepted ? 'toggled' : 'refused'));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <>
+      <h2>what it walks with</h2>
+      {policies && (
+        <p className="robot">
+          <strong>{policies.mode}</strong>
+          {!policies.enabled && ' · the control loop is not running'}
+        </p>
+      )}
+      <ul className="rows">
+        {policies?.slots.map((s) => (
+          <li key={s.slot}>
+            <span className="row">
+              <span className="row-main">
+                {s.slot}
+                {s.overridden && <span className="tag"> changed</span>}
+              </span>
+              <span className="row-sub">
+                {/* An empty slot is a capability this robot does not have —
+                    roller mode has no standing network — not a fault. */}
+                {s.path === null
+                  ? 'not part of this mode'
+                  : `${s.origin ?? 'unknown'} · ${describe(s.path)}`}
+                {s.error && ` · ${s.error}`}
+              </span>
+            </span>
+            {s.overridden && (
+              <button
+                className="quiet"
+                disabled={!!busy}
+                onClick={() => void run('resetting', () => resetSlot(s.slot)).then(refresh)}
+              >
+                put {s.slot} back
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {policies?.slots.some((s) => s.overridden) && (
+        <button
+          disabled={!!busy}
+          onClick={() => void run('resetting', resetAllPolicies).then(refresh)}
+        >
+          Put everything back
+        </button>
+      )}
+
+      {/* **The fast way out.** Putting a slot back is a config change and takes
+          a reload; this stops the robot driving now and returns it to its home
+          pose, which is what somebody watching a gait that is not working
+          actually wants. */}
+      <button disabled={!!busy} onClick={() => void toggleDriving()}>
+        {busy === 'toggling' ? 'asking…' : 'Start / stop driving'}
+      </button>
+      <p className="sub">
+        {driving
+          ? `The robot says: ${driving}`
+          : 'Stops it driving and sends it back to its home pose. Not an emergency stop — the robot’s own deadman is that, and it works whether or not this app is there.'}
+      </p>
+
       <h2>ask it to do something</h2>
       {policies && !policies.enabled && (
         <p className="sub">
@@ -147,53 +256,6 @@ export default function Gaits() {
         <p className="sub">This robot has no skills configured.</p>
       )}
       {said && <p className="sub">{said}</p>}
-
-      <h2>what it walks with</h2>
-      {policies && (
-        <p className="robot">
-          <strong>{policies.mode}</strong>
-          {!policies.enabled && ' · the control loop is not running'}
-        </p>
-      )}
-      <ul className="rows">
-        {policies?.slots.map((s) => (
-          <li key={s.slot}>
-            <span className="row">
-              <span className="row-main">
-                {s.slot}
-                {s.overridden && <span className="tag"> changed</span>}
-              </span>
-              <span className="row-sub">
-                {/* An empty slot is a capability this robot does not have —
-                    roller mode has no standing network — not a fault. */}
-                {s.path === null
-                  ? 'not part of this mode'
-                  : `${s.origin ?? 'unknown'} · ${s.path.split('/').pop()}`}
-                {s.error && ` · ${s.error}`}
-              </span>
-            </span>
-            {s.overridden && (
-              <button
-                className="quiet"
-                disabled={!!busy}
-                onClick={() => void run('resetting', () => resetSlot(s.slot)).then(refresh)}
-              >
-                put {s.slot} back
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-
-      {policies?.slots.some((s) => s.overridden) && (
-        <button
-          className="quiet"
-          disabled={!!busy}
-          onClick={() => void run('resetting', resetAllPolicies).then(refresh)}
-        >
-          Put everything back
-        </button>
-      )}
 
       <h2>the official set</h2>
       <button
@@ -290,8 +352,10 @@ export default function Gaits() {
             ))}
           </div>
           <p className="row-sub">
-            This sticks: it is what the robot will boot into. "Put everything
-            back" above undoes all of it in one go.
+            This sticks: it is what the robot will boot into. The slot list at
+            the top of this screen names whatever is running and puts any of it
+            back, and "start / stop driving" there stops the robot now if a gait
+            turns out badly.
           </p>
           <button className="quiet" onClick={() => setFetched(null)}>
             Not now
