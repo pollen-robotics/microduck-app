@@ -51,6 +51,27 @@ use crate::link::{self, Link};
 /// constant becomes a parameter and a screen appears above it.
 const PIN: &str = "000000";
 
+/// The oldest robot this app will talk to.
+///
+/// **v31 is robot 0.14**, and supporting nothing before it is a decision about
+/// how much this app has to hedge. Every screen can then treat a field as
+/// present, a method as routed and a reply as the shape the daemon defines,
+/// rather than each one carrying its own guess about what an older robot might
+/// have sent. One user, one robot, and the robot is updated from this app.
+///
+/// The cost is stated rather than hidden: a robot below this **cannot be
+/// updated from the phone**, because the phone will not talk to it. `duckctl
+/// update apply` reaches it over the same radio, and that is the way out.
+const MIN_API_VERSION: u32 = 31;
+
+/// What to say when a robot cannot introduce itself at all.
+///
+/// A robot too old to answer `hello` is far below the floor, so the version it
+/// would have reported is not worth chasing.
+const TOO_OLD: &str =
+    "This robot is too old for this app, which needs robot 0.14 or newer. Update it with \
+     `duckctl update apply` and try again.";
+
 /// How long a call may take, **decided by the daemon's own lane table**.
 ///
 /// One budget for everything was wrong, and wrong in the direction that looks
@@ -334,30 +355,40 @@ impl Session {
             return Err(CallError::Other("the robot refused the PIN".into()));
         }
 
-        // **Introduce ourselves, and remember the answer.** `app-path-design.md`
-        // §3 is explicit that the version reports rather than refuses: nothing
-        // across this link checks it, and a client that refused on skew would
-        // refuse calls the robot would have answered — on the transport that
-        // exists for a robot with no network, where `net.connect` is the way
-        // out of the skew. So this is read, kept, and shown; it gates nothing.
+        // **Introduce ourselves, and require an answer.**
         //
-        // A `hello` that fails is not fatal either. An older robot that does
-        // not answer it still serves everything else, and treating that as a
-        // dead session would be the refusal this paragraph exists to avoid.
-        match self
+        // This app supports robots from 0.14 onwards and nothing before, which
+        // is what lets every screen above treat the protocol as a fixed thing
+        // rather than a range. So the greeting is not optional: a robot that
+        // will not answer it is a robot this build cannot make promises about,
+        // and finding that out here is better than finding it out four screens
+        // later from a method that does not exist.
+        //
+        // The handshake completes either way. The greeting is stored before
+        // the check, so a robot that is too old can be *named* — "this one
+        // speaks v28" is a sentence somebody can act on, where "it did not
+        // work" is not.
+        let greeting: HelloResult = match self
             .request(&Call::Hello(HelloParams {
                 api_version: API_VERSION,
             }))
             .await
         {
-            Ok(reply) => {
-                let greeting = reply
-                    .get("result")
-                    .cloned()
-                    .and_then(|r| serde_json::from_value::<HelloResult>(r).ok());
-                *self.greeting.lock().unwrap() = greeting;
-            }
-            Err(e) => tracing_warn(&format!("hello went unanswered: {}", e.into_string())),
+            Ok(reply) => reply
+                .get("result")
+                .cloned()
+                .and_then(|r| serde_json::from_value(r).ok())
+                .ok_or_else(|| CallError::Other(TOO_OLD.to_string()))?,
+            Err(_) => return Err(CallError::Other(TOO_OLD.to_string())),
+        };
+        let spoken = greeting.api_version;
+        *self.greeting.lock().unwrap() = Some(greeting);
+
+        if spoken < MIN_API_VERSION {
+            return Err(CallError::Other(format!(
+                "This robot speaks API v{spoken}, and this app needs v{MIN_API_VERSION} \
+                 (robot 0.14) or newer. Update the robot and try again."
+            )));
         }
 
         self.emit_state(LinkState::Up);

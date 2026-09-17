@@ -128,6 +128,15 @@ Seven screens: the robot itself (health, daemons, renaming, restart), drive
 (video and teleop over WebRTC), moves (ask it to do a skill, and what it walks
 with), wifi, update, logs, and the Hugging Face account.
 
+**This app needs a robot on 0.14 or newer** (`API_VERSION` 31). It says so and
+stops rather than degrading: every screen can then treat a field as present, a
+method as routed and a reply as the shape the daemon defines, instead of each
+one carrying its own guess about what an older robot might have sent.
+
+The cost, stated rather than hidden: a robot below that **cannot be updated
+from the phone**, because the phone will not talk to it. `duckctl update apply`
+reaches it over the same radio, and the refusal says so.
+
 **Two transports, and they are not rivals.** Everything except `drive` goes
 over BLE, which is the one that works when the robot has no network — the case
 the radio exists for. `drive` needs a network by definition, and gets the

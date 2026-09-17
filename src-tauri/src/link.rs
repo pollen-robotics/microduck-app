@@ -46,16 +46,14 @@ pub struct Advertised {
     /// connecting — this is the strongest evidence available before.
     pub serves_us: bool,
     pub bonded: bool,
-    /// The IPv4 the advertisement carries, when there is one to have.
-    pub ipv4: Option<String>,
-    /// Whether an address field was broadcast at all.
+    /// The IPv4 the advertisement carries, or `None` from a robot with no
+    /// network.
     ///
-    /// **The pair is the point**, and `duck_ble::adv` is emphatic about it: an
-    /// older release broadcasts nothing, and a robot with no network
-    /// broadcasts `0.0.0.0`. Both leave `ipv4` empty and they want opposite
-    /// next moves — one needs updating, the other needs wifi — so a listing
-    /// that cannot tell them apart sends the reader to check the wrong thing.
-    pub broadcasts_address: bool,
+    /// Every robot this app supports broadcasts the field, so an empty one
+    /// means "not on a network" and nothing else — the older reading, "a
+    /// release from before the field existed", belongs to robots this app
+    /// refuses anyway.
+    pub ipv4: Option<String>,
 }
 
 impl Advertised {
@@ -67,7 +65,6 @@ impl Advertised {
         // would agree only with itself. This app had one until the crate
         // existed to take it away.
         let ipv4 = adv::address_in(&dev.manufacturer_data).map(|a| a.to_string());
-        let broadcasts_address = adv::has_address_field(&dev.manufacturer_data);
         Self {
             address: dev.address.clone(),
             name: dev.name.clone(),
@@ -75,7 +72,6 @@ impl Advertised {
             serves_us: dev.services.contains(&SERVICE_UUID),
             bonded: dev.is_bonded,
             ipv4,
-            broadcasts_address,
         }
     }
 

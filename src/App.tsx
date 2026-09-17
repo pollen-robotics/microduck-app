@@ -106,22 +106,13 @@ export default function App() {
           </button>
           <h1>{robot.name || robot.address}</h1>
           <p className={`sub link-${link}`}>
-            {link === 'up' && `connected${mtu ? ` · mtu ${mtu}` : ''}`}
+            {link === 'up' &&
+              `connected${greeting?.daemon_version ? ` · ${greeting.daemon_version}` : ''}${
+                mtu ? ` · mtu ${mtu}` : ''
+              }`}
             {link === 'connecting' && 'connecting…'}
             {link === 'down' && 'not connected — the next action will connect'}
           </p>
-          {/* **Says so, and does nothing else.** §3: a version difference means
-              the two were not built together, not that anything has stopped
-              working — and refusing here would refuse calls the robot would
-              have answered, on the transport that exists for fixing exactly
-              that. A method that really is missing names itself when reached. */}
-          {greeting && greeting.api_version !== greeting.expected && (
-            <p className="sub warn">
-              This robot speaks API v{greeting.api_version} and the app was built
-              for v{greeting.expected}. Everything here still works; a feature
-              one of them does not have will say so when you use it.
-            </p>
-          )}
           <nav>
             {TABS.map((name) => (
               <button key={name} aria-current={tab === name} onClick={() => setTab(name)}>

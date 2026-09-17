@@ -218,9 +218,23 @@ async fn with_robot<T>(
     }
 }
 
-/// Answer anything, with an empty object.
-fn anything(_: &str) -> Option<Value> {
-    Some(json!({}))
+/// A robot this app supports, answering everything it is asked.
+///
+/// `hello` gets a real answer rather than an empty object, because the session
+/// requires one now: a robot that cannot introduce itself is refused, so a
+/// fixture that shrugged at `hello` would be testing the refusal in every test
+/// that did not mean to.
+fn supported(method: &str) -> Option<Value> {
+    Some(if method == "hello" {
+        json!({ "api_version": super::MIN_API_VERSION, "daemon_version": "0.14.0" })
+    } else {
+        json!({})
+    })
+}
+
+/// Answer anything, as a robot this app supports.
+fn anything(method: &str) -> Option<Value> {
+    supported(method)
 }
 
 /// Find the robot the way the app does, and return the address `bind` wants.
@@ -341,7 +355,11 @@ async fn a_silent_call_times_out_and_is_not_retried() {
 
     // The robot authenticates and then says nothing, so the call times out
     // rather than failing at the link.
-    let answer = |method: &str| -> Option<Value> { (method != "net.connect").then(|| json!({})) };
+    let answer = |method: &str| -> Option<Value> {
+        (method != "net.connect")
+            .then(|| supported(method))
+            .flatten()
+    };
     let call = Call::NetConnect(NetConnectParams {
         ssid: "x".into(),
         psk: Some("y".into()),
@@ -375,11 +393,11 @@ async fn an_id_less_line_is_a_notification_and_never_a_reply() {
     session.bind(&discover().await).await;
 
     let answer = |method: &str| -> Option<Value> {
-        Some(if method == "net.status" {
-            json!({ "state": "connected" })
+        if method == "net.status" {
+            Some(json!({ "state": "connected" }))
         } else {
-            json!({})
-        })
+            supported(method)
+        }
     };
 
     let call = session.call(&Call::NetStatus);
@@ -436,8 +454,11 @@ async fn a_subscription_is_remade_after_the_reconnect_it_causes() {
     // `update.subscribe` holds its connection and answers nothing — the Stream
     // lane (`app-path-design.md` §3.5). Waiting for a reply by id would time
     // out against a robot behaving correctly.
-    let answer =
-        |method: &str| -> Option<Value> { (method != "update.subscribe").then(|| json!({})) };
+    let answer = |method: &str| -> Option<Value> {
+        (method != "update.subscribe")
+            .then(|| supported(method))
+            .flatten()
+    };
 
     let watched = with_robot(&mut robot, answer, session.watch(&Call::Subscribe)).await;
     assert!(watched.is_ok(), "subscribe failed: {watched:?}");
@@ -486,8 +507,11 @@ async fn unwatching_stops_it_coming_back() {
     let session = Session::new(handler(), Arc::new(Recorder::default()));
     session.bind(&discover().await).await;
 
-    let answer =
-        |method: &str| -> Option<Value> { (method != "update.subscribe").then(|| json!({})) };
+    let answer = |method: &str| -> Option<Value> {
+        (method != "update.subscribe")
+            .then(|| supported(method))
+            .flatten()
+    };
     let _ = with_robot(&mut robot, answer, session.watch(&Call::Subscribe)).await;
     session.unwatch(&Call::Subscribe);
 
@@ -509,7 +533,7 @@ async fn unwatching_stops_it_coming_back() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_robot_that_will_not_say_hello_is_still_served() {
+async fn a_robot_that_will_not_say_hello_is_refused() {
     let _guard = serial().await;
     let world = MockWorld::global();
     reset(world).await;
@@ -518,22 +542,72 @@ async fn a_robot_that_will_not_say_hello_is_still_served() {
     let session = Session::new(handler(), Arc::new(Recorder::default()));
     session.bind(&discover().await).await;
 
-    // An older robot that does not know `hello`. **This must not be fatal.**
-    // `app-path-design.md` §3: a version difference says the two peers were not
-    // built together, not which calls stop working — and refusing here would
-    // refuse calls the robot answers perfectly well, over the transport that
-    // exists for a robot with no network.
+    // A robot too old to know `hello`. **This app does not serve those**, and
+    // saying so here is the point: the alternative is every screen above
+    // hedging about what an older robot might have sent, and a failure four
+    // screens later from a method that does not exist.
     let answer = |method: &str| -> Option<Value> { (method != "hello").then(|| json!({})) };
+    let out = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
 
-    let out = tokio::time::timeout(
-        Duration::from_secs(60),
-        with_robot(&mut robot, answer, session.call(&Call::NetStatus)),
-    )
-    .await
-    .expect("the session hung waiting for a greeting it should not need");
+    let refusal = out.expect_err("a robot that cannot introduce itself must not be served");
+    assert!(refusal.contains("0.14"), "{refusal}");
     assert!(
-        out.is_ok(),
-        "an unanswered hello must not cost the session: {out:?}"
+        refusal.contains("duckctl"),
+        "the way out has to be in the message: {refusal}"
     );
-    assert!(session.greeting().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_robot_below_the_floor_is_refused_by_its_own_version() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    let mut robot = FakeRobot::new(a_robot(world));
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    session.bind(&discover().await).await;
+
+    // It answers, and what it answers is too old.
+    let answer = |method: &str| -> Option<Value> {
+        Some(if method == "hello" {
+            json!({ "api_version": 28, "daemon_version": "0.13.0" })
+        } else {
+            json!({})
+        })
+    };
+    let out = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
+
+    // **Named, not merely refused.** "This one speaks v28" is a sentence
+    // somebody can act on; "it did not work" is not.
+    let refusal = out.expect_err("v28 is below the floor");
+    assert!(refusal.contains("v28"), "{refusal}");
+    assert!(refusal.contains("0.14"), "{refusal}");
+
+    // And the greeting is kept even though the robot was turned away, which is
+    // what lets a screen show what it found rather than only that it stopped.
+    assert_eq!(session.greeting().map(|g| g.api_version), Some(28));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_robot_at_or_above_the_floor_is_served() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    let mut robot = FakeRobot::new(a_robot(world));
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    session.bind(&discover().await).await;
+
+    // Newer than this build is fine and deliberately so: the protocol only
+    // ever gains fields, and a client that refused what it did not recognise
+    // would need updating in step with every robot.
+    let answer = |method: &str| -> Option<Value> {
+        Some(if method == "hello" {
+            json!({ "api_version": 99, "daemon_version": "9.9.9" })
+        } else {
+            json!({})
+        })
+    };
+    let out = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
+    assert!(out.is_ok(), "a newer robot must still be served: {out:?}");
 }

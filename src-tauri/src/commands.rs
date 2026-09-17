@@ -144,31 +144,24 @@ fn is_the_expected_robot(expected: Option<&str>, info: &SystemInfoResult) -> Res
     ))
 }
 
-/// What the robot said about itself, and whether it was built with this app.
+/// What the robot said about itself.
 ///
-/// **This reports; it never refuses.** `app-path-design.md` §3: a version
-/// difference says the two peers were not built together, not which calls stop
-/// working — and on this link it is usually none of them. A client that
-/// refused on skew would refuse calls the robot would have answered, over the
-/// transport that exists for a robot with no network, where `net.connect` is
-/// the way out of the skew. So the app warns and carries on, and a method that
-/// really is missing names itself when it is reached.
+/// The version is here to be *shown*, not weighed: the session already refused
+/// anything below the floor before a screen could ask, so by the time this
+/// answers, the robot is one this app supports.
 #[tauri::command]
 pub fn robot_greeting(session: State<'_, Session>) -> Option<Greeting> {
     session.greeting().map(|hello| Greeting {
         api_version: hello.api_version,
-        expected: duck_ipc_proto::API_VERSION,
         daemon_version: hello.daemon_version.map(|v| v.to_string()),
         revision: hello.revision,
     })
 }
 
-/// The robot's version, alongside the one this app was built against.
+/// The robot's version, for a screen that wants to show it.
 #[derive(serde::Serialize)]
 pub struct Greeting {
     pub api_version: u32,
-    /// What `duck-ipc-proto` said when this app was compiled.
-    pub expected: u32,
     pub daemon_version: Option<String>,
     pub revision: Option<String>,
 }

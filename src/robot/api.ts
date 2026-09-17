@@ -21,13 +21,9 @@ export type Advertised = {
    *  and needs a link. */
   serves_us: boolean;
   bonded: boolean;
-  /** The address the advertisement carries, when there is one. */
+  /** The address the advertisement carries, or `null` from a robot with no
+   *  network. Every robot this app supports broadcasts the field. */
   ipv4: string | null;
-  /** Whether an address field was broadcast at all. **The pair is the point**:
-   *  an older release broadcasts nothing and a robot with no network
-   *  broadcasts `0.0.0.0`, which want opposite next moves — one needs
-   *  updating, the other needs wifi. */
-  broadcasts_address: boolean;
 };
 
 /** What the session says about the link underneath every screen. */
@@ -204,12 +200,11 @@ export type InstalledRelease = {
   source_revision: string | null;
 };
 
-/** Mirrors `commands::Greeting`. `api_version` is the robot's; `expected` is
- *  what this app was built against. They differing is worth saying and worth
- *  nothing else — see `app-path-design.md` §3. */
+/** Mirrors `commands::Greeting`. Shown, not weighed: the session refuses a
+ *  robot below the floor before any screen can ask, so anything that answers
+ *  is one this app supports. */
 export type Greeting = {
   api_version: number;
-  expected: number;
   daemon_version: string | null;
   revision: string | null;
 };
