@@ -35,7 +35,8 @@
       "developmentTeam": "4KLHP7L6KP",
       "frameworks": [
         "CoreBluetooth"
-      ]
+      ],
+      "minimumSystemVersion": "15.0"
     },
     "android": {
       "minSdkVersion": 26

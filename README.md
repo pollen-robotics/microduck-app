@@ -45,7 +45,8 @@ npm run ios:dev
 
 Signing is already set: `bundle.iOS.developmentTeam` in `tauri.conf.json` is
 the Pollen Robotics team, and `tauri ios init` bakes it into the generated
-Xcode project. Without it Xcode refuses the build with *"Signing for
+Xcode project — as it does `minimumSystemVersion`, which is 15.0 because Xcode
+26 refuses to build for anything older. Without it Xcode refuses the build with *"Signing for
 microduck-app_iOS requires a development team"*.
 
 **There is no manual Xcode step.** The plugin's README says to add the
