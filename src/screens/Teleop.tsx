@@ -21,15 +21,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { moveLine, netStatus, stopLine, subscribeLine, type RobotState } from '../robot/api';
 import { Session, type Phase } from '../robot/webrtc';
+import Joystick, { type Vector } from './Joystick';
 
 /** How often a held control repeats its twist, in ms. Ten a second is well
  *  inside the deadman's patience and nowhere near a rate worth worrying about
  *  on a datachannel. */
 const REPEAT_MS = 100;
 
-/** Metres per second, and radians per second. Deliberately gentle: this is a
- *  phone with no force feedback being used by somebody looking at a video with
- *  a few hundred milliseconds of lag in it. */
+/** Metres per second, and radians per second, at the rim of the stick.
+ *
+ *  Deliberately gentle: this is a phone with no force feedback, driven by
+ *  somebody watching a video with a few hundred milliseconds of lag in it. The
+ *  stick is proportional, so these are the *most* it will ask for and the
+ *  ordinary case is a fraction of them. */
 const SPEED = 0.15;
 const TURN = 0.6;
 
@@ -112,41 +116,40 @@ export default function Teleop() {
     setPhase('idle');
   }
 
-  /** Held controls: press starts asking, release stops. Pointer events rather
-   *  than click, so lifting a finger off the screen is a release — including
-   *  when it slides off the button first. */
-  function hold(next: Drive) {
-    return {
-      onPointerDown: () => {
-        drive.current = next;
-      },
-      onPointerUp: () => {
-        drive.current = STILL;
-      },
-      onPointerLeave: () => {
-        drive.current = STILL;
-      },
-      onPointerCancel: () => {
-        drive.current = STILL;
-      },
-    };
+  /** The stick, in the robot's terms.
+   *
+   * Up is forward and right is a right turn, which is `vyaw` negated: the
+   * protocol is right-handed with positive yaw turning *left*, and that
+   * convention is written down once in `duck-ipc-proto` precisely so every
+   * consumer stops deciding it for itself.
+   *
+   * `vy` — strafing — is deliberately unmapped. One stick cannot ask for three
+   * axes, and turning while walking is what driving a duck across a room
+   * actually needs.
+   */
+  function steer(v: Vector) {
+    drive.current = { vx: v.y * SPEED, vy: 0, vyaw: -v.x * TURN };
   }
 
   const live = phase === 'connected';
 
   return (
     <>
-      <h2>video</h2>
-      <video
-        ref={video}
-        className="stream"
-        autoPlay
-        playsInline
-        muted
-        // Without this iOS opens video full-screen on play, which takes the
-        // controls off the screen at the moment they are wanted.
-        controls={false}
-      />
+      <div className="viewport">
+        <video
+          ref={video}
+          className="stream"
+          autoPlay
+          playsInline
+          muted
+          // Without this iOS opens video full-screen on play, which takes the
+          // controls off the screen at the moment they are wanted.
+          controls={false}
+        />
+        {/* Over the picture rather than under it: the thing being steered is
+            what you need to look at while steering. */}
+        <Joystick onChange={steer} disabled={!live} />
+      </div>
 
       <p className={`sub link-${live ? 'up' : phase === 'failed' ? 'down' : 'connecting'}`}>
         {phase === 'idle' && (address ? `ready — ${address}` : 'asking the robot where it is…')}
@@ -190,31 +193,13 @@ export default function Teleop() {
       )}
 
       {live && (
-        <>
-          <h2>drive</h2>
-          <p className="sub">
-            It moves while a button is held and stops when you let go. If the
-            link drops, the robot stops by itself — it is waiting to be told to
-            keep going, not told to stop.
-          </p>
-          <div className="pad">
-            <span />
-            <button {...hold({ ...STILL, vx: SPEED })}>▲</button>
-            <span />
-            <button {...hold({ ...STILL, vyaw: TURN })}>◀</button>
-            <button {...hold(STILL)}>■</button>
-            <button {...hold({ ...STILL, vyaw: -TURN })}>▶</button>
-            <span />
-            <button {...hold({ ...STILL, vx: -SPEED })}>▼</button>
-            <span />
-          </div>
-          <p className="sub">
-            This is not an emergency stop. The robot's own deadman is what stops
-            it when nothing is driving it, and that works whether or not this
-            app is still there.
-          </p>
-        </>
+        <p className="sub">
+          It moves while the stick is held and stops the moment you let go. If
+          the link drops the robot stops by itself — it is waiting to be told to
+          keep going, not told to stop. This is not an emergency stop.
+        </p>
       )}
+
     </>
   );
 }

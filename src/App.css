@@ -329,8 +329,24 @@ nav button[aria-current='true'] {
   font-weight: 500;
 }
 
-/* The robot's camera. 16:9 with a black ground so the box does not jump when
-   the first frame arrives. */
+
+
+/* Something to know rather than something wrong. Not the error colour, on
+   purpose: a version difference is not a fault and must not read as one. */
+.warn {
+  color: #fbbf24;
+}
+
+/* The picture and the stick are one thing: the stick sits over the video
+   because what you steer is what you have to watch while steering. */
+.viewport {
+  position: relative;
+  margin-bottom: 10px;
+  line-height: 0;
+}
+
+/* 16:9 with a black ground, so the box does not jump when the first frame
+   arrives and the stick does not move under the thumb holding it. */
 .stream {
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -340,32 +356,51 @@ nav button[aria-current='true'] {
   object-fit: contain;
 }
 
-/* A drive pad: three by three, with the corners empty. Big targets, because
-   this is a thumb on a phone looking at a video rather than at the buttons. */
-.pad {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin: 10px 0;
-  touch-action: none; /* or a held button scrolls the page instead of driving */
-}
+/* Bottom-left, where a thumb already is when a phone is held in two hands. */
+.stick {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  width: 132px;
+  height: 132px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+  background: rgba(20, 22, 26, 0.42);
+  backdrop-filter: blur(3px);
 
-.pad button {
-  aspect-ratio: 1;
-  padding: 0;
-  border: 1px solid var(--line);
-  background: #222834;
-  color: var(--fg);
-  font-size: 20px;
+  /* Every one of these is load-bearing on a phone. `touch-action` stops the
+     page scrolling instead of the robot moving; the callout and selection
+     rules stop a long press raising iOS's own magnifier and text handles,
+     which cancels the pointer mid-drive. */
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
   user-select: none;
 }
 
-.pad button:active {
-  background: #3b82f6;
+.stick.off {
+  opacity: 0.35;
 }
 
-/* Something to know rather than something wrong. Not the error colour, on
-   purpose: a version difference is not a fault and must not read as one. */
-.warn {
-  color: #fbbf24;
+.stick.held {
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  background: #3b82f6;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  /* No transition while held — a knob easing towards the finger reads as lag
+     in the robot rather than in the control. */
+  pointer-events: none;
+}
+
+.stick:not(.held) .knob {
+  transition: transform 0.12s ease-out;
 }
