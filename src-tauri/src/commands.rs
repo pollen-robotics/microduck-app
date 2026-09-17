@@ -535,6 +535,10 @@ mod tests {
             name: name.into(),
             serial: serial.map(str::to_string),
             uptime_seconds: 42,
+            // A duck on a desk. The field arrived with API v31, and this
+            // helper failing to compile without it is the dependency working:
+            // the app learns about a protocol change from its own build.
+            simulated: false,
         }
     }
 
