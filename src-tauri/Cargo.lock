@@ -805,7 +805,7 @@ checksum = "f678cf4a922c215c63e0de95eb1ff08a958a81d47e485cf9da1e27bf6305cfa5"
 [[package]]
 name = "duck-ble"
 version = "0.14.0"
-source = "git+https://github.com/pollen-robotics/microduck#d6b39846b84467b84df1193997490c2de2197de1"
+source = "git+https://github.com/pollen-robotics/microduck#e478a3892771057895611a9b62ee1a93a1a6d7aa"
 dependencies = [
  "uuid",
 ]
@@ -813,7 +813,7 @@ dependencies = [
 [[package]]
 name = "duck-ipc-proto"
 version = "0.14.0"
-source = "git+https://github.com/pollen-robotics/microduck#d6b39846b84467b84df1193997490c2de2197de1"
+source = "git+https://github.com/pollen-robotics/microduck#e478a3892771057895611a9b62ee1a93a1a6d7aa"
 dependencies = [
  "libc",
  "semver",

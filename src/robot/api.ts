@@ -377,6 +377,12 @@ export const robotDo = (skill: string) => invoke<Intent>('robot_do', { skill });
 /** Power the joints and stand up. The call everything else waits on. */
 export const robotInit = () => invoke<unknown>('robot_init');
 
+/** Start the policy driving, or stop it — the *second* half of what the pad's
+ *  Start button does. Always a toggle: the robot owns the state and names the
+ *  one it ended in, because a belief held here drifts the moment anything else
+ *  moves the robot. */
+export const robotEnable = () => invoke<Intent>('robot_enable');
+
 export const robotPolicies = () => invoke<Policies>('robot_policies');
 export const policyCheck = () => invoke<PolicyCheck>('policy_check');
 export const policyInstall = (version?: string) =>

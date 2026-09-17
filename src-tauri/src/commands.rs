@@ -10,12 +10,13 @@
 
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, ApplyOptions, ApplyParams, Call, CheckResult,
-    ComponentId, ComponentParams, ComponentStatus, DoParams, HealthResult, InstalledRelease,
-    IntentResult, LoadPolicyParams, LogEntry, LogParams, LogsParams, LogsResult, NetConnectParams,
-    NetForgetParams, NetScanResult, NetStatusResult, PoliciesResult, PolicyCheckResult,
-    PolicyFetchParams, PolicyFetchResult, PolicyInstallParams, PolicySearchParams,
-    PolicySearchResult, RunTranscript, SelectParams, ServiceUnit, SetNameParams, SetNameResult,
-    ShowParams, SkillsResult, SystemInfoResult, Target, MAX_LOG_LINES,
+    ComponentId, ComponentParams, ComponentStatus, DoParams, EnableParams, HealthResult,
+    InstalledRelease, IntentResult, LoadPolicyParams, LogEntry, LogParams, LogsParams, LogsResult,
+    NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, PoliciesResult,
+    PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
+    PolicySearchParams, PolicySearchResult, RunTranscript, SelectParams, ServiceUnit,
+    SetNameParams, SetNameResult, ShowParams, SkillsResult, SystemInfoResult, Target,
+    MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -806,6 +807,31 @@ pub async fn robot_skills(session: State<'_, Session>) -> Result<SkillsResult, S
 #[tauri::command]
 pub async fn robot_init(session: State<'_, Session>) -> Result<Value, String> {
     result_of(session.call(&Call::RobotInit).await?)
+}
+
+/// Start the policy driving, or stop it.
+///
+/// **The second half of what the gamepad's Start button does.** `robot.init`
+/// stands the robot up; this is what makes it move afterwards, and without it a
+/// robot stood up from the app answers every skill with "the policy is not
+/// driving — press Start on the pad".
+///
+/// **`toggle`, never a state chosen here.** `padd` keeps no belief about
+/// whether the policy is driving and says why: a local on/off drifts from the
+/// robot's the moment anything else moves it — a relax, a shutdown, either side
+/// restarting — and a stale belief turns the button into one that does nothing
+/// every other press. The robot owns the state and names the one it ended in,
+/// which is what the reply carries and what the screen shows.
+#[tauri::command]
+pub async fn robot_enable(session: State<'_, Session>) -> Result<IntentResult, String> {
+    typed(
+        session
+            .call(&Call::RobotEnable(EnableParams {
+                on: false,
+                toggle: true,
+            }))
+            .await?,
+    )
 }
 
 /// Ask for one.

@@ -21,6 +21,7 @@
 import { useEffect, useState } from 'react';
 import {
   robotDo,
+  robotEnable,
   robotHealth,
   robotInit,
   robotPolicies,
@@ -51,6 +52,9 @@ export default function HealthScreen() {
   const [error, setError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirmReboot, setConfirmReboot] = useState(false);
+  /** What the robot said the last time the policy was toggled. Its words, not
+   *  a state kept here — see `robotEnable`. */
+  const [driving, setDriving] = useState<string | null>(null);
 
   async function refresh() {
     setBusy(true);
@@ -131,6 +135,27 @@ export default function HealthScreen() {
     }
   }
 
+  /** Start the policy, or stop it.
+   *
+   * Nothing here decides which. `padd` keeps no belief about whether the
+   * policy is driving because one drifts from the robot's the moment anything
+   * else moves it, and a phone has no better claim to that belief than the pad
+   * does — so this toggles and reports whichever state the robot says it
+   * reached.
+   */
+  async function toggleDriving() {
+    setBusy(true);
+    setError(null);
+    try {
+      const answer = await robotEnable();
+      setDriving(answer.reason ?? (answer.accepted ? 'toggled' : 'refused'));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <h2>this robot</h2>
@@ -199,6 +224,18 @@ export default function HealthScreen() {
           it does.
         </p>
       )}
+
+      {/* **The second press.** Standing up is the first thing the gamepad's
+          Start button does and this is the second; without it a robot stood up
+          from here answers every skill with "the policy is not driving". */}
+      <button className="quiet" onClick={() => void toggleDriving()} disabled={busy}>
+        {busy ? 'asking…' : 'Start or stop it driving'}
+      </button>
+      <p className="sub">
+        {driving
+          ? `The robot says: ${driving}`
+          : 'A toggle, as on the pad — the robot owns whether it is driving, and says which it ended on.'}
+      </p>
       {policies?.enabled === false && (
         <p className="sub">
           Policies are switched off in this robot's config, so nothing is
