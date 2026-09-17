@@ -306,7 +306,21 @@ export type PolicySlot = {
 };
 
 /** Mirrors `duck_ipc_proto::PoliciesResult`. */
-export type Policies = { mode: string; enabled: boolean; slots: PolicySlot[] };
+export type Policies = {
+  mode: string;
+  enabled: boolean;
+  slots: PolicySlot[];
+  /** Has the robot reached its home pose? `robot.do` is refused while this is
+   *  false, and **that refusal expires on its own** — unlike every other reason
+   *  it says no, which stay true until somebody acts. `null` from a robot too
+   *  old to say (added API v30). */
+  homed?: boolean | null;
+  /** Is the duck parked in its seat? **"Stand up" is two different calls and
+   *  this is how a client tells which**: a duck on its feet comes up with
+   *  `robot.init`, a duck in its seat is held by the `sit_toggle` latch, which
+   *  `init` argues with rather than winning (API v31). */
+  sitting?: boolean | null;
+};
 
 /** Mirrors `duck_ipc_proto::PolicySearchHit`. */
 export type PolicyHit = {
@@ -359,6 +373,9 @@ export const robotSkills = () => invoke<Skills>('robot_skills');
 
 /** **The robot moves when this succeeds.** */
 export const robotDo = (skill: string) => invoke<Intent>('robot_do', { skill });
+
+/** Power the joints and stand up. The call everything else waits on. */
+export const robotInit = () => invoke<unknown>('robot_init');
 
 export const robotPolicies = () => invoke<Policies>('robot_policies');
 export const policyCheck = () => invoke<PolicyCheck>('policy_check');

@@ -792,6 +792,22 @@ pub async fn robot_skills(session: State<'_, Session>) -> Result<SkillsResult, S
     typed(session.call(&Call::RobotSkills).await?)
 }
 
+/// Power the joints and stand the robot up.
+///
+/// **The call everything else waits on.** A robot that has not been started
+/// ignores every other command this transport carries, and until API v31 the
+/// way to start one was to go and find the gamepad — which is the opposite of
+/// what this app is for.
+///
+/// It is not the only way up. A duck held in its seat by the `sit_toggle`
+/// latch is ended with `robot.do sit_toggle`, and `init` argues with that latch
+/// rather than winning; `robot.policies` says which case this is, so the screen
+/// above chooses rather than guesses.
+#[tauri::command]
+pub async fn robot_init(session: State<'_, Session>) -> Result<Value, String> {
+    result_of(session.call(&Call::RobotInit).await?)
+}
+
 /// Ask for one.
 ///
 /// **The robot moves when this succeeds**, which is the whole reason the screen

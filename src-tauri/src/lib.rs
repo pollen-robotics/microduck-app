@@ -86,6 +86,7 @@ pub fn run() {
             commands::reset_all_policies,
             commands::robot_skills,
             commands::robot_do,
+            commands::robot_init,
             commands::robot_greeting,
             commands::update_select,
             commands::update_log,

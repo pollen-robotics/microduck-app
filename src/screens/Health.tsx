@@ -20,12 +20,16 @@
 
 import { useEffect, useState } from 'react';
 import {
+  robotDo,
   robotHealth,
+  robotInit,
+  robotPolicies,
   setName,
   systemInfo,
   systemReboot,
   systemServices,
   type Health,
+  type Policies,
   type ServiceUnit,
   type SystemInfo,
 } from '../robot/api';
@@ -42,6 +46,7 @@ export default function HealthScreen() {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [services, setServices] = useState<ServiceUnit[] | null>(null);
+  const [policies, setPolicies] = useState<Policies | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -56,6 +61,7 @@ export default function HealthScreen() {
     try {
       setInfo(await systemInfo());
       setHealth(await robotHealth());
+      setPolicies(await robotPolicies());
       setServices(await systemServices());
     } catch (e) {
       setError(String(e));
@@ -99,6 +105,37 @@ export default function HealthScreen() {
     }
   }
 
+  /** Stand it up — **which is two different calls**.
+   *
+   * A duck on its feet comes up with `robot.init`. A duck in its seat is held
+   * there by the `sit_toggle` latch, which the daemon drives itself, and
+   * `init` argues with that rather than winning. `robot.policies` says which
+   * case this is, so this chooses; a client that guessed would sit a standing
+   * duck down every other press, which is what the protocol added `sitting`
+   * to stop.
+   */
+  async function standUp() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (policies?.sitting === true) {
+        await robotDo('sit_toggle');
+      } else {
+        await robotInit();
+      }
+      setPolicies(await robotPolicies());
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // `enabled` is the control loop running at all; `homed` is the robot having
+  // reached its home pose, which is a second away and is why skills are
+  // refused in the meantime.
+  const started = policies?.enabled === true;
+
   return (
     <>
       <h2>this robot</h2>
@@ -141,6 +178,38 @@ export default function HealthScreen() {
             re-reads it rather than being told.
           </p>
         </div>
+      )}
+
+      <h2>started</h2>
+      {policies && (
+        <p className="robot">
+          <strong className={started ? 'ok' : 'bad'}>
+            {started ? (policies.sitting === true ? 'sitting' : 'on its feet') : 'not started'}
+          </strong>
+          {started && policies.homed === false && (
+            <>
+              <br />
+              getting to its home pose — skills are refused for a moment
+            </>
+          )}
+          {!started && (
+            <>
+              <br />
+              Nothing else will move it until it is standing.
+            </>
+          )}
+        </p>
+      )}
+      {policies && (!started || policies.sitting === true) && (
+        <button onClick={() => void standUp()} disabled={busy}>
+          {busy ? 'standing…' : 'Stand it up'}
+        </button>
+      )}
+      {policies && (!started || policies.sitting === true) && (
+        <p className="sub">
+          It stands up where it is, so give it room. This is the same thing the
+          Start button on the gamepad does.
+        </p>
       )}
 
       <h2>health</h2>

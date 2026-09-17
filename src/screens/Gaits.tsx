@@ -120,9 +120,25 @@ export default function Gaits() {
         It moves when you tap. Give it room, and put it somewhere it can fall
         without hitting anything.
       </p>
+      {/* **A refusal that expires on its own.** `robot.do` says no while the
+          robot is on its way to its home pose, and from the wire that is
+          `accepted: false` and a sentence — indistinguishable from "press
+          Start", which stays true until somebody acts. `homed` is what the
+          protocol added so a client can wait instead of retrying blindly
+          through refusals that will never clear. */}
+      {policies?.homed === false && (
+        <p className="sub">
+          It is still getting to its home pose, so a skill would be refused.
+          A second, usually.
+        </p>
+      )}
       <div className="slots">
         {askable.map((name) => (
-          <button key={name} disabled={!!busy} onClick={() => void ask(name)}>
+          <button
+            key={name}
+            disabled={!!busy || policies?.homed === false}
+            onClick={() => void ask(name)}
+          >
             {busy === name ? '…' : name}
           </button>
         ))}
