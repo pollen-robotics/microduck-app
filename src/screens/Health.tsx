@@ -131,11 +131,6 @@ export default function HealthScreen() {
     }
   }
 
-  // `enabled` is the control loop running at all; `homed` is the robot having
-  // reached its home pose, which is a second away and is why skills are
-  // refused in the meantime.
-  const started = policies?.enabled === true;
-
   return (
     <>
       <h2>this robot</h2>
@@ -180,35 +175,35 @@ export default function HealthScreen() {
         </div>
       )}
 
-      <h2>started</h2>
-      {policies && (
-        <p className="robot">
-          <strong className={started ? 'ok' : 'bad'}>
-            {started ? (policies.sitting === true ? 'sitting' : 'on its feet') : 'not started'}
-          </strong>
-          {started && policies.homed === false && (
-            <>
-              <br />
-              getting to its home pose — skills are refused for a moment
-            </>
-          )}
-          {!started && (
-            <>
-              <br />
-              Nothing else will move it until it is standing.
-            </>
-          )}
+      <h2>standing up</h2>
+      {/* **Always offered, because nothing here can tell whether it is
+          needed.** Over this transport there is no field that says "the robot
+          is limp": `enabled` is `[policy] enabled` from config — whether
+          policies are loaded at all, a bench setting — and `homed` goes false
+          for a second whenever a policy reloads. Gating the button on either
+          hides it exactly when somebody needs it, which is what the first
+          version of this screen did.
+
+          The gamepad's Start button is always there too, and this is the same
+          thing. */}
+      <button onClick={() => void standUp()} disabled={busy}>
+        {busy ? 'standing…' : policies?.sitting === true ? 'Get it up out of its seat' : 'Stand it up'}
+      </button>
+      <p className="sub">
+        It stands where it is, so give it room. The same thing the Start button
+        on the gamepad does — and harmless if it is already up.
+      </p>
+      {policies?.homed === false && (
+        <p className="sub">
+          Getting to its home pose. Skills are refused for about a second while
+          it does.
         </p>
       )}
-      {policies && (!started || policies.sitting === true) && (
-        <button onClick={() => void standUp()} disabled={busy}>
-          {busy ? 'standing…' : 'Stand it up'}
-        </button>
-      )}
-      {policies && (!started || policies.sitting === true) && (
+      {policies?.enabled === false && (
         <p className="sub">
-          It stands up where it is, so give it room. This is the same thing the
-          Start button on the gamepad does.
+          Policies are switched off in this robot's config, so nothing is
+          driving it — that is a bench setting rather than a fault, and
+          standing it up will not change it.
         </p>
       )}
 
