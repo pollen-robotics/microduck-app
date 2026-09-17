@@ -19,8 +19,12 @@ import { useRef, useState } from 'react';
 /** How far from centre counts as still, as a fraction of the radius.
  *
  *  A thumb resting on glass is never quite still, and without this the robot
- *  creeps while somebody is holding the stick and believing they are not. */
-const DEAD_ZONE = 0.12;
+ *  creeps while somebody is holding the stick and believing they are not.
+ *
+ *  0.1, which is `padd`'s `--deadzone`. The reasons differ — a physical stick
+ *  drifts, a thumb wobbles — but the number a person has to get used to should
+ *  not, and the pad is what they will compare this against. */
+const DEAD_ZONE = 0.1;
 
 export type Vector = { x: number; y: number };
 

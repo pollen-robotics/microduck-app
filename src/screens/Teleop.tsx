@@ -28,14 +28,22 @@ import Joystick, { type Vector } from './Joystick';
  *  on a datachannel. */
 const REPEAT_MS = 100;
 
-/** Metres per second, and radians per second, at the rim of the stick.
+/** Full deflection, in the robot's units — **the same numbers the gamepad
+ *  uses**.
  *
- *  Deliberately gentle: this is a phone with no force feedback, driven by
- *  somebody watching a video with a few hundred milliseconds of lag in it. The
- *  stick is proportional, so these are the *most* it will ask for and the
- *  ordinary case is a fraction of them. */
-const SPEED = 0.15;
-const TURN = 0.6;
+ *  Taken from `padd`'s `--max-linear`, `--max-linear-backward` and
+ *  `--max-angular` rather than guessed at, which is how they were the first
+ *  time: 0.15 and 0.6 were half and a fifth of these, and the robot duly
+ *  barely moved. A stick on a phone and a stick on a pad are asking the same
+ *  robot for the same thing, so they should ask for the same amount.
+ *
+ *  Reverse has a cap of its own because the prototype does, even though the
+ *  two default to the same value — the asymmetry is a property of the robot
+ *  and worth being able to express here rather than discovering it cannot be.
+ */
+const MAX_LINEAR = 0.3;
+const MAX_LINEAR_BACKWARD = 0.3;
+const MAX_ANGULAR = 1.5;
 
 type Drive = { vx: number; vy: number; vyaw: number };
 
@@ -128,7 +136,8 @@ export default function Teleop() {
    * actually needs.
    */
   function steer(v: Vector) {
-    drive.current = { vx: v.y * SPEED, vy: 0, vyaw: -v.x * TURN };
+    const forward = v.y >= 0 ? MAX_LINEAR : MAX_LINEAR_BACKWARD;
+    drive.current = { vx: v.y * forward, vy: 0, vyaw: -v.x * MAX_ANGULAR };
   }
 
   const live = phase === 'connected';
