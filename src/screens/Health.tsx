@@ -228,13 +228,17 @@ export default function HealthScreen() {
       {/* **The second press.** Standing up is the first thing the gamepad's
           Start button does and this is the second; without it a robot stood up
           from here answers every skill with "the policy is not driving". */}
-      <button className="quiet" onClick={() => void toggleDriving()} disabled={busy}>
-        {busy ? 'asking…' : 'Start or stop it driving'}
+      {/* **Not a secondary control.** It looked like one — small, dim, under a
+          full-width button — and read as a caption. Standing up and starting
+          to drive are two steps of one thing, so they are two buttons of the
+          same size, in the order they are done. */}
+      <button onClick={() => void toggleDriving()} disabled={busy}>
+        {busy ? 'asking…' : 'Start / stop driving'}
       </button>
       <p className="sub">
         {driving
           ? `The robot says: ${driving}`
-          : 'A toggle, as on the pad — the robot owns whether it is driving, and says which it ended on.'}
+          : 'One button for both, as on the pad: the robot owns whether it is driving and says which it ended on, because a belief kept here would go stale the moment anything else moved it.'}
       </p>
       {policies?.enabled === false && (
         <p className="sub">
