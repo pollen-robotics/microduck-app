@@ -14,7 +14,7 @@ pairing.
 The spike that came first has served its purpose and is gone (§6): it ran green
 on an iPhone and reported an ATT MTU of 515, so replies come back 512 bytes at a
 time rather than 20. What is here now is the session layer §4 calls the app's
-actual core, and two screens on top of it — pick a robot, and wifi.
+actual core, and the screens on top of it.
 
 
 
@@ -125,9 +125,18 @@ refuses rather than silently accepts.
 | `src-tauri/src/commands.rs` | The short list the webview may call |
 | `src/screens/` | The screens, which render results and parse nothing |
 
-Seven screens: the robot itself (health, daemons, renaming, restart), drive
-(video and teleop over WebRTC), moves (ask it to do a skill, and what it walks
-with), wifi, update, logs, and the Hugging Face account.
+**Three tabs, filed by what somebody is doing rather than by which daemon
+answers.** There were seven, which is seven truncated labels at phone width,
+and they were the wrong seven: the two buttons that get the robot going lived
+under "robot" beside a list of daemon versions, two tabs from the moves they
+are a precondition for, while wifi, logs and the account each held a tab for
+something touched once.
+
+| tab | what it is |
+|---|---|
+| `play` | Stand it up, start it driving, then a tile per move — the running one is the stop. `＋` searches the Hub and adds what it finds; `drive it` opens the video and the stick |
+| `robot` | Is it well: health, battery, servo temperatures, uptime, the network it is on, who it belongs to. Facts, with no knobs on them |
+| `set up` | A menu of the things done once, each opening its own screen: wifi, account, software, gaits (what it walks with, and the official set), its name, daemons and restarting, logs |
 
 **This app needs a robot on 0.14 or newer** (`API_VERSION` 31). It says so and
 stops rather than degrading: every screen can then treat a field as present, a

@@ -20,14 +20,10 @@
  */
 
 import { useEffect, useState } from 'react';
-import Account from './screens/Account';
-import Gaits from './screens/Gaits';
-import HealthScreen from './screens/Health';
-import LogsScreen from './screens/Logs';
+import Play from './screens/Play';
+import Robot from './screens/Robot';
 import Robots from './screens/Robots';
-import Teleop from './screens/Teleop';
-import Update from './screens/Update';
-import Wifi from './screens/Wifi';
+import Setup from './screens/Setup';
 import {
   forgetRobot,
   linkMtu,
@@ -42,7 +38,18 @@ import {
 } from './robot/api';
 import './App.css';
 
-const TABS = ['robot', 'drive', 'moves', 'wifi', 'update', 'logs', 'account'] as const;
+/** **Three, and each of them answers to one person.**
+ *
+ * There were seven, which at phone width is seven buttons in a row with
+ * truncated labels, and they were filed by which daemon answers rather than by
+ * what somebody is doing: the two buttons that get the robot going sat under
+ * "robot" beside a list of daemon versions, two tabs away from the moves they
+ * are a precondition for, while "wifi", "logs" and "account" each held a tab
+ * for something touched once.
+ *
+ * So: what you do with the duck, whether the duck is alright, and what you set
+ * up once. `play` is first because it is why the app exists. */
+const TABS = ['play', 'robot', 'set up'] as const;
 type Tab = (typeof TABS)[number];
 
 /** Whichever robot the app is pointed at, however it got there. */
@@ -61,7 +68,7 @@ export default function App() {
   /** What the sweep that failed to find it heard instead — the picker's list,
    *  already paid for. */
   const [nearby, setNearby] = useState<Advertised[] | null>(null);
-  const [tab, setTab] = useState<Tab>('robot');
+  const [tab, setTab] = useState<Tab>('play');
   const [link, setLink] = useState<LinkState>('down');
   const [mtu, setMtu] = useState<number | null>(null);
   const [greeting, setGreeting] = useState<Greeting | null>(null);
@@ -110,7 +117,7 @@ export default function App() {
     await selectRobot(chosen.address);
     setRobot(chosen);
     setAbsent(null);
-    setTab('robot');
+    setTab('play');
   }
 
   async function back() {
@@ -163,13 +170,9 @@ export default function App() {
               </button>
             ))}
           </nav>
-          {tab === 'robot' && <HealthScreen />}
-          {tab === 'wifi' && <Wifi />}
-          {tab === 'drive' && <Teleop />}
-          {tab === 'moves' && <Gaits />}
-          {tab === 'update' && <Update />}
-          {tab === 'logs' && <LogsScreen />}
-          {tab === 'account' && <Account />}
+          {tab === 'play' && <Play />}
+          {tab === 'robot' && <Robot />}
+          {tab === 'set up' && <Setup />}
         </>
       )}
     </main>

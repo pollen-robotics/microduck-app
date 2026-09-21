@@ -322,6 +322,30 @@ nav button[aria-current='true'] {
   color: var(--fg);
 }
 
+/* A menu row: what it is on the left, what it currently says under it, and a
+   chevron pinned right so the whole row reads as somewhere to go. */
+.menu .row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'main chev' 'sub chev';
+  align-items: center;
+  column-gap: 10px;
+}
+
+.menu .row-main {
+  grid-area: main;
+}
+
+.menu .row-sub {
+  grid-area: sub;
+}
+
+.menu .chev {
+  grid-area: chev;
+  color: var(--dim);
+  font-size: 18px;
+}
+
 /* **The moves, as things to press.**
  *
  * Thumb-sized and square-ish because this is the one screen somebody who is
