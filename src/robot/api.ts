@@ -58,6 +58,17 @@ export type Health = {
   reason?: string | null;
   battery?: Battery | null;
   motors?: MotorThermal | null;
+  /** Board temperature in °C — the hottest of the SoC's thermal zones.
+   *
+   * **Distinct from `motors`, and the pair is the point.** `duck_ipc_proto`
+   * spells out why they are two fields: a robot that has been walking has hot
+   * *servos*, while a board in a warm enclosure with a blocked vent has a hot
+   * *SoC* and cool motors. They fail differently, they are fixed differently,
+   * and one number cannot stand for both — which is what a screen showing only
+   * the servos was making it do.
+   *
+   * Absent off Linux, and on a kernel without thermal sysfs. */
+  cpu_temp_c?: number | null;
 };
 
 /** Mirrors `duck_ipc_proto::UnitState`. */

@@ -124,6 +124,18 @@ export default function Robot() {
               servos {health.motors.max_c.toFixed(0)} °C at its hottest ({health.motors.hottest})
             </>
           )}
+          {/* **Two temperatures, because they fail differently.** A duck that
+              has been walking has hot servos and a cool board; a board in a
+              warm enclosure with a blocked vent has it the other way round,
+              and that one throttles the SoC to 408 MHz — which is the robot
+              walking badly rather than the robot getting hot. Showing only the
+              servos made one number stand for both. */}
+          {typeof health.cpu_temp_c === 'number' && (
+            <>
+              <br />
+              board {health.cpu_temp_c.toFixed(0)} °C
+            </>
+          )}
         </p>
       )}
 
