@@ -100,6 +100,7 @@ pub fn run() {
             teleop::teleop_head,
             teleop::teleop_look,
             teleop::teleop_subscribe,
+            teleop::teleop_video,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

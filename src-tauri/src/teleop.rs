@@ -109,6 +109,41 @@ pub fn teleop_subscribe(hz: u32) -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
+/// The id `media.video`'s answer comes back under. Fixed, like the
+/// subscription's, because there is one of these per session.
+pub const VIDEO_ID: i64 = 2;
+
+/// Ask what the video is — and, the only part that matters here, **how far the
+/// camera is mounted from upright**.
+///
+/// `mediad` stopped rotating pixels: a `videoflip` in the pipeline cost the
+/// encoder its zero-copy path and the board 22 fps, so the stream is the
+/// picture the camera took, sideways on a robot whose camera is mounted a
+/// quarter turn off. Whoever displays it turns it instead, which on a phone is
+/// a CSS transform and free. The page cannot work the angle out for itself — a
+/// 180° mount is indistinguishable from an upright one — so it is told.
+///
+/// **Asked rather than waited for.** `mediad` also pushes this as a
+/// notification when the channel opens, but its own comment calls that
+/// best-effort: it may be sent before the peer's datachannel is open and then
+/// it is simply dropped. A client that only listened would show a sideways
+/// picture every time that race went the wrong way.
+///
+/// Hand-written rather than built from a `Call`, unlike everything above,
+/// because `media.video` is answered by `mediad`'s session rather than routed
+/// to a daemon and so has no variant in `duck-ipc-proto`. The line is pinned
+/// by the test below instead.
+#[tauri::command]
+pub fn teleop_video() -> Result<String, String> {
+    serde_json::to_string(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": VIDEO_ID,
+        "method": "media.video",
+        "params": {},
+    }))
+    .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,5 +191,16 @@ mod tests {
         assert_eq!(sent["params"]["vx"], 0.0);
         assert_eq!(sent["params"]["vy"], 0.0);
         assert_eq!(sent["params"]["vyaw"], 0.0);
+    }
+
+    /// The one line here that is not built from a `Call`, so the wire names
+    /// have nothing else pinning them.
+    #[test]
+    fn the_video_question_is_the_line_mediad_answers() {
+        let sent: serde_json::Value = serde_json::from_str(&teleop_video().unwrap()).unwrap();
+        assert_eq!(sent["jsonrpc"], "2.0");
+        assert_eq!(sent["method"], "media.video");
+        assert_eq!(sent["id"], VIDEO_ID);
+        assert!(sent["params"].is_object());
     }
 }

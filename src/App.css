@@ -368,6 +368,11 @@ nav button[aria-current='true'] {
   gap: 4px;
   min-height: 104px;
   padding: 12px 8px;
+  /* Set here rather than left to the global `button` rule, because one of
+     these is a `span`: the tile asking whether to forget itself is not a
+     button, and square corners on it would be the only square thing on the
+     screen. */
+  border-radius: 10px;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
@@ -403,6 +408,37 @@ nav button[aria-current='true'] {
 .tile:disabled {
   background: #1b1f26;
   color: var(--dim);
+}
+
+/* The tile asking whether to forget itself. A question before it happens,
+   because a move dropped by a mistap is a trip back to the Hub — and the name
+   of the policy behind it is the thing worth reading before saying yes. */
+.tile.asking {
+  gap: 6px;
+  background: #1b1f26;
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.tile.asking .what {
+  font-size: 13px;
+}
+
+.tile.asking .how-long {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.mini {
+  width: 100%;
+  padding: 7px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.mini.bad {
+  background: var(--bad);
+  color: #1a0a0a;
 }
 
 /* Adding one. Not a move, so it does not look like one. */
@@ -454,21 +490,60 @@ nav button[aria-current='true'] {
 
 /* The picture and the stick are one thing: the stick sits over the video
    because what you steer is what you have to watch while steering. */
+/* **The box is the picture the right way up**, whatever way up the camera is.
+ *
+ * `mediad` deliberately stopped rotating pixels — a `videoflip` in its
+ * pipeline cost the encoder its zero-copy path and the board 22 fps — so it
+ * sends the frame as the camera took it and says how far off upright the
+ * camera is mounted. The consumer turns it, which here is a transform the GPU
+ * does for nothing.
+ *
+ * So this box is the *upright* picture and its ratio is set from
+ * `media.video`, 16:9 until the robot has said. `container-type: size` is what
+ * gives the quarter turn its axis swap: the video below asks for the box's own
+ * height as its width in `cqh`, which the browser keeps right through a
+ * resize with no JavaScript on this side. */
 .viewport {
   position: relative;
-  margin-bottom: 10px;
+  container-type: size;
+  aspect-ratio: 16 / 9;
+  margin: 0 auto 10px;
   line-height: 0;
 }
 
-/* 16:9 with a black ground, so the box does not jump when the first frame
-   arrives and the stick does not move under the thumb holding it. */
+/* Centred in it and filling it, with a black ground so the box does not jump
+   when the first frame arrives and the stick does not move under the thumb
+   holding it. */
 .stream {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  max-width: 100%;
+  height: 100%;
+  transform: translate(-50%, -50%);
   border-radius: 10px;
   background: #000;
   object-fit: contain;
+}
+
+/* A quarter turn swaps which of the box's sides the video is measured against,
+   which is the whole reason the box is a size container. */
+.stream.turn90,
+.stream.turn270 {
+  width: 100cqh;
+  height: 100cqw;
+}
+
+.stream.turn90 {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.stream.turn270 {
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
+
+.stream.turn180 {
+  transform: translate(-50%, -50%) rotate(180deg);
 }
 
 /* Bottom-left, where a thumb already is when a phone is held in two hands. */

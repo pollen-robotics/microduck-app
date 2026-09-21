@@ -297,6 +297,10 @@ export default function Play() {
     try {
       const reply = await robotEnable();
       setDriving(reply.reason ?? (reply.accepted ? 'toggled' : 'refused'));
+      // Driving is what `homed` follows, so the note under the tiles is stale
+      // the moment this returns. The robot walks home first, hence `settle`
+      // rather than one read.
+      await settle((now) => now.homed !== false);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -437,7 +441,16 @@ export default function Play() {
   if (view === 'drive') {
     return (
       <>
-        <button className="quiet back" onClick={() => setView('moves')}>
+        <button
+          className="quiet back"
+          onClick={() => {
+            setView('moves');
+            // Driving may have left the robot somewhere else — sitting, limp
+            // after a fall, no longer homed — and the two buttons at the top
+            // of the moves label themselves from that.
+            void refresh();
+          }}
+        >
           ← moves
         </button>
         <Teleop />
@@ -651,14 +664,24 @@ export default function Play() {
       )}
 
       <h2>moves</h2>
-      {/* **A refusal that expires on its own.** `robot.do` says no while the
-          robot is on its way to its home pose, and from the wire that is
-          `accepted: false` and a sentence — indistinguishable from "press
-          Start", which stays true until somebody acts. `homed` is what the
-          protocol added so a client can wait instead of retrying blindly
-          through refusals that will never clear. */}
+      {/* **`homed` says something, and it is not "do not offer this".**
+          `robot.do` is refused while the robot is on its way to its home pose,
+          so gating the tiles on it looked right — but `homed` is
+          `bringup == Ready`, which a robot that has never been stood up has
+          never been. It is false from boot and false after a relax, not for a
+          second but until somebody presses the button above. Gating on it gave
+          a grid of dead tiles on exactly the robot that most needed pressing,
+          and the only way out was to leave the screen and come back.
+
+          So it is said and not enforced. The robot's own refusal is a sentence
+          — "the policy is not driving", "still going to its home pose" — and
+          both of those now have their fix two taps up the same screen, which a
+          disabled tile does not. */}
       {policies?.homed === false ? (
-        <p className="sub">It is getting to its home pose — a second, usually.</p>
+        <p className="sub">
+          Nothing is driving it yet, so a move would be refused — "stand it up"
+          and "start driving" are what change that.
+        </p>
       ) : (
         <p className="sub">
           It moves when you tap. Give it room, and put it somewhere it can fall
@@ -669,6 +692,33 @@ export default function Play() {
       <div className="tiles">
         {skills?.skills.map((k) => {
           const going = running === k.name;
+          // **The question happens in the tile.** It was a panel under the
+          // grid, which on a phone is under the fold: pressing × scrolled
+          // nothing, changed nothing visible, and read as a dead button. The
+          // tile that was asked about is the one place the answer cannot be
+          // missed — the same reason the stop is the tile too.
+          if (dropping === k.name) {
+            return (
+              <span className="tile-wrap" key={k.name}>
+                <span className="tile asking">
+                  <span className="what">forget {k.name}?</span>
+                  <span className="how-long">
+                    {k.path ? describe(k.path) : 'it can be added again'}
+                  </span>
+                  <button
+                    className="mini bad"
+                    disabled={!!busy}
+                    onClick={() => void forget(k.name).then(() => setDropping(null))}
+                  >
+                    {busy === `forget ${k.name}` ? 'forgetting…' : 'forget it'}
+                  </button>
+                  <button className="mini" onClick={() => setDropping(null)}>
+                    keep it
+                  </button>
+                </span>
+              </span>
+            );
+          }
           return (
             <span className="tile-wrap" key={k.name}>
               {/* Only on the ones config added, and only while nothing is
@@ -681,7 +731,7 @@ export default function Play() {
               )}
               <button
                 className={`tile${going ? ' going' : ''}`}
-                disabled={going ? false : running !== null || !!busy || policies?.homed === false}
+                disabled={going ? false : running !== null || !!busy}
                 onClick={() => void (going ? stop() : ask(k.name))}
               >
                 <span className="what">{going ? '■ stop' : k.name}</span>
@@ -710,7 +760,7 @@ export default function Play() {
             <span className="tile-wrap" key={name}>
               <button
                 className={`tile${going ? ' going' : ''}`}
-                disabled={going ? false : running !== null || !!busy || policies?.homed === false}
+                disabled={going ? false : running !== null || !!busy}
                 onClick={() => void (going ? stop() : ask(name))}
               >
                 <span className="what">{going ? '■ stop' : name}</span>
@@ -748,27 +798,6 @@ export default function Play() {
           <span className="how-long">a new move</span>
         </button>
       </div>
-
-      {/* A question before it happens: a move forgotten by a mistap is a trip
-          back to the Hub, and the name of the policy behind it is the thing
-          worth reading before saying yes. */}
-      {dropping && (
-        <div className="ask">
-          <p className="row-main">Forget {dropping}?</p>
-          <p className="row-sub">
-            {(() => {
-              const path = skills?.skills.find((k) => k.name === dropping)?.path;
-              return path ? describe(path) : 'It can be added again from the Hub.';
-            })()}
-          </p>
-          <button disabled={!!busy} onClick={() => void forget(dropping).then(() => setDropping(null))}>
-            {busy === `forget ${dropping}` ? 'forgetting…' : 'Yes, forget it'}
-          </button>
-          <button className="quiet" onClick={() => setDropping(null)}>
-            No, keep it
-          </button>
-        </div>
-      )}
 
       {said && <p className="sub">{said}</p>}
       {error && <p className="error">{error}</p>}

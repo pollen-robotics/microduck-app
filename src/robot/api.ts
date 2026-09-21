@@ -517,6 +517,27 @@ export type RobotState = {
   policy: string;
 };
 
+/** Ask what the video is — and **how far the camera is mounted from upright**.
+ *
+ * `mediad` stopped rotating pixels (a pipeline `videoflip` cost the board 22
+ * fps), so the stream is the picture the camera took: sideways, on a robot
+ * whose camera is a quarter turn off. Whoever shows it turns it, which is a
+ * CSS transform and free. The page cannot work the angle out — a 180° mount
+ * looks exactly like an upright one — so it asks.
+ *
+ * `mediad` pushes the same thing as a notification when the channel opens, but
+ * its own comment calls that best-effort: it can be sent before the peer's
+ * channel is open and then dropped. So this is asked as well as listened for. */
+export const videoLine = () => invoke<string>('teleop_video');
+
+/** What `media.video` answers, either way it arrives. */
+export type VideoInfo = {
+  width: number;
+  height: number;
+  /** Degrees clockwise the camera is mounted from upright. */
+  rotate: number;
+};
+
 export const headLine = (
   neck_pitch: number,
   head_pitch: number,

@@ -19,7 +19,15 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { moveLine, netStatus, stopLine, subscribeLine, type RobotState } from '../robot/api';
+import {
+  moveLine,
+  netStatus,
+  stopLine,
+  subscribeLine,
+  videoLine,
+  type RobotState,
+  type VideoInfo,
+} from '../robot/api';
 import { Session, type Phase } from '../robot/webrtc';
 import Joystick, { type Vector } from './Joystick';
 
@@ -59,6 +67,10 @@ export default function Teleop() {
   const [address, setAddress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<RobotState | null>(null);
+  /** What the video is, and how far off upright the camera is mounted. Null
+   *  until the robot says, and the picture is left unturned until it does —
+   *  guessing from the aspect ratio gets a 180° mount wrong every time. */
+  const [info, setInfo] = useState<VideoInfo | null>(null);
 
   // Ask the robot where it is, over the transport that works regardless.
   useEffect(() => {
@@ -77,6 +89,23 @@ export default function Teleop() {
     };
   }, []);
 
+  /** **Open it on arrival**, because getting here is the ask.
+   *
+   * This screen is reached by pressing "drive it". A Connect button in front
+   * of the video was a second press for something already asked for, and the
+   * first thing it showed was a black rectangle with no obvious reason for
+   * being black.
+   *
+   * Once, and only once: a manual disconnect stays disconnected, which is why
+   * this is a ref rather than a condition on `phase`.
+   */
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!address || opened.current) return;
+    opened.current = true;
+    connect();
+  }, [address]);
+
   // The repeat loop. It runs whenever a session is open and sends whatever the
   // current twist is — including zeros, which is what stops the robot promptly
   // rather than waiting for the deadman to notice.
@@ -85,6 +114,10 @@ export default function Teleop() {
     // Ask for state once the channel is up. Five a second is enough to know
     // the robot has fallen and not enough to be a telemetry recorder.
     void subscribeLine(5).then((line) => session.current?.send(line));
+    // And ask how the camera is mounted. `mediad` pushes this too, but only as
+    // a courtesy that loses the race with the channel opening about as often
+    // as it wins it.
+    void videoLine().then((line) => session.current?.send(line));
     const timer = setInterval(() => {
       const { vx, vy, vyaw } = drive.current;
       void moveLine(vx, vy, vyaw).then((line) => session.current?.send(line));
@@ -104,9 +137,24 @@ export default function Teleop() {
         if (video.current) video.current.srcObject = stream;
       },
       onNotification: (value) => {
-        // `robot.state` is what streams down this channel once subscribed.
-        const line = value as { method?: string; params?: RobotState };
-        if (line?.method === 'robot.state' && line.params) setState(line.params);
+        // Three kinds of line arrive here. `robot.state` streams once
+        // subscribed; `media.video` arrives either as `mediad`'s courtesy push
+        // or as the answer to the question above, which has an id and a
+        // `result` rather than a method — both say the same thing, and a peer
+        // that handled only one of them would show a sideways picture whenever
+        // the push lost its race.
+        const line = value as {
+          method?: string;
+          params?: unknown;
+          result?: unknown;
+        };
+        if (line?.method === 'robot.state' && line.params) {
+          setState(line.params as RobotState);
+        } else if (line?.method === 'media.video' && line.params) {
+          setInfo(line.params as VideoInfo);
+        } else if (line?.result && (line.result as VideoInfo).rotate !== undefined) {
+          setInfo(line.result as VideoInfo);
+        }
       },
     });
     session.current = s;
@@ -142,12 +190,33 @@ export default function Teleop() {
 
   const live = phase === 'connected';
 
+  // The picture the right way up, in the robot's own words. A quarter turn
+  // swaps the box's axes; 16:9 stands in until the robot has said, and nothing
+  // is rotated on a guess — a 180° mount is indistinguishable from an upright
+  // one from this side, which is why the robot is asked at all.
+  const mount = info ? ((info.rotate % 360) + 360) % 360 : 0;
+  const quarter = mount === 90 || mount === 270;
+  const [uw, uh] = info
+    ? quarter
+      ? [info.height, info.width]
+      : [info.width, info.height]
+    : [16, 9];
+
   return (
     <>
-      <div className="viewport">
+      <div
+        className="viewport"
+        style={{
+          aspectRatio: `${uw} / ${uh}`,
+          // A portrait picture is capped by height rather than filling the
+          // column, or a tall frame pushes the stick and everything under it
+          // off the screen.
+          width: uh > uw ? `calc(min(70vh, 80vw) * ${uw} / ${uh})` : '100%',
+        }}
+      >
         <video
           ref={video}
-          className="stream"
+          className={`stream${mount ? ` turn${mount}` : ''}`}
           autoPlay
           playsInline
           muted
