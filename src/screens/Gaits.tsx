@@ -39,6 +39,7 @@ import {
   type PolicyCheck,
 } from '../robot/api';
 import { describe } from '../robot/policy';
+import { settle as until } from '../robot/settle';
 
 export default function Gaits() {
   const [policies, setPolicies] = useState<Policies | null>(null);
@@ -80,18 +81,15 @@ export default function Gaits() {
     }
   }
 
-  /** Re-read until the swap the loop queued has actually happened. */
+  /** Re-read until the swap the loop queued has actually happened.
+   *  `robot/settle.ts` has the reasoning. */
   async function settle(done: (p: Policies) => boolean) {
     setBusy('waiting on the robot');
     try {
-      for (let tries = 0; tries < 10; tries += 1) {
-        const now = await robotPolicies();
+      await until(robotPolicies, (now) => {
         setPolicies(now);
-        if (done(now) || now.change_error) return;
-        await new Promise((wake) => setTimeout(wake, 400));
-      }
-    } catch (e) {
-      setError(String(e));
+        return done(now) || now.change_error != null;
+      });
     } finally {
       setBusy(null);
     }

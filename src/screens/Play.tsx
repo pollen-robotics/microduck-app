@@ -56,6 +56,7 @@ import {
   type Skills,
 } from '../robot/api';
 import { describe, destinyOf, suggestName } from '../robot/policy';
+import { settle as until } from '../robot/settle';
 
 export default function Play() {
   const [policies, setPolicies] = useState<Policies | null>(null);
@@ -117,32 +118,23 @@ export default function Play() {
     }
   }
 
-  /** Re-read until the robot has actually done it.
+  /** Re-read until the robot has actually done it. `robot/settle.ts` has the
+   *  reasoning; here it reads both tables, because adding a move changes one
+   *  and putting a gait in a slot changes the other.
    *
-   * **An accepted change has not happened yet**, and that is the whole reason
-   * this exists. `robot.loadPolicy` writes the slot into config and *queues*
-   * the swap; the control loop performs it, walks the robot home and then
-   * republishes the slots. `robot.setSkill` is the same shape — it accepts and
-   * triggers a reload. A read sent immediately afterwards honestly reports the
-   * state before the change, so the screen that made it showed the old file
-   * and looked like a tap that did nothing. It came right only when the app
-   * was backgrounded and resumed, because that is when it read again.
-   *
-   * It stops early on `change_error`, which is the daemon saying the reload
-   * failed — a true answer, and the one worth not waiting six seconds for.
-   */
+   *  It stops early on `change_error`, which is the daemon saying the reload
+   *  failed — a true answer, and the one worth not waiting four seconds for. */
   async function settle(done: (p: Policies, s: Skills) => boolean) {
     setBusy('waiting on the robot');
     try {
-      for (let tries = 0; tries < 10; tries += 1) {
-        const [now, table] = [await robotPolicies(), await robotSkills()];
-        setPolicies(now);
-        setSkills(table);
-        if (done(now, table) || now.change_error) return;
-        await new Promise((wake) => setTimeout(wake, 400));
-      }
-    } catch (e) {
-      setError(String(e));
+      await until(
+        async () => [await robotPolicies(), await robotSkills()] as const,
+        ([now, table]) => {
+          setPolicies(now);
+          setSkills(table);
+          return done(now, table) || now.change_error != null;
+        },
+      );
     } finally {
       setBusy(null);
     }

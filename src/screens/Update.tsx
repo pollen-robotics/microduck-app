@@ -14,7 +14,7 @@
  * state for "the link went away" below, and that is the point.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   updateApply,
   updateCheck,
@@ -32,6 +32,7 @@ import {
   type LogEntry,
   type Progress,
 } from '../robot/api';
+import { settle } from '../robot/settle';
 
 /** Phases, in words rather than in the engine's vocabulary. */
 const PHASE: Record<string, string> = {
@@ -115,11 +116,46 @@ export default function Update() {
     }
   }
 
+  /** What is on the robot, once the robot has finished putting it there.
+   *
+   * **Neither of the two below streams anything.** `updater/src/engine.rs`
+   * says so in as many words: rollback and select "have never streamed phases
+   * to a subscriber and this does not change that". So there is no progress to
+   * watch and no notification to wait for — the call returns when the
+   * transition is done, having restarted the daemons on the way, and this is
+   * the only way the screen learns what the robot ended up on.
+   *
+   * Patient, because one of the daemons restarted is `btd`: the link goes away
+   * mid-transition and comes back by itself, and until it does every read
+   * throws. `settle` treats that as "not yet".
+   */
+  async function landed(want: (installed: string | null) => boolean) {
+    await settle(
+      updateStatus,
+      (all) => {
+        const now = all.find((c) => c.component === 'daemon') ?? all[0] ?? null;
+        setStatus(now);
+        return want(now?.installed ?? null);
+      },
+      { tries: 20, gap: 700 },
+    );
+    // The active marker in "already on the robot" moved too, so that list is
+    // as stale as the line above was. Only if it was ever opened.
+    if (installed !== null) {
+      await settle(updateInstalled, (all) => {
+        setInstalled(all);
+        return true;
+      });
+    }
+  }
+
   async function goBack() {
     setBusy('rolling back');
     setError(null);
+    const was = status?.installed ?? null;
     try {
       await updateRollback();
+      await landed((now) => now !== was);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -155,6 +191,7 @@ export default function Update() {
     setError(null);
     try {
       await updateSelect(version);
+      await landed((now) => now === version);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -174,6 +211,25 @@ export default function Update() {
   }
 
   const running = progress !== null && progress.phase !== 'idle';
+
+  /** **An apply that finished left this screen describing the release before
+   *  it.** Unlike rollback and select there is a signal here — the progress
+   *  stream — and this is what it is: the phases stop and the last one is
+   *  `idle`. That is the moment to read again, and the only one, because the
+   *  call itself returned long before the swap was done.
+   *
+   *  One successful read is enough: the stream has already said it is over, so
+   *  there is nothing to wait for beyond the link coming back. */
+  const swapping = useRef(false);
+  useEffect(() => {
+    if (running) {
+      swapping.current = true;
+      return;
+    }
+    if (!swapping.current) return;
+    swapping.current = false;
+    void landed(() => true);
+  }, [running]);
 
   return (
     <>

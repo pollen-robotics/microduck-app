@@ -56,6 +56,19 @@ export default function Wifi() {
     void refresh();
   }, []);
 
+  /** Keep the swept list's `saved` flags true after a join or a forget.
+   *
+   * The alternative is sweeping again, which takes seconds of radio and
+   * returns the same networks with one flag different. This is the one place
+   * in the app where a local correction beats a re-read — everywhere else the
+   * robot is the only thing that knows.
+   */
+  function remember(ssid: string, saved: boolean) {
+    setNetworks((was) =>
+      was === null ? was : was.map((n) => (n.ssid === ssid ? { ...n, saved } : n)),
+    );
+  }
+
   async function sweep() {
     setBusy('scanning');
     setError(null);
@@ -76,6 +89,11 @@ export default function Wifi() {
       setJoining(null);
       setPassphrase('');
       await refresh();
+      // **The list below is as stale as the line above was.** `saved` is what
+      // decides whether tapping a row joins straight away or asks for a
+      // passphrase, and a sweep is the one read here that costs a radio
+      // sweep — so it is corrected rather than repeated.
+      remember(network.ssid, true);
     } catch (e) {
       // `BadKey` is the single most common provisioning failure and the whole
       // reason NetworkManager was chosen over netplan (§2.1) — the robot says
@@ -91,6 +109,7 @@ export default function Wifi() {
     try {
       await netForget(ssid);
       await refresh();
+      remember(ssid, false);
     } catch (e) {
       setError(String(e));
     } finally {

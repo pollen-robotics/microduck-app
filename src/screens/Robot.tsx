@@ -32,6 +32,7 @@ import { useEffect, useState } from 'react';
 import {
   accountStatus,
   netStatus,
+  onLinkState,
   robotHealth,
   systemInfo,
   type AccountStatus,
@@ -76,6 +77,24 @@ export default function Robot() {
 
   useEffect(() => {
     void refresh();
+  }, []);
+
+  /** **Read again when the link comes back**, because everything above it is
+   *  then describing a robot from before it went away.
+   *
+   * This is the screen where that matters most and the only one where it is
+   * safe to do bluntly: these four reads are cheap and change nothing. The
+   * others deliberately survive a reconnect instead — the update screen keeps
+   * a progress subscription the session re-issues for it, and the drive screen
+   * holds a WebRTC session that a re-read would have no reason to disturb.
+   */
+  useEffect(() => {
+    const stop = onLinkState((state) => {
+      if (state === 'up') void refresh();
+    });
+    return () => {
+      void stop.then((un) => un());
+    };
   }, []);
 
   return (
