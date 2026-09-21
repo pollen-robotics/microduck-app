@@ -676,7 +676,21 @@ export default function Play() {
                   {policy.video && (
                     <video
                       className="card-clip"
-                      src={policy.video}
+                      /* **`#t=0.1` is what makes the first frame appear.**
+                         `preload="metadata"` fetches the duration and the
+                         dimensions and, on iOS, paints nothing: WKWebView will
+                         not decode a frame until the video is played or
+                         seeked, so every card was a black rectangle with a
+                         play button on it — which is exactly the "list of
+                         opaque ids" problem again, one layer down.
+
+                         A media fragment is a seek, and a seek forces one
+                         frame to be decoded. It costs a range request rather
+                         than the file: the Hub answers `206` with
+                         `accept-ranges: bytes`, so this reads a few kilobytes
+                         of a seven-megabyte clip. Playing it still starts a
+                         tenth of a second in, which nobody can see. */
+                      src={`${policy.video}#t=0.1`}
                       controls
                       muted
                       loop
