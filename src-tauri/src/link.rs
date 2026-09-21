@@ -14,9 +14,9 @@ use duck_ble::adv;
 use duck_ble::framing::{self, Reassembler};
 use duck_ble::gatt::{RPC_UUID, SERVICE_UUID};
 use serde::Serialize;
-use tauri_plugin_blec::models::{BleDevice, ScanFilter, WriteType};
+use tauri_plugin_blec::models::{AdapterState, BleDevice, ScanFilter, WriteType};
 use tauri_plugin_blec::{Handler, OnDisconnectHandler};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Mutex as AsyncMutex};
 
 /// How long to scan before concluding no robot is in range.
 ///
@@ -25,6 +25,29 @@ use tokio::sync::mpsc;
 /// for the scan response carrying the name, which is a second exchange a
 /// central can miss.
 pub const SCAN_MS: u64 = 4000;
+
+/// How long to wait for the radio to say it is on, before scanning anyway.
+///
+/// **CoreBluetooth answers `Unknown` until its manager has come up**, and on a
+/// cold launch that is *after* the first screen has asked for a scan. A sweep
+/// started then listens to a radio that is not on yet and honestly reports
+/// nothing — which is the "tap Scan again three times" bug, and it is not a
+/// bug in the scan. Waiting a moment for the adapter costs nothing when it is
+/// already up, which is every case except the first.
+const ADAPTER_WAIT_MS: u64 = 3000;
+
+/// How often to ask, while waiting for it.
+const ADAPTER_POLL_MS: u64 = 100;
+
+/// One sweep at a time.
+///
+/// `Handler::discover` **aborts whatever scan was already running**, and the
+/// aborted one's channel then closes early — so its caller returns whatever it
+/// had heard so far, usually nothing, with no error to report. Two callers is
+/// not hypothetical: the picker scans on arrival while the session may still be
+/// scanning for an address it was asked to connect to. So the second waits for
+/// the first instead of cutting it short and getting an empty list for it.
+static SWEEPING: AsyncMutex<()> = AsyncMutex::const_new(());
 
 /// The ATT floor, and the chunk size until a link says otherwise.
 const FLOOR_MTU: usize = 20;
@@ -94,6 +117,24 @@ impl Advertised {
 /// lookup by identifier can then match nothing else. The Reachy Mini app's scan
 /// core arrived at the same rule independently.
 pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> {
+    sweep(handler, None).await
+}
+
+/// The same sweep, **stopped as soon as `address` answers**.
+///
+/// For the one question asked at launch: is the remembered robot in the room?
+/// A robot that is there advertises every 100-150 ms (§3.4) and is found in
+/// well under a second, so this is the difference between opening on a name and
+/// opening on four seconds of nothing. A robot that is *not* there costs the
+/// full budget, which is the honest price of the answer being "no".
+pub async fn scan_for(handler: &'static Handler, address: &str) -> Result<Vec<Advertised>, String> {
+    sweep(handler, Some(address)).await
+}
+
+async fn sweep(handler: &'static Handler, until: Option<&str>) -> Result<Vec<Advertised>, String> {
+    let _one_at_a_time = SWEEPING.lock().await;
+    radio_ready(handler).await?;
+
     let (tx, mut rx) = mpsc::channel::<Vec<BleDevice>>(16);
     handler
         .discover(Some(tx), SCAN_MS, ScanFilter::None, false)
@@ -105,6 +146,15 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
     let mut devices: Vec<BleDevice> = Vec::new();
     while let Some(batch) = rx.recv().await {
         devices = batch;
+        if until.is_some_and(|address| devices.iter().any(|d| d.address == address)) {
+            // **Stop the scan before this receiver goes away.** The plugin's
+            // scan task panics rather than returns if it cannot deliver a
+            // snapshot, so leaving early means stopping it and draining
+            // whatever it queued in the meantime.
+            let _ = handler.stop_scan().await;
+            while rx.recv().await.is_some() {}
+            break;
+        }
     }
 
     let mut seen: Vec<Advertised> = devices.iter().map(Advertised::from).collect();
@@ -117,6 +167,27 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
         )
     });
     Ok(seen)
+}
+
+/// Wait for the radio, and say so when it is off rather than reporting silence.
+///
+/// `Unknown` after the wait is not an error: it is a stack that has not said,
+/// and sweeping a radio that turns out to be off costs four seconds and reports
+/// the same nothing it would have anyway. `Off` is different — it is an answer,
+/// and one the user can act on.
+async fn radio_ready(handler: &'static Handler) -> Result<(), String> {
+    for _ in 0..(ADAPTER_WAIT_MS / ADAPTER_POLL_MS) {
+        match handler.get_adapter_state().await {
+            AdapterState::On => return Ok(()),
+            AdapterState::Off => {
+                return Err("Bluetooth is off. Turn it on to find your robot.".into())
+            }
+            AdapterState::Unknown => {
+                tokio::time::sleep(std::time::Duration::from_millis(ADAPTER_POLL_MS)).await;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// An open link: connected, subscribed, and delivering reassembled lines.

@@ -588,6 +588,15 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<link::Advertised>, St
     link::scan(handler).await
 }
 
+/// Scan only until `address` answers. Needs no session either: at launch there
+/// is nothing to have a session *with* until this says the robot is there.
+pub async fn scan_for(
+    handler: &'static Handler,
+    address: &str,
+) -> Result<Vec<link::Advertised>, String> {
+    link::scan_for(handler, address).await
+}
+
 #[cfg(all(test, feature = "mock"))]
 #[path = "session/tests.rs"]
 mod tests;

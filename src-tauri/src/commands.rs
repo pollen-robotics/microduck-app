@@ -176,14 +176,53 @@ pub fn remembered_robot(app: AppHandle) -> Option<Remembered> {
     remembered::load(&app)
 }
 
-/// Go back to the remembered robot: try its address, insist on its serial.
+/// Go back to the remembered robot — **if it is actually in the room**.
+///
+/// Answers whether it is, because opening on a robot that is not there is a
+/// screen full of a robot's name with nothing behind it: every tab fails, and
+/// the only true thing on it is a line saying the next action will connect.
+/// `app-path-design.md` §8.2 wants the app to open on the robot rather than on
+/// a scan — it does not want it to *claim* one.
+///
+/// The check is one sweep that stops the moment the address answers, so a robot
+/// that is there costs a fraction of a second. It also warms the stack's
+/// discovery cache, which a connect needs anyway: a central will only connect
+/// to something it has recently heard, so this is not a scan spent on the
+/// question — it is the scan the first call was going to pay for regardless.
+///
+/// A `false` **does not forget the robot**. It is off, or out of range, or its
+/// Bluetooth address has moved (§8.6) — none of which is somebody saying they
+/// no longer own it. The next launch tries again, and the picker is the way
+/// back in the meantime.
 #[tauri::command]
-pub async fn resume_robot(app: AppHandle, session: State<'_, Session>) -> Result<(), String> {
+pub async fn resume_robot(app: AppHandle, session: State<'_, Session>) -> Result<Resume, String> {
     let Some(robot) = remembered::load(&app) else {
-        return Err("no robot is remembered".into());
+        return Ok(Resume::Absent { seen: Vec::new() });
     };
+    let handler = tauri_plugin_blec::get_handler().map_err(|e| e.to_string())?;
+    let seen = crate::session::scan_for(handler, &robot.address).await?;
+    if !seen.iter().any(|d| d.address == robot.address) {
+        // Everything the sweep heard on the way, so the picker this sends the
+        // user to opens on a list rather than on a second four-second wait for
+        // the answer this scan already has.
+        return Ok(Resume::Absent { seen });
+    }
+
+    // Its address is how we try; its serial is how we check. The check happens
+    // when the robot first says who it is, in `system_info` — an advertisement
+    // at a remembered address is not evidence of *which* robot is answering.
     session.resume(&robot.address, robot.serial).await;
-    Ok(())
+    Ok(Resume::Opened)
+}
+
+/// What [`resume_robot`] found: the robot, or everything that was there instead.
+#[derive(serde::Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Resume {
+    /// The remembered robot answered, and the session is pointed at it.
+    Opened,
+    /// It did not. `seen` is the sweep that established that.
+    Absent { seen: Vec<Advertised> },
 }
 
 /// Stop opening on this robot. Does not touch the robot itself.

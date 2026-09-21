@@ -14,10 +14,20 @@
 import { useEffect, useState } from 'react';
 import { scan, selectRobot, type Advertised } from '../robot/api';
 
-type Props = { onPicked: (robot: Advertised) => void };
+type Props = {
+  onPicked: (robot: Advertised) => void;
+  /** The remembered robot that did not answer at launch, if that is why this
+   *  screen is showing. Naming it is the whole explanation: a list nobody asked
+   *  for, with no reason given, reads as the app having forgotten the robot. */
+  absent?: string | null;
+  /** What the launch sweep heard on its way to that answer. Scanning again for
+   *  a list that is seconds old would be four more seconds of "looking…" for
+   *  somebody who has already waited through one sweep. */
+  initial?: Advertised[] | null;
+};
 
-export default function Robots({ onPicked }: Props) {
-  const [seen, setSeen] = useState<Advertised[] | null>(null);
+export default function Robots({ onPicked, absent, initial }: Props) {
+  const [seen, setSeen] = useState<Advertised[] | null>(initial ?? null);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,9 +43,11 @@ export default function Robots({ onPicked }: Props) {
     }
   }
 
-  // Scanning on arrival is right for a list whose whole job is to be current.
+  // Scanning on arrival is right for a list whose whole job is to be current —
+  // unless it arrived with one, in which case the sweep that produced it is the
+  // one this would be repeating.
   useEffect(() => {
-    void run();
+    if (!initial) void run();
   }, []);
 
   async function pick(robot: Advertised) {
@@ -49,7 +61,14 @@ export default function Robots({ onPicked }: Props) {
   return (
     <>
       <h1>Your robots</h1>
-      <p className="sub">Power one on at a time if you are not sure which is which.</p>
+      {absent ? (
+        <p className="sub">
+          {absent} did not answer — it is switched off, or out of range. It is still
+          the robot this app opens on; pick it here once it is back.
+        </p>
+      ) : (
+        <p className="sub">Power one on at a time if you are not sure which is which.</p>
+      )}
 
       <button onClick={run} disabled={scanning}>
         {scanning ? 'looking…' : 'Scan again'}

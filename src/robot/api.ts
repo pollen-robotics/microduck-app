@@ -283,7 +283,14 @@ export type Remembered = {
 };
 
 export const rememberedRobot = () => invoke<Remembered | null>('remembered_robot');
-export const resumeRobot = () => invoke<void>('resume_robot');
+
+/** Mirrors `commands::Resume`. `absent` means the remembered robot did not
+ *  answer the radio — it is off, out of range, or its address has moved — and
+ *  carries the sweep that established it, so the picker needs no scan of its
+ *  own. The robot stays remembered either way. */
+export type Resume = { state: 'opened' } | { state: 'absent'; seen: Advertised[] };
+
+export const resumeRobot = () => invoke<Resume>('resume_robot');
 export const forgetRobot = () => invoke<void>('forget_robot');
 
 // ── gaits ────────────────────────────────────────────────────────────────────

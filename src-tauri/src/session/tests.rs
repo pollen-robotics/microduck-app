@@ -280,6 +280,60 @@ async fn an_advertisement_is_read_without_connecting() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_scan_for_an_address_stops_as_soon_as_it_answers() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    let device = a_robot(world);
+    let address = discover().await;
+
+    // This is the launch path: the one question is whether the remembered robot
+    // is in the room, and a robot that is there answers in a fraction of the
+    // budget. Spending the whole sweep to learn what the first tick already
+    // said is four seconds of a name the app could have shown.
+    let started = tokio::time::Instant::now();
+    let seen = super::scan_for(handler(), &address)
+        .await
+        .expect("scan failed");
+    assert!(
+        seen.iter().any(|d| d.address == address),
+        "the robot it was asked about should be in the list"
+    );
+    assert!(
+        started.elapsed() < Duration::from_millis(super::link::SCAN_MS),
+        "a robot that answers should not cost the whole budget"
+    );
+    assert_eq!(
+        device.count_ops(&Op::Connect),
+        0,
+        "asking whether a robot is there must not connect to it"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_remembered_address_nothing_answers_at_is_not_found() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    // Something *is* answering — just not the robot being asked about, which is
+    // the shelf-of-three case and the address-has-moved case both.
+    let _another = a_robot(world);
+
+    let missing = "AA:BB:CC:DD:EE:99";
+    let seen = super::scan_for(handler(), missing)
+        .await
+        .expect("scan failed");
+
+    assert!(
+        !seen.iter().any(|d| d.address == missing),
+        "nothing answered there, and the answer is no"
+    );
+    // The sweep still reports everything it heard, so the screen this sends the
+    // user to already has a list rather than a second wait.
+    assert!(seen.iter().any(|d| d.name == "duck-c51b"));
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_first_call_authenticates_before_it_asks_anything() {
     let _guard = serial().await;
     let world = MockWorld::global();

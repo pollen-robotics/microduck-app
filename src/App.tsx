@@ -10,6 +10,13 @@
  * once a robot has been connected to once, the app should go straight back to
  * it and show whatever the owner called it — so opening on a scan, to somebody
  * who owns one robot, is a spinner where a name should be.
+ *
+ * **Going back to it means finding it first.** Resuming onto a robot that is
+ * switched off gave a screen with the robot's name on it, seven tabs that all
+ * fail, and a line promising the next action would connect. So the resume asks
+ * the radio before it commits: the robot answers and the app opens on it, or it
+ * does not and the app opens on the picker saying so. The robot stays
+ * remembered through the second case — it is off, not disowned.
  */
 
 import { useEffect, useState } from 'react';
@@ -29,6 +36,7 @@ import {
   resumeRobot,
   robotGreeting,
   selectRobot,
+  type Advertised,
   type Greeting,
   type LinkState,
 } from './robot/api';
@@ -45,6 +53,14 @@ export default function App() {
   // Until the remembered robot has been read, showing the picker would be a
   // flash of the wrong screen for anybody who has one.
   const [restoring, setRestoring] = useState(true);
+  /** The remembered robot being looked for, so the wait has its name on it. */
+  const [looking, setLooking] = useState<string | null>(null);
+  /** The remembered robot that did not answer, so the picker can say why it is
+   *  the screen you are on. */
+  const [absent, setAbsent] = useState<string | null>(null);
+  /** What the sweep that failed to find it heard instead — the picker's list,
+   *  already paid for. */
+  const [nearby, setNearby] = useState<Advertised[] | null>(null);
   const [tab, setTab] = useState<Tab>('robot');
   const [link, setLink] = useState<LinkState>('down');
   const [mtu, setMtu] = useState<number | null>(null);
@@ -61,12 +77,22 @@ export default function App() {
     void (async () => {
       try {
         const known = await rememberedRobot();
-        if (known) {
-          // Try its address, insist on its serial. The check happens when the
-          // robot first says who it is, in `system_info`.
-          await resumeRobot();
+        if (!known) return;
+        const naming = known.name || known.address;
+        setLooking(naming);
+        // Try its address, insist on its serial. The serial check happens when
+        // the robot first says who it is, in `system_info`; this one is only
+        // whether anything is answering there at all.
+        const resumed = await resumeRobot();
+        if (resumed.state === 'opened') {
           setRobot({ name: known.name, address: known.address });
+        } else {
+          setAbsent(naming);
+          setNearby(resumed.seen);
         }
+      } catch {
+        // The radio itself could not be asked — Bluetooth off, most likely.
+        // The picker scans too and will say so in its own words.
       } finally {
         setRestoring(false);
       }
@@ -83,6 +109,7 @@ export default function App() {
   async function pick(chosen: Chosen) {
     await selectRobot(chosen.address);
     setRobot(chosen);
+    setAbsent(null);
     setTab('robot');
   }
 
@@ -93,12 +120,28 @@ export default function App() {
     setMtu(null);
   }
 
-  if (restoring) return <main />;
+  // Named rather than blank: the wait is for a specific robot, and saying which
+  // is the difference between a pause and a hang.
+  if (restoring)
+    return (
+      <main>
+        {looking && (
+          <>
+            <h1>{looking}</h1>
+            <p className="sub link-connecting">looking for it…</p>
+          </>
+        )}
+      </main>
+    );
 
   return (
     <main>
       {robot === null ? (
-        <Robots onPicked={(r) => void pick({ name: r.name, address: r.address })} />
+        <Robots
+          absent={absent}
+          initial={nearby}
+          onPicked={(r) => void pick({ name: r.name, address: r.address })}
+        />
       ) : (
         <>
           <button className="quiet back" onClick={() => void back()}>
