@@ -240,10 +240,25 @@ export default function Update() {
           <br />
           {PHASE[status.phase] ?? status.phase}
           {status.healthy === true && ' · healthy'}
-          {status.healthy === false && ' · failing its health check'}
+          {/* **`healthy: false` on its own must not be shown to anybody**, and
+              this screen was showing it. Four verdicts answer it, and one of
+              them is `degraded` — the one the health gate deliberately
+              *commits* a release onto, because the fault is the board's. A
+              bench board with its servo supply off is not a robot whose
+              release is bad, and calling it "failing its health check" is the
+              bug `ComponentStatus.degraded` was added to fix. */}
+          {status.healthy === false &&
+            (status.degraded
+              ? ' · the board, not this release'
+              : ' · failing its health check')}
           {status.pinned && ` · pinned to ${status.pinned}`}
         </p>
       )}
+      {/* The verdict in words, which is also where the two the booleans cannot
+          tell apart end up: a `robotd` that did not answer at all, and one
+          that answered in a shape `updaterd` could not parse — a robot that is
+          very likely fine. Both fail the gate; only this says which. */}
+      {status?.reason && <p className="sub">{status.reason}</p>}
 
       {running && progress && (
         <div className="ask">
@@ -301,7 +316,7 @@ export default function Update() {
             <button
               className="row"
               disabled={!!busy || r.active}
-              onClick={() => void goTo(r.version).then(refresh)}
+              onClick={() => void goTo(r.version)}
             >
               <span className="row-main">{r.version}</span>
               <span className="row-sub">
@@ -317,6 +332,19 @@ export default function Update() {
         <button className="quiet" onClick={goBack} disabled={!!busy}>
           {busy === 'rolling back' ? 'going back…' : 'Go back to the previous release'}
         </button>
+      )}
+      {/* **Beside the button, because this is where the decision is made.**
+          The same sentence is on the robot screen next to the health verdict,
+          and that is the wrong place for it to be the only copy: somebody who
+          has read "not well" and scrolled here to do something about it is
+          exactly the person about to spend an update and a boot counter on a
+          fault an update cannot reach. */}
+      {status?.healthy === false && status.degraded && (
+        <p className="sub">
+          The fault is a property of the board rather than of the release it is
+          running, so going back would not change it — which is why the health
+          gate committed this release rather than reverting it.
+        </p>
       )}
 
       <h2>what updates have done</h2>

@@ -230,8 +230,31 @@ export type ComponentStatus = {
   component: string;
   installed: string | null;
   phase: Phase;
-  /** `null` when no health probe is configured. */
+  /** `null` when no health probe is configured.
+   *
+   * **`false` must not be shown to anybody on its own**, and the daemon says
+   * so: four different verdicts answer it, and one of them is `degraded` —
+   * which the health gate deliberately *commits* a release onto. Read it with
+   * `degraded` and `reason`. */
   healthy: boolean | null;
+  /** The fault belongs to the board rather than to the installed release.
+   *
+   * Sent because it was needed and missing: `robotctl update status` printed
+   * UNHEALTHY for a bench board with its servo supply off, which made a
+   * release that had rolled back for an unrelated reason look as though it
+   * were the cause. This screen had the same bug for the same reason.
+   *
+   * Only meaningful when `healthy` is `false`. Absent from a robot below API
+   * v33, which reads as the strict verdict it meant. */
+  degraded?: boolean;
+  /** The verdict in words: the reason `robotd` gave, or what went wrong in the
+   *  asking. Absent for a healthy robot and for a component with no probe.
+   *
+   *  Also where the two verdicts the booleans cannot tell apart go — a
+   *  `robotd` that did not answer at all, and one that answered in a shape
+   *  `updaterd` cannot parse, which is a robot that is very likely fine. Both
+   *  fail the gate; only this string says which happened. */
+  reason?: string | null;
   pinned: string | null;
 };
 
