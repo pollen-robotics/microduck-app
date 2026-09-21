@@ -62,8 +62,15 @@ jobs:
       - run: cargo test --features mock
         working-directory: src-tauri
 
-      # The one thing a Linux runner could not do for us.
-      - run: cargo check --target aarch64-apple-ios
+      # The one thing a Linux runner could not do for us — and a *release build*
+      # rather than a check, because `cargo check` never links, and the link is
+      # where the iOS-only failures live. Xcode 27 internalises the `@_cdecl`
+      # exports of swift-rs' Swift runtime under `-O`, so the undefined symbols
+      # appear in release and nowhere else: a green debug build and a green
+      # check both said nothing while `tauri ios build` could not finish. This
+      # is the step that proves the patched `src-tauri/swift-rs` still works,
+      # and the one that will go red the day it stops being needed to.
+      - run: cargo build --release --target aarch64-apple-ios --lib
         working-directory: src-tauri
 
   # **An APK somebody else can install**, which is the whole reason this job

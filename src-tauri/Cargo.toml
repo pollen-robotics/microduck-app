@@ -11,6 +11,31 @@ edition = "2021"
 name = "microduck_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# **The one patched dependency here, and it is what makes an iOS release link.**
+# Tauri reaches UIKit through `swift-rs`, whose Swift half `tauri`'s build script
+# compiles into `libTauri.a` and bundles into its rlib. Xcode 27's SwiftPM
+# prelinks each Swift module into a single object and, under `-O`, internalises
+# everything that is not public API — `@_cdecl` included. The runtime's four C
+# entry points come out as local symbols, so the release link of the iOS dylib
+# ends in `Undefined symbols … _release_object`.
+#
+# Debug is built without `-O` and links fine, which is why `npm run ios:sim` and
+# `npm run ios:dev` never showed this: it is the failure you meet only on the
+# build you ship, and only once Xcode reached 27.
+#
+# 1.0.8 already promotes those symbols back with `llvm-objcopy`, but only inside
+# the object belonging to the package being built. The runtime lives in a
+# separate `SwiftRs.o` that the sweep skips, which is exactly the three symbols
+# the link cannot find (Brendonovich/swift-rs#81). `swift-rs/` is that release
+# unchanged but for the few lines in its build script that extend the sweep to
+# that one member — a copy rather than a git pin because it is a build script,
+# so it runs on every machine that builds this and on CI, and what runs there
+# should be reviewable in this repo rather than fetched from a fork.
+#
+# **Delete the directory and this stanza when swift-rs publishes past 1.0.8.**
+[patch.crates-io]
+swift-rs = { path = "swift-rs" }
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

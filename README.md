@@ -79,6 +79,30 @@ a directory this repo regenerates, so there is nothing here to patch.
 device console, or a signing dialog. Symlinking node and npm into
 `/usr/local/bin` is what makes its run button work.
 
+## An app that stands on its own
+
+`npm run ios:dev` builds against `devUrl`: the webview loads the page from Vite
+on this machine, so the app on the phone is a white screen the moment the dev
+server stops. The build that needs nothing is the release one, which compiles
+`dist/` into the binary instead.
+
+```bash
+npm run tauri ios build -- --export-method debugging
+```
+
+That leaves a signed `.ipa` at `src-tauri/gen/apple/build/arm64/microduck.ipa`.
+Install it by dropping it on the phone in Xcode's Window → Devices and
+Simulators, then unplug — it keeps working until the development profile
+expires, which is a year out on the Pollen team rather than the seven days a
+free Apple account gives.
+
+**To reach somebody else's iPhone it has to be TestFlight**, and that is the
+whole reason the Android job uploads an APK: there is no file to send here.
+`--export-method app-store-connect` produces the build to upload, App Store
+Connect wants `com.pollenrobotics.microduck.app` registered against it, and
+every upload needs a `--build-number` above the last.
+
+
 ## Android
 
 **To give the app to somebody else, take the APK off CI.** Every push builds a
@@ -192,7 +216,7 @@ build the same way it fails `btd`'s routing table — which is the property that
 keeps a client from drifting from its server, and it is the one the Reachy Mini
 app could not have.
 
-Two consequences worth knowing before changing a dependency:
+Three consequences worth knowing before changing a dependency:
 
 - **There are no `@mnlphlp/plugin-blec` npm bindings here, on purpose.** They
   are published only up to 0.12.0 while the crate is at 0.14. That mismatch is
@@ -203,6 +227,22 @@ Two consequences worth knowing before changing a dependency:
   (deviceplug/btleplug#397) is fixed upstream in `btleplug` 0.13, which
   `tauri-plugin-blec` 0.14 is built on. Dropping below that version brings the
   crash back and the patch with it.
+
+- **There is one patched crate, `src-tauri/swift-rs`, and without it a release
+  build does not link.** Tauri reaches UIKit through `swift-rs`, and Xcode 27's
+  SwiftPM internalises the `@_cdecl` entry points of its Swift runtime under
+  `-O`: the four C symbols the Rust half calls come out local, so the release
+  link of the iOS dylib ends in `Undefined symbols … _release_object`. Debug is
+  built without `-O` and links, which is why `ios:sim` and `ios:dev` never
+  showed it — it is a failure that exists only on the build you ship. 1.0.8
+  already promotes such symbols back with `llvm-objcopy`, but sweeps only the
+  object of the package being built, and the runtime sits in a separate
+  `SwiftRs.o` it skips (Brendonovich/swift-rs#81). That directory is 1.0.8 with
+  the few lines that extend the sweep to it — a copy rather than a pin on
+  somebody's fork, because a build script runs on every machine that builds
+  this and on CI, and what runs there should be readable here. **Delete it when
+  swift-rs publishes past 1.0.8**, and let CI's iOS release build say whether
+  it was still carrying its weight.
 
 The app depends on `duck-ipc-proto` and `duck-ble`, and on nothing else of the
 daemon's. `duck-ble` was extracted from `btd` for this: depending on the daemon
