@@ -931,6 +931,34 @@ pub async fn robot_enable(session: State<'_, Session>) -> Result<IntentResult, S
     )
 }
 
+/// Stop the policy driving. Not a toggle — this only ever stops.
+///
+/// **A stop must not be able to start anything.** `robot.enable`'s `toggle` is
+/// the pad's Start and is right for a button that means "the other one", but a
+/// person watching a one-shot do something alarming is not asking for the other
+/// one: they are asking for it to stop, and a toggle pressed when the robot had
+/// already finished would set it driving again. `on: false` with `toggle: false`
+/// says the one thing.
+///
+/// The loop commands the robot back to its home pose on a deliberate disable —
+/// the prototype's "policy DISABLED - returning to default pose" — so this ends
+/// a skill mid-run rather than waiting out its duration.
+///
+/// Still not an emergency stop, and nothing above it may imply otherwise:
+/// `robot.stop` is refused over this transport, and the backstop is the robot's
+/// own deadman.
+#[tauri::command]
+pub async fn stop_driving(session: State<'_, Session>) -> Result<IntentResult, String> {
+    typed(
+        session
+            .call(&Call::RobotEnable(EnableParams {
+                on: false,
+                toggle: false,
+            }))
+            .await?,
+    )
+}
+
 /// Ask for one.
 ///
 /// **The robot moves when this succeeds**, which is the whole reason the screen

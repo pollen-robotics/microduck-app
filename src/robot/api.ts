@@ -443,6 +443,15 @@ export const robotInit = () => invoke<unknown>('robot_init');
  *  moves the robot. */
 export const robotEnable = () => invoke<Intent>('robot_enable');
 
+/** Stop the policy driving. **Not a toggle** — it only ever stops.
+ *
+ * The toggle above is the pad's Start and is right for a control that means
+ * "the other one". A stop is not that: somebody watching a one-shot do
+ * something alarming wants it to stop, and a toggle pressed a moment after the
+ * policy finished would set the robot driving again. The robot goes back to its
+ * home pose, so this ends a skill mid-run rather than waiting out its length. */
+export const stopDriving = () => invoke<Intent>('stop_driving');
+
 export const robotPolicies = () => invoke<Policies>('robot_policies');
 export const policyCheck = () => invoke<PolicyCheck>('policy_check');
 export const policyInstall = (version?: string) =>

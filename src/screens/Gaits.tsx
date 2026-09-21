@@ -55,6 +55,7 @@ import {
   robotPolicies,
   robotSkills,
   setSkill,
+  stopDriving,
   type Fetched,
   type Installed,
   type Policies,
@@ -153,6 +154,12 @@ export default function Gaits() {
    *  refusal shown a section away from the tap that earned it is the same
    *  below-the-fold silence the panel itself was. */
   const [answer, setAnswer] = useState<string | null>(null);
+  /** Which skill the robot is in the middle of, so the stop can name it. Kept
+   *  by the clock rather than by the robot, because `robot.do` accepts and
+   *  returns and the 50 Hz stream that knows when it is over is the wrong
+   *  thing to open over BLE to answer a question this small. */
+  const [running, setRunning] = useState<string | null>(null);
+  const over = useRef<number | null>(null);
   const [seconds, setSeconds] = useState('3');
   const [skills, setSkills] = useState<Skills | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -161,6 +168,7 @@ export default function Gaits() {
   /** What the robot said the last time driving was toggled — its words, since
    *  nothing here may hold a belief about whether the policy is driving. */
   const [driving, setDriving] = useState<string | null>(null);
+  const [stopping, setStopping] = useState(false);
   /** The half of "somebody else's" that answers a tap. What a search returns
    *  is longer than a phone, so whatever changed down there has to be brought
    *  to the person who tapped rather than left for them to find. */
@@ -221,6 +229,46 @@ export default function Gaits() {
     }
   }
 
+  /** Mark a skill as under way, and stop doing so when it should be over.
+   *
+   * A little past its own length: the walk back to the home pose is part of
+   * what somebody might want to interrupt, and a stop offered a second too
+   * long costs nothing while a stop withdrawn a second too early is the
+   * problem this is here to solve.
+   */
+  function underway(name: string, seconds: number | null | undefined) {
+    if (over.current !== null) clearTimeout(over.current);
+    setRunning(name);
+    over.current = window.setTimeout(
+      () => setRunning(null),
+      ((seconds ?? 5) + 1.5) * 1000,
+    );
+  }
+
+  /** Stop it, now.
+   *
+   * **Never disabled and never a toggle.** Everything else on this screen goes
+   * grey while a call is in flight, which is right for a button that starts
+   * something and wrong for the one that ends it — the moment somebody wants
+   * this is the moment the app is busiest. And it says `on: false` rather than
+   * flipping, so pressing it just after a skill finished cannot set the robot
+   * driving again.
+   */
+  async function stop() {
+    if (over.current !== null) clearTimeout(over.current);
+    setRunning(null);
+    setStopping(true);
+    setError(null);
+    try {
+      const reply = await stopDriving();
+      setSaid(reply.reason ?? 'stopped');
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setStopping(false);
+    }
+  }
+
   /** Ask for a skill. The robot moves if it says yes. */
   async function ask(name: string) {
     setBusy(name);
@@ -228,6 +276,9 @@ export default function Gaits() {
     setSaid(null);
     try {
       const reply = await robotDo(name);
+      if (reply.accepted) {
+        underway(name, skills?.skills.find((k) => k.name === name)?.duration);
+      }
       // `accepted: false` is an answer rather than a failure — a control loop
       // that is not running, or a skill already under way. Worth showing as
       // the robot's own words rather than as an error.
@@ -242,6 +293,14 @@ export default function Gaits() {
   useEffect(() => {
     void refresh();
   }, []);
+
+  // Leaving the screen must not leave a timer holding a reference to it.
+  useEffect(
+    () => () => {
+      if (over.current !== null) clearTimeout(over.current);
+    },
+    [],
+  );
 
   async function run<T>(what: string, job: () => Promise<T>): Promise<T | null> {
     setBusy(what);
@@ -419,11 +478,13 @@ export default function Gaits() {
 
   /** Stop it driving, or start it again.
    *
-   * **The fast way out of a gait that is not working.** Putting a slot back is
-   * a config change and takes a reload; this stops the robot driving now and
-   * returns it to its home pose, which is what somebody watching a bad gait
-   * actually wants. It is the same toggle as the robot screen's, and the same
-   * one the gamepad's Start is.
+   * **The toggle, and deliberately not the stop.** It is the same one the
+   * gamepad's Start is and the same one the robot screen has: a press means
+   * "the other one", which is what makes it right for starting and wrong for
+   * ending something already under way. [`stop`] is that.
+   *
+   * Putting a slot back, by contrast, is a config change and takes a reload —
+   * so this remains the quick way back from a gait that is not working.
    *
    * Not an emergency stop, and nothing here should imply it is: `robot.stop`
    * is refused over this transport because a stop button over a link that is
@@ -445,6 +506,14 @@ export default function Gaits() {
 
   return (
     <>
+      {/* Over everything, for as long as the robot is in the middle of
+          something. `.stop` says why it is placed and styled the way it is. */}
+      {running && (
+        <button className="stop" onClick={() => void stop()}>
+          {stopping ? 'stopping…' : `Stop ${running}`}
+        </button>
+      )}
+
       <h2>what it walks with</h2>
       {policies && (
         <p className="robot">
@@ -495,17 +564,18 @@ export default function Gaits() {
         </button>
       )}
 
-      {/* **The fast way out.** Putting a slot back is a config change and takes
-          a reload; this stops the robot driving now and returns it to its home
-          pose, which is what somebody watching a gait that is not working
-          actually wants. */}
+      {/* **The toggle, which is not the stop.** This is the pad's Start: it
+          hands the robot to the policy or takes it back, and which of the two
+          depends on where the robot is now — so it is right for starting and
+          wrong for stopping. The red button that appears over the bottom of
+          the screen while a skill runs is the stop, and it only ever stops. */}
       <button disabled={!!busy} onClick={() => void toggleDriving()}>
         {busy === 'toggling' ? 'asking…' : 'Start / stop driving'}
       </button>
       <p className="sub">
         {driving
           ? `The robot says: ${driving}`
-          : 'Stops it driving and sends it back to its home pose. Not an emergency stop — the robot’s own deadman is that, and it works whether or not this app is there.'}
+          : 'Hands the robot to the policy, or takes it back and sends it to its home pose. Not an emergency stop — the robot’s own deadman is that, and it works whether or not this app is there.'}
       </p>
 
       <h2>what it can do</h2>

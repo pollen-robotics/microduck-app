@@ -78,6 +78,33 @@ button:disabled {
   color: var(--dim);
 }
 
+/* **The way out, where a thumb already is.**
+ *
+ * A one-shot cannot be taken back once it is asked for: it runs for its
+ * seconds, and if it is doing something alarming the person watching has that
+ * long to act. So the stop is not something to go and find — it sits over the
+ * bottom of the screen for as long as the policy is running, whatever has been
+ * scrolled to, and it is never disabled. A stop that waits for another call to
+ * finish is not a stop.
+ *
+ * Red because it is the one control on this screen that undoes what the robot
+ * is doing, and deliberately bigger than the buttons that start things. */
+.stop {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom) + 16px);
+  z-index: 10;
+  width: auto;
+  max-width: 608px;
+  margin-inline: auto;
+  padding: 20px;
+  background: var(--bad);
+  color: #1a0a0a;
+  font-size: 18px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 45%);
+}
+
 .error {
   color: var(--bad);
   font-size: 13px;
