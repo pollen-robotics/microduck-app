@@ -55,13 +55,18 @@ import {
   type PolicyHit,
   type Skills,
 } from '../robot/api';
+import { howLong, isAMove, notAMove, readHub, type Policy } from '../robot/hub';
 import { describe, destinyOf, suggestName } from '../robot/policy';
 import { settle as until } from '../robot/settle';
 
 export default function Play() {
   const [policies, setPolicies] = useState<Policies | null>(null);
   const [skills, setSkills] = useState<Skills | null>(null);
-  const [query, setQuery] = useState('microduck');
+  /** What the Hub has, read from the phone. Null until asked. */
+  const [catalogue, setCatalogue] = useState<Policy[] | null>(null);
+  const [trouble, setTrouble] = useState<string | null>(null);
+  /** What the *duck's* own search answered, which is only used when this phone
+   *  could not reach the Hub itself. */
   const [hits, setHits] = useState<PolicyHit[] | null>(null);
   const [fetched, setFetched] = useState<Fetched | null>(null);
   /** What the policy being added will be called, and how long it runs when its
@@ -313,9 +318,25 @@ export default function Play() {
     );
   }
 
+  /** Read the catalogue. Cheap to repeat and worth repeating: somebody
+   *  publishes a duck move most days. */
+  async function browse() {
+    setBusy('reading the hub');
+    setTrouble(null);
+    try {
+      const { policies, trouble: why } = await readHub();
+      setCatalogue(policies);
+      setTrouble(why);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   /** Download one, and ask what to do with it. */
-  async function choose(id: string) {
-    const f = await run(id, () => policyFetch(id));
+  async function choose(id: string, file?: string | null) {
+    const f = await run(file ? `${id}#${file}` : id, () =>
+      policyFetch(id, undefined, file ?? undefined),
+    );
     if (f) {
       setFetched(f);
       setAnswer(null);
@@ -424,6 +445,22 @@ export default function Play() {
   // than asked of whoever downloaded it.
   const destiny = fetched && destinyOf(fetched);
 
+  // The catalogue in two halves: what to press, and what to explain. The rule
+  // is `hub.ts`'s, and it is the same one `destinyOf` applies to the file the
+  // robot actually downloaded — applied one step earlier here so that nobody
+  // is invited to press something that is going to be turned down.
+  const offer = catalogue?.filter(isAMove) ?? [];
+  const aside = catalogue?.filter((p) => !isAMove(p)) ?? [];
+  /** Which of them this duck already has, by the file it runs. */
+  const mine = new Set(
+    (skills?.skills ?? [])
+      .map((k) => k.path)
+      .filter((path): path is string => typeof path === 'string')
+      // `<library>/<org>/<name>/<revision>/<file>` — the two above the revision
+      // are the repo, which is what a card is keyed by.
+      .map((path) => path.split('/').filter(Boolean).slice(-4, -2).join('/')),
+  );
+
   // ── driving it ─────────────────────────────────────────────────────────────
   //
   // Reached from a tile, because driving the duck is one more thing it can do
@@ -452,10 +489,20 @@ export default function Play() {
 
   // ── finding one ────────────────────────────────────────────────────────────
   //
-  // The Hub, opened by the `＋` tile. A screen of its own rather than a section
-  // below the moves, because a search result list is longer than a phone and
-  // the question it leads to — which slot, or what to call it — used to land
-  // below the fold where nobody saw it.
+  // **The catalogue, not a search box.** It used to be `policy.search` through
+  // the robot, which answers with an id, an origin and a like count — enough
+  // to fetch one and nothing like enough to choose one. So a screen for
+  // finding a new move was a list of strings like
+  // `Histochemichael/microduck-electric-slide-policy`, and the only way to
+  // learn what that was, was to download it.
+  //
+  // `robot/hub.ts` reads the same catalogue the policy playground shows, from
+  // the phone rather than through the robot, and for the reason stated there:
+  // the description and the clip are in the repo, and the robot would have to
+  // pull each manifest over its own network and push it back across a
+  // 512-byte MTU to relay them. **The download is still the robot's** —
+  // `policy.fetch` is what checks a manifest against the robot that is going
+  // to run it, and that is the check that matters.
   if (view === 'hub') {
     return (
       <>
@@ -471,60 +518,43 @@ export default function Play() {
 
         <h2>a new move</h2>
         <p className="sub">
-          Anything on the Hub that was published for a microduck. It is checked
-          against this robot before it downloads, and again before it runs.
+          Everything on the Hub published for a microduck. Tap one and the duck
+          downloads it — it checks the file against itself before it will run
+          it, and again before it loads.
         </p>
-        <input
-          value={query}
-          placeholder="search the Hub"
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <button
-          disabled={!!busy || query.trim().length === 0}
-          onClick={() =>
-            void run('searching', () => policySearch(query.trim())).then(
-              (r) => r && setHits(r.models),
-            )
-          }
-        >
-          {busy === 'searching' ? 'searching…' : 'Search'}
-        </button>
 
-        {/* **The question stands where the list stood.** A tap on a result
-            downloads it and asks what it should become, and that question used
-            to be appended under every other result the search returned —
-            which on a phone is somewhere below the fold. The row went quiet
-            for a second, came back, and nothing on the screen had changed: a
-            download that worked was indistinguishable from a tap that did
-            nothing. */}
+        {busy === 'reading the hub' && <p className="sub">asking the Hub…</p>}
+        {trouble && <p className="error">{trouble}</p>}
+        {trouble && (
+          <>
+            <button disabled={!!busy} onClick={() => void browse()}>
+              Try the Hub again
+            </button>
+            {/* **The way this screen used to work, kept as the way out.** A
+                phone with no network cannot read the catalogue, and a duck on
+                wifi can still search the Hub itself — a bare list of ids, but
+                a bare list beats none. */}
+            <button
+              className="quiet"
+              disabled={!!busy}
+              onClick={() =>
+                void run('searching', () => policySearch('microduck')).then(
+                  (r) => r && setHits(r.models),
+                )
+              }
+            >
+              {busy === 'searching' ? 'asking the duck…' : 'Ask the duck to search instead'}
+            </button>
+          </>
+        )}
+
         <div ref={stage}>
           {error && <p className="error">{error}</p>}
 
-          {!fetched && hits?.length === 0 && <p className="sub">Nothing matched.</p>}
-          {!fetched && (
-            <ul className="rows">
-              {hits?.map((hit) => (
-                <li key={hit.id}>
-                  <button className="row" disabled={!!busy} onClick={() => void choose(hit.id)}>
-                    <span className="row-main">{hit.id}</span>
-                    <span className="row-sub">
-                      {busy === hit.id ? (
-                        'downloading…'
-                      ) : (
-                        <>
-                          {hit.origin}
-                          {hit.likes !== null && ` · ${hit.likes} likes`}
-                          {hit.downloads !== null && ` · ${hit.downloads} downloads`}
-                        </>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {fetched && (
+          {/* The panel the tap leads to stands where the list stood, for the
+              reason it has to: a catalogue is longer than a phone, and a
+              question appended under it is a question nobody sees. */}
+          {fetched ? (
             <div className="ask">
               <h2>{fetched.name ?? fetched.repo}</h2>
               <p className="row-sub">
@@ -550,6 +580,28 @@ export default function Play() {
                       This robot has no {destiny.slot} slot, so it has nowhere to go.
                     </p>
                   )}
+                </>
+              )}
+
+              {destiny?.as === 'gait' && (
+                <>
+                  <p className="row-sub">{destiny.why}</p>
+                  <p className="row-sub">
+                    Put it in a slot and it is what the robot walks with. That
+                    sticks — it is what the robot boots into — and "gaits" under
+                    set up puts it back.
+                  </p>
+                  <div className="slots">
+                    {policies?.slots.map((k) => (
+                      <button
+                        key={k.slot}
+                        disabled={!!busy}
+                        onClick={() => void tryInSlot(k.slot, fetched.path)}
+                      >
+                        {busy === 'loading' ? '…' : `walk with it as ${k.slot}`}
+                      </button>
+                    ))}
+                  </div>
                 </>
               )}
 
@@ -585,14 +637,9 @@ export default function Play() {
                     {busy === 'adding' ? 'adding…' : `Add ${naming.trim() || 'it'}`}
                   </button>
 
-                  {/* The other half, kept quiet. A gait is what a slot is for,
-                      and this is the tap that used to be the only one on offer
-                      — which is how trying a bow came to mean evicting the
-                      roulade. It still persists, and it still says so. */}
                   <p className="row-sub">
                     Or use it as a gait, in place of one the robot walks with.
-                    That sticks — it is what the robot boots into — and "gaits"
-                    under set up puts it back.
+                    That sticks, and "gaits" under set up puts it back.
                   </p>
                   <div className="slots">
                     {policies?.slots.map((k) => (
@@ -615,6 +662,107 @@ export default function Play() {
                 Not now
               </button>
             </div>
+          ) : (
+            <>
+              {/* The ones worth pressing. */}
+              {offer.map((policy) => (
+                <article className="card" key={policy.key}>
+                  {/* **The clip first, because it is the answer to the question
+                      the card exists to ask.** A name and a sentence are a
+                      guess at what a move looks like; five seconds of a duck
+                      doing it is not. No autoplay and `preload="metadata"`:
+                      a dozen clips playing at once is a screen fighting the
+                      wifi somebody is also using to reach their duck. */}
+                  {policy.video && (
+                    <video
+                      className="card-clip"
+                      src={policy.video}
+                      controls
+                      muted
+                      loop
+                      playsInline
+                      preload="metadata"
+                    />
+                  )}
+                  <h3 className="card-name">{policy.name}</h3>
+                  <p className="card-what">
+                    {policy.description ?? 'Nobody wrote down what this one does.'}
+                  </p>
+                  <p className="card-facts">
+                    <span className="chip">{howLong(policy)}</span>
+                    {mine.has(policy.repo) && <span className="chip chip-live">✓ already added</span>}
+                    {policy.likes > 0 && <span className="chip">{policy.likes} likes</span>}
+                    {/* Labelled rather than hidden: the comparison is the
+                        robot's to make, and excluding a `full_shell` policy
+                        would be exactly wrong for somebody holding one. */}
+                    {policy.forRobot && <span className="chip">for a {policy.forRobot}</span>}
+                  </p>
+                  <p className="card-who">
+                    {policy.repo}
+                    {policy.file && ` · ${policy.file}`}
+                  </p>
+                  <button
+                    disabled={!!busy}
+                    onClick={() => void choose(policy.repo, policy.file)}
+                  >
+                    {busy === policy.key ? 'downloading…' : `Get ${policy.name}`}
+                  </button>
+                </article>
+              ))}
+
+              {/* **Listed, explained, and not offered as something to press.**
+                  The playground learned this the hard way: as a caution beside
+                  a button it was a caution nobody read, which is a mislabel. */}
+              {aside.length > 0 && (
+                <>
+                  <h2>part of how it gets around</h2>
+                  <p className="sub">
+                    These are on the Hub too, and they are not moves to ask for
+                    — a gait it walks with, or something the duck drives itself.
+                    "Gaits" under set up is where those go.
+                  </p>
+                  {aside.map((policy) => (
+                    <article className="card card-aside" key={policy.key}>
+                      <h3 className="card-name">{policy.name}</h3>
+                      <p className="card-what">
+                        {notAMove(policy) ??
+                          'This one keeps going rather than finishing, so it is a gait rather than a move.'}
+                      </p>
+                      <p className="card-who">{policy.repo}</p>
+                    </article>
+                  ))}
+                </>
+              )}
+
+              {/* What the duck's own search answers with, when the phone could
+                  not read the catalogue: an id and a like count, nothing else. */}
+              {hits !== null && (
+                <ul className="rows">
+                  {hits.map((hit) => (
+                    <li key={hit.id}>
+                      <button className="row" disabled={!!busy} onClick={() => void choose(hit.id)}>
+                        <span className="row-main">{hit.id}</span>
+                        <span className="row-sub">
+                          {busy === hit.id ? (
+                            'downloading…'
+                          ) : (
+                            <>
+                              {hit.origin}
+                              {hit.likes !== null && ` · ${hit.likes} likes`}
+                              {hit.downloads !== null && ` · ${hit.downloads} downloads`}
+                            </>
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {catalogue !== null && catalogue.length === 0 && !trouble && (
+                <p className="sub">The Hub has nothing published for a microduck.</p>
+              )}
+            </>
           )}
         </div>
       </>
@@ -784,7 +932,10 @@ export default function Play() {
         <button
           className="tile plus"
           disabled={running !== null || !!busy}
-          onClick={() => setView('hub')}
+          onClick={() => {
+            setView('hub');
+            if (catalogue === null) void browse();
+          }}
         >
           <span className="what">＋</span>
           <span className="how-long">a new move</span>

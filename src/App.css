@@ -322,6 +322,80 @@ nav button[aria-current='true'] {
   color: var(--fg);
 }
 
+/* **A move on the Hub, with enough of it to choose by.**
+ *
+ * Ported from the policy playground's cards, because that page and the "a new
+ * move" screen show the same catalogue and should not look like two different
+ * answers. The clip is first for the reason it is there at all: a name and a
+ * sentence are a guess at what a move looks like, and five seconds of a duck
+ * doing it is not. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.card-clip {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  background: #0e1014;
+  object-fit: cover;
+}
+
+.card-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  /* The Hub's names arrive as `flamingo cycle`, from a repo slug. */
+  text-transform: capitalize;
+}
+
+.card-what {
+  margin: 0;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.card-who {
+  margin: 0;
+  color: var(--dim);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+/* Listed and explained rather than offered: as a caution beside a button this
+   was a caution nobody read, which is a mislabel. */
+.card-aside {
+  border-style: dashed;
+  opacity: 0.75;
+}
+
+.chip {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #222834;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.chip-live {
+  background: #17301f;
+  color: var(--ok);
+}
+
 /* A menu row: what it is on the left, what it currently says under it, and a
    chevron pinned right so the whole row reads as somewhere to go. */
 .menu .row {

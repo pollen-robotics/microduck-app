@@ -124,6 +124,7 @@ refuses rather than silently accepts.
 | `src-tauri/src/session.rs` | The core: reconnect, re-authenticate, correlate by id |
 | `src-tauri/src/commands.rs` | The short list the webview may call |
 | `src/screens/` | The screens, which render results and parse nothing |
+| `src/robot/hub.ts` | The one exception, and it is not a robot reply: the Hub's catalogue, read from the phone. A port of the policy playground's `hub.ts` |
 
 **Three tabs, filed by what somebody is doing rather than by which daemon
 answers.** There were seven, which is seven truncated labels at phone width,
@@ -134,7 +135,7 @@ something touched once.
 
 | tab | what it is |
 |---|---|
-| `play` | Stand it up, start it driving, then a tile per move — the running one is the stop. `＋` searches the Hub and adds what it finds; `drive it` opens the video and the stick |
+| `play` | Stand it up, start it driving, then a tile per move — the running one is the stop. `＋` is the Hub's catalogue, with a clip of each move being done; `drive it` opens the video and the stick |
 | `robot` | Is it well: health, battery, servo *and* board temperatures, whether the heat has clocked the board down, uptime, the network it is on, who it belongs to. Facts, with no knobs on them |
 | `set up` | A menu of the things done once, each opening its own screen: wifi, account, software, gaits (what it walks with, and the official set), its name, daemons and restarting, logs |
 

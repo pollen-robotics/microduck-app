@@ -755,6 +755,7 @@ pub async fn policy_search(
 pub async fn policy_fetch(
     repo: String,
     revision: Option<String>,
+    file: Option<String>,
     session: State<'_, Session>,
 ) -> Result<PolicyFetchResult, String> {
     typed(
@@ -762,7 +763,7 @@ pub async fn policy_fetch(
             .call(&Call::PolicyFetch(PolicyFetchParams {
                 repo,
                 revision,
-                file: None,
+                file,
             }))
             .await?,
     )

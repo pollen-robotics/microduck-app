@@ -44,6 +44,7 @@ export function describe(path: string): string {
  */
 export type Destiny =
   | { as: 'skill'; seconds: number | null }
+  | { as: 'gait'; why: string }
   | { as: 'driven'; slot: string; why: string };
 
 export function destinyOf(f: Fetched): Destiny {
@@ -61,9 +62,31 @@ export function destinyOf(f: Fetched): Destiny {
         why: 'This one is a sit and a stand in one network, which the robot drives from its own flag, so it goes in the slot built for that.',
       };
     default:
+      // **A move has an ending**, and this is the rule the playground's
+      // `isATrick` added that this file was missing. `roulade` takes a second
+      // and finishes. A policy that holds until told otherwise and declares no
+      // way to be told — no `duration_s`, no `command.idle`, no `unwind_s` —
+      // is a gait: held for a made-up three seconds it runs and hands straight
+      // back to whatever the duck was walking with, which is not wrong and is
+      // not a move either. Offering "Add it" for one was a mislabel, so it is
+      // offered as what it is.
+      // **Only when a manifest actually said so.** Plenty of published repos
+      // ship a `policy.onnx` and no `manifest.json` at all — the daemon is
+      // explicit that this is not a fault, and the shape gate at load is the
+      // check that decides. For those, every field below is absent because
+      // nobody wrote one down, not because the policy holds forever, and
+      // calling such a thing a gait would mislabel a bow. `schema_version`
+      // and `kind` are how a read manifest announces itself.
+      const said = f.schema_version != null || f.kind != null;
+      if (said && !f.duration_s && !f.idle && !f.unwind_s) {
+        return {
+          as: 'gait',
+          why: 'This one keeps going rather than finishing, and says no way to be stopped — so it is a gait to walk with rather than a move to ask for.',
+        };
+      }
       // A policy that ends itself brings its own length. One that holds until
-      // told otherwise has none, so somebody has to choose — the manifest's
-      // unwind is how long it needs to get back, not how long to run it.
+      // told otherwise but says how to unwind can be held for a while, so
+      // somebody has to choose how long.
       return { as: 'skill', seconds: f.duration_s ?? null };
   }
 }

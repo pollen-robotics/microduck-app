@@ -508,8 +508,18 @@ export const policyInstall = (version?: string) =>
   invoke<Installed>('policy_install', { version: version ?? null });
 export const policySearch = (query: string) =>
   invoke<{ models: PolicyHit[] }>('policy_search', { query });
-export const policyFetch = (repo: string, revision?: string) =>
-  invoke<Fetched>('policy_fetch', { repo, revision: revision ?? null });
+/** Download one onto the robot, without running it.
+ *
+ * `file` is normally left out: "the only `.onnx` in the repo" is what every
+ * single-policy repo has, and the daemon resolves it. It is needed for a repo
+ * that publishes a *set* — several files under one manifest — where the daemon
+ * refuses rather than guessing, and names the ones it found. */
+export const policyFetch = (repo: string, revision?: string, file?: string) =>
+  invoke<Fetched>('policy_fetch', {
+    repo,
+    revision: revision ?? null,
+    file: file ?? null,
+  });
 
 /** **Persists** — this is what the robot boots into, not a try-until-reboot.
  *
