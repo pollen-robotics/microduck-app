@@ -159,7 +159,23 @@ export default function Gaits() {
    *  returns and the 50 Hz stream that knows when it is over is the wrong
    *  thing to open over BLE to answer a question this small. */
   const [running, setRunning] = useState<string | null>(null);
+  /** Seconds left of it, so the tile that is now a stop also says how long
+   *  there is left to change your mind. Counted down here rather than read
+   *  from the robot: `robot.do` accepts and returns, and the 50 Hz stream that
+   *  knows exactly is the wrong thing to open over BLE for a number this
+   *  small. */
+  const [left, setLeft] = useState<number | null>(null);
   const over = useRef<number | null>(null);
+  const tick = useRef<number | null>(null);
+  /** Which of the three things this tab is: the moves, the Hub, or the
+   *  machinery. **Separate screens on purpose** — what is in which slot and
+   *  whether the official set is current are questions somebody debugging the
+   *  robot asks, and they were stacked in the same scroll as the buttons a
+   *  child presses to make the duck hop. */
+  const [view, setView] = useState<'moves' | 'setup'>('moves');
+  const [browsing, setBrowsing] = useState(false);
+  /** The move whose × has been pressed, waiting on a yes. */
+  const [dropping, setDropping] = useState<string | null>(null);
   const [seconds, setSeconds] = useState('3');
   const [skills, setSkills] = useState<Skills | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -237,12 +253,25 @@ export default function Gaits() {
    * problem this is here to solve.
    */
   function underway(name: string, seconds: number | null | undefined) {
-    if (over.current !== null) clearTimeout(over.current);
+    const total = seconds ?? 5;
+    done();
     setRunning(name);
-    over.current = window.setTimeout(
-      () => setRunning(null),
-      ((seconds ?? 5) + 1.5) * 1000,
+    setLeft(total);
+    tick.current = window.setInterval(
+      () => setLeft((was) => (was === null ? null : Math.max(0, was - 0.5))),
+      500,
     );
+    over.current = window.setTimeout(done, (total + 1.5) * 1000);
+  }
+
+  /** It is over, as far as this screen knows. */
+  function done() {
+    if (over.current !== null) clearTimeout(over.current);
+    if (tick.current !== null) clearInterval(tick.current);
+    over.current = null;
+    tick.current = null;
+    setRunning(null);
+    setLeft(null);
   }
 
   /** Stop it, now.
@@ -255,8 +284,14 @@ export default function Gaits() {
    * driving again.
    */
   async function stop() {
+    // The clock stops now; the tile does not. It stays the stop, saying so,
+    // until the robot has answered — a button that reverted the instant it was
+    // pressed would leave somebody wondering whether the tap registered.
     if (over.current !== null) clearTimeout(over.current);
-    setRunning(null);
+    if (tick.current !== null) clearInterval(tick.current);
+    over.current = null;
+    tick.current = null;
+    setLeft(null);
     setStopping(true);
     setError(null);
     try {
@@ -266,6 +301,7 @@ export default function Gaits() {
       setError(String(e));
     } finally {
       setStopping(false);
+      setRunning(null);
     }
   }
 
@@ -298,6 +334,7 @@ export default function Gaits() {
   useEffect(
     () => () => {
       if (over.current !== null) clearTimeout(over.current);
+      if (tick.current !== null) clearInterval(tick.current);
     },
     [],
   );
@@ -503,73 +540,399 @@ export default function Gaits() {
       setBusy(null);
     }
   }
+  // ── the machinery ──────────────────────────────────────────────────────────
+  //
+  // **Behind a door, because it is not what this screen is for.** What is in
+  // which slot, whether the official set has a newer version — those are
+  // answers to questions somebody debugging the robot asks, and they were
+  // stacked in the same scroll as the buttons a child presses to make the duck
+  // hop. Mixing the two made a screen where nothing was obviously the point.
+  if (view === 'setup') {
+    return (
+      <>
+        <button className="quiet back" onClick={() => setView('moves')}>
+          ← moves
+        </button>
 
+        <h2>what it walks with</h2>
+        {policies && (
+          <p className="robot">
+            <strong>{policies.mode}</strong>
+            {!policies.enabled && ' · the control loop is not running'}
+          </p>
+        )}
+        {/* **A change the robot could not make.** A slot's own failure is on
+            the slot; this is for the ones that name none — a reload, a
+            whole-robot reset, and the reload adding or removing a skill
+            triggers. The robot kept what it had throughout, so it is said
+            rather than raised. */}
+        {policies?.change_error && (
+          <p className="sub">The last change did not take: {policies.change_error}</p>
+        )}
+        <ul className="rows">
+          {policies?.slots.map((s) => (
+            <li key={s.slot}>
+              <span className="row">
+                <span className="row-main">
+                  {s.slot}
+                  {s.overridden && <span className="tag"> changed</span>}
+                </span>
+                <span className="row-sub">
+                  {/* An empty slot is a capability this robot does not have —
+                      roller mode has no standing network — not a fault. */}
+                  {s.path === null
+                    ? 'not part of this mode'
+                    : `${s.origin ?? 'unknown'} · ${describe(s.path)}`}
+                  {s.error && ` · ${s.error}`}
+                </span>
+              </span>
+              {s.overridden && (
+                <button className="quiet" disabled={!!busy} onClick={() => void putBack(s.slot)}>
+                  put {s.slot} back
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+
+        {policies?.slots.some((s) => s.overridden) && (
+          <button disabled={!!busy} onClick={() => void putBack()}>
+            Put everything back
+          </button>
+        )}
+
+        <h2>the official set</h2>
+        <button
+          disabled={!!busy}
+          onClick={() => void run('checking', policyCheck).then((r) => r && setOfficial(r))}
+        >
+          {busy === 'checking' ? 'looking…' : 'Check for a newer set'}
+        </button>
+        {official && (
+          <p className="sub">
+            {official.unreachable
+              ? `Could not reach the Hub: ${official.unreachable}`
+              : official.available && official.available !== official.installed
+                ? `${official.available} is out; this robot has ${official.installed ?? 'none'}.`
+                : `Up to date on ${official.installed ?? 'none'}.`}
+          </p>
+        )}
+        {official && !official.unreachable && official.available !== official.installed && (
+          <button disabled={!!busy} onClick={() => void installOfficial()}>
+            {busy === 'installing' ? 'installing…' : `Install ${official.available}`}
+          </button>
+        )}
+        {/* **A set on disk is not a set the robot is walking with.** `reloaded`
+            is the daemon saying whether `robotd` picked it up, and false means
+            one restart behind — true, and not a failure, so it is said rather
+            than raised as an error. */}
+        {installed && (
+          <p className="sub">
+            {installed.reloaded
+              ? `Installed ${installed.installed}.`
+              : `Installed ${installed.installed}, but the robot is still walking with ${installed.previous ?? 'the set it had'} — it picks the new one up when it restarts.`}
+          </p>
+        )}
+
+        {error && <p className="error">{error}</p>}
+        {said && <p className="sub">{said}</p>}
+      </>
+    );
+  }
+
+  // ── finding one ────────────────────────────────────────────────────────────
+  //
+  // The Hub, opened by the `＋` tile and standing in place of the grid while it
+  // is open. A full screen rather than a section below the moves, because a
+  // search result list is longer than a phone and the question it leads to —
+  // which slot, or what to call it — used to land below the fold where nobody
+  // saw it.
+  if (browsing) {
+    return (
+      <>
+        <button className="quiet back" onClick={() => setBrowsing(false)}>
+          ← moves
+        </button>
+
+        <h2>a new move</h2>
+        <p className="sub">
+          Anything on the Hub that was published for a microduck. It is checked
+          against this robot before it downloads, and again before it runs.
+        </p>
+        <input
+          value={query}
+          placeholder="search the Hub"
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <button
+          disabled={!!busy || query.trim().length === 0}
+          onClick={() =>
+            void run('searching', () => policySearch(query.trim())).then(
+              (r) => r && setHits(r.models),
+            )
+          }
+        >
+          {busy === 'searching' ? 'searching…' : 'Search'}
+        </button>
+
+        <div ref={stage}>
+          {error && <p className="error">{error}</p>}
+
+          {!fetched && hits?.length === 0 && <p className="sub">Nothing matched.</p>}
+          {!fetched && (
+            <ul className="rows">
+              {hits?.map((hit) => (
+                <li key={hit.id}>
+                  <button className="row" disabled={!!busy} onClick={() => void choose(hit.id)}>
+                    <span className="row-main">{hit.id}</span>
+                    <span className="row-sub">
+                      {busy === hit.id ? (
+                        'downloading…'
+                      ) : (
+                        <>
+                          {hit.origin}
+                          {hit.likes !== null && ` · ${hit.likes} likes`}
+                          {hit.downloads !== null && ` · ${hit.downloads} downloads`}
+                        </>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {fetched && (
+            <div className="ask">
+              <h2>{fetched.name ?? fetched.repo}</h2>
+              <p className="row-sub">
+                {fetched.repo} at {fetched.revision}
+                {fetched.commit && ` (${fetched.commit.slice(0, 8)})`} · {fetched.origin}
+              </p>
+              {fetched.description && <p className="row-sub">{fetched.description}</p>}
+
+              {/* Where it belongs is the manifest's answer, not a question for
+                  whoever downloaded it. `destinyOf` carries the reasoning. */}
+              {destiny?.as === 'driven' && (
+                <>
+                  <p className="row-sub">{destiny.why}</p>
+                  {policies?.slots.some((k) => k.slot === destiny.slot) ? (
+                    <button
+                      disabled={!!busy}
+                      onClick={() => void tryInSlot(destiny.slot, fetched.path)}
+                    >
+                      {busy === 'loading' ? 'putting it in…' : `Put it in ${destiny.slot}`}
+                    </button>
+                  ) : (
+                    <p className="row-sub">
+                      This robot has no {destiny.slot} slot, so it has nowhere to go.
+                    </p>
+                  )}
+                </>
+              )}
+
+              {destiny?.as === 'skill' && (
+                <>
+                  <p className="row-sub">
+                    Add it and it becomes another tile to press. Nothing the robot
+                    walks with changes, and the × on its tile takes it away again.
+                  </p>
+                  <input
+                    value={naming}
+                    placeholder="what to call it"
+                    onChange={(e) => setNaming(e.target.value)}
+                  />
+                  {/* A policy that ends itself brought its own length; one that
+                      holds until told otherwise has none, and something has to
+                      choose. Shown either way, because a few seconds of a
+                      policy nobody has seen yet is a decision worth being able
+                      to make before the robot makes it. */}
+                  <input
+                    value={seconds}
+                    inputMode="decimal"
+                    placeholder="seconds"
+                    onChange={(e) => setSeconds(e.target.value)}
+                  />
+                  <p className="row-sub">
+                    {destiny.seconds === null
+                      ? 'It does not say how long it runs, so this is how long the robot will hold it.'
+                      : 'How long it runs, from the policy itself.'}
+                  </p>
+                  <button disabled={!!busy} onClick={() => void add(fetched)}>
+                    {busy === 'adding' ? 'adding…' : `Add ${naming.trim() || 'it'}`}
+                  </button>
+
+                  {/* The other half, kept quiet. A gait is what a slot is for,
+                      and this is the tap that used to be the only one on offer
+                      — which is how trying a bow came to mean evicting the
+                      roulade. It still persists, and it still says so. */}
+                  <p className="row-sub">
+                    Or use it as a gait, in place of one the robot walks with.
+                    That sticks — it is what the robot boots into — and "gaits
+                    and updates" puts it back.
+                  </p>
+                  <div className="slots">
+                    {policies?.slots.map((k) => (
+                      <button
+                        key={k.slot}
+                        className="quiet"
+                        disabled={!!busy}
+                        onClick={() => void tryInSlot(k.slot, fetched.path)}
+                      >
+                        {busy === 'loading' ? '…' : `use as ${k.slot}`}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {answer && <p className="row-sub">The robot says: {answer}</p>}
+
+              <button className="quiet" onClick={() => setFetched(null)}>
+                Not now
+              </button>
+            </div>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  // ── the moves ──────────────────────────────────────────────────────────────
+  //
+  // **One thing to do here: press one.** A tile per move, the one that is
+  // running is the stop, and the rest go flat while it does — the robot can
+  // only be doing one thing, and offering the others is offering a refusal.
   return (
     <>
-      {/* Over everything, for as long as the robot is in the middle of
-          something. `.stop` says why it is placed and styled the way it is. */}
-      {running && (
-        <button className="stop" onClick={() => void stop()}>
-          {stopping ? 'stopping…' : `Stop ${running}`}
-        </button>
-      )}
-
-      <h2>what it walks with</h2>
-      {policies && (
-        <p className="robot">
-          <strong>{policies.mode}</strong>
-          {!policies.enabled && ' · the control loop is not running'}
+      <h2>moves</h2>
+      {policies && !policies.enabled && (
+        <p className="sub">
+          The control loop is not running, so nothing will happen — the robot
+          will say so rather than move.
         </p>
       )}
-      {/* **A change the robot could not make.** A slot's own failure is on the
-          slot; this is for the ones that name none — a reload, a whole-robot
-          reset, and the reload adding or removing a skill triggers. The robot
-          kept what it had throughout, so it is said rather than raised. */}
-      {policies?.change_error && (
-        <p className="sub">The last change did not take: {policies.change_error}</p>
+      {/* **A refusal that expires on its own.** `robot.do` says no while the
+          robot is on its way to its home pose, and from the wire that is
+          `accepted: false` and a sentence — indistinguishable from "press
+          Start", which stays true until somebody acts. `homed` is what the
+          protocol added so a client can wait instead of retrying blindly
+          through refusals that will never clear. */}
+      {policies?.homed === false ? (
+        <p className="sub">It is getting to its home pose — a second, usually.</p>
+      ) : (
+        <p className="sub">
+          It moves when you tap. Give it room, and put it somewhere it can fall
+          without hitting anything.
+        </p>
       )}
-      <ul className="rows">
-        {policies?.slots.map((s) => (
-          <li key={s.slot}>
-            <span className="row">
-              <span className="row-main">
-                {s.slot}
-                {s.overridden && <span className="tag"> changed</span>}
-              </span>
-              <span className="row-sub">
-                {/* An empty slot is a capability this robot does not have —
-                    roller mode has no standing network — not a fault. */}
-                {s.path === null
-                  ? 'not part of this mode'
-                  : `${s.origin ?? 'unknown'} · ${describe(s.path)}`}
-                {s.error && ` · ${s.error}`}
-              </span>
-            </span>
-            {s.overridden && (
+
+      <div className="tiles">
+        {skills?.skills.map((k) => {
+          const going = running === k.name;
+          return (
+            <span className="tile-wrap" key={k.name}>
+              {/* Only on the ones config added, and only while nothing is
+                  running: the daemon refuses to remove what the release ships,
+                  and a × beside a stop is a × somebody presses by accident. */}
+              {k.overridden && running === null && (
+                <button className="drop" disabled={!!busy} onClick={() => setDropping(k.name)}>
+                  ×
+                </button>
+              )}
               <button
-                className="quiet"
-                disabled={!!busy}
-                onClick={() => void putBack(s.slot)}
+                className={`tile${going ? ' going' : ''}`}
+                disabled={going ? false : running !== null || !!busy || policies?.homed === false}
+                onClick={() => void (going ? stop() : ask(k.name))}
               >
-                put {s.slot} back
+                <span className="what">{going ? '■ stop' : k.name}</span>
+                <span className="how-long">
+                  {going
+                    ? stopping
+                      ? 'stopping it…'
+                      : `${k.name}${left !== null && left > 0 ? ` · ${Math.ceil(left)} s left` : ''}`
+                    : busy === k.name
+                      ? 'asking…'
+                      : k.duration
+                        ? `${k.duration} s`
+                        : ''}
+                </span>
               </button>
-            )}
-          </li>
-        ))}
-      </ul>
+            </span>
+          );
+        })}
 
-      {policies?.slots.some((s) => s.overridden) && (
-        <button disabled={!!busy} onClick={() => void putBack()}>
-          Put everything back
+        {/* The ones the daemon drives itself. Not removable and not timed, but
+            perfectly good things to ask for — a screen listing only the table
+            would hide half of what the robot can do. */}
+        {skills?.built_in.map((name) => {
+          const going = running === name;
+          return (
+            <span className="tile-wrap" key={name}>
+              <button
+                className={`tile${going ? ' going' : ''}`}
+                disabled={going ? false : running !== null || !!busy || policies?.homed === false}
+                onClick={() => void (going ? stop() : ask(name))}
+              >
+                <span className="what">{going ? '■ stop' : name}</span>
+                <span className="how-long">
+                  {going
+                    ? stopping
+                      ? 'stopping it…'
+                      : name
+                    : busy === name
+                      ? 'asking…'
+                      : 'the robot’s own'}
+                </span>
+              </button>
+            </span>
+          );
+        })}
+
+        <button
+          className="tile plus"
+          disabled={running !== null || !!busy}
+          onClick={() => setBrowsing(true)}
+        >
+          <span className="what">＋</span>
+          <span className="how-long">a new move</span>
         </button>
+      </div>
+
+      {/* A question before it happens: a move forgotten by a mistap is a trip
+          back to the Hub, and the name of the policy behind it is the thing
+          worth reading before saying yes. */}
+      {dropping && (
+        <div className="ask">
+          <p className="row-main">Forget {dropping}?</p>
+          <p className="row-sub">
+            {(() => {
+              const path = skills?.skills.find((k) => k.name === dropping)?.path;
+              return path ? describe(path) : 'It can be added again from the Hub.';
+            })()}
+          </p>
+          <button
+            disabled={!!busy}
+            onClick={() =>
+              void forget(dropping).then(() => setDropping(null))
+            }
+          >
+            {busy === `forget ${dropping}` ? 'forgetting…' : 'Yes, forget it'}
+          </button>
+          <button className="quiet" onClick={() => setDropping(null)}>
+            No, keep it
+          </button>
+        </div>
       )}
 
-      {/* **The toggle, which is not the stop.** This is the pad's Start: it
-          hands the robot to the policy or takes it back, and which of the two
-          depends on where the robot is now — so it is right for starting and
-          wrong for stopping. The red button that appears over the bottom of
-          the screen while a skill runs is the stop, and it only ever stops. */}
-      <button disabled={!!busy} onClick={() => void toggleDriving()}>
+      {said && <p className="sub">{said}</p>}
+      {error && <p className="error">{error}</p>}
+
+      {/* **The way in, and deliberately not the way out.** This is the pad's
+          Start: it hands the robot to the policy or takes it back, and which of
+          the two depends on where the robot is now. The stop for a move is the
+          move's own tile. */}
+      <button disabled={!!busy || running !== null} onClick={() => void toggleDriving()}>
         {busy === 'toggling' ? 'asking…' : 'Start / stop driving'}
       </button>
       <p className="sub">
@@ -578,266 +941,9 @@ export default function Gaits() {
           : 'Hands the robot to the policy, or takes it back and sends it to its home pose. Not an emergency stop — the robot’s own deadman is that, and it works whether or not this app is there.'}
       </p>
 
-      <h2>what it can do</h2>
-      {policies && !policies.enabled && (
-        <p className="sub">
-          The control loop is not running, so nothing will happen — the robot
-          will say so rather than move.
-        </p>
-      )}
-      <p className="sub">
-        It moves when you tap. Give it room, and put it somewhere it can fall
-        without hitting anything.
-      </p>
-      {/* **A refusal that expires on its own.** `robot.do` says no while the
-          robot is on its way to its home pose, and from the wire that is
-          `accepted: false` and a sentence — indistinguishable from "press
-          Start", which stays true until somebody acts. `homed` is what the
-          protocol added so a client can wait instead of retrying blindly
-          through refusals that will never clear. */}
-      {policies?.homed === false && (
-        <p className="sub">
-          It is still getting to its home pose, so a skill would be refused.
-          A second, usually.
-        </p>
-      )}
-      {/* **Both lists, and the difference is the one that matters here.** The
-          table is what config added — anything downloaded from the Hub lands
-          in it — and those can be taken away again. `built_in` is what the
-          release ships and what the daemon drives itself; the robot refuses to
-          remove those, so no button offers to. */}
-      <ul className="rows">
-        {skills?.skills.map((k) => (
-          <li key={k.name}>
-            <button
-              className="row"
-              disabled={!!busy || policies?.homed === false}
-              onClick={() => void ask(k.name)}
-            >
-              <span className="row-main">{k.name}</span>
-              {/* Which policy it actually runs, for the same reason the slot
-                  list names one: two downloads both called `policy.onnx` are
-                  otherwise indistinguishable. */}
-              <span className="row-sub">
-                {busy === k.name
-                  ? 'off it goes…'
-                  : [
-                      k.duration ? `${k.duration} s` : null,
-                      k.overridden ? (k.path ? describe(k.path) : 'yours') : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-              </span>
-            </button>
-            {k.overridden && (
-              <button
-                className="quiet"
-                disabled={!!busy}
-                onClick={() => void forget(k.name)}
-              >
-                {busy === `forget ${k.name}` ? 'forgetting…' : 'forget it'}
-              </button>
-            )}
-          </li>
-        ))}
-        {skills?.built_in.map((name) => (
-          <li key={name}>
-            <button
-              className="row"
-              disabled={!!busy || policies?.homed === false}
-              onClick={() => void ask(name)}
-            >
-              <span className="row-main">{name}</span>
-              <span className="row-sub">
-                {busy === name ? 'off it goes…' : 'the robot’s own'}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {skills && skills.skills.length === 0 && skills.built_in.length === 0 && (
-        <p className="sub">
-          This robot has nothing to ask for yet. Find one below and add it.
-        </p>
-      )}
-      {said && <p className="sub">{said}</p>}
-
-      <h2>the official set</h2>
-      <button
-        disabled={!!busy}
-        onClick={() => void run('checking', policyCheck).then((r) => r && setOfficial(r))}
-      >
-        {busy === 'checking' ? 'looking…' : 'Check for a newer set'}
+      <button className="quiet" onClick={() => setView('setup')}>
+        gaits and updates ›
       </button>
-      {official && (
-        <p className="sub">
-          {official.unreachable
-            ? `Could not reach the Hub: ${official.unreachable}`
-            : official.available && official.available !== official.installed
-              ? `${official.available} is out; this robot has ${official.installed ?? 'none'}.`
-              : `Up to date on ${official.installed ?? 'none'}.`}
-        </p>
-      )}
-      {official && !official.unreachable && official.available !== official.installed && (
-        <button disabled={!!busy} onClick={() => void installOfficial()}>
-          {busy === 'installing' ? 'installing…' : `Install ${official.available}`}
-        </button>
-      )}
-      {/* **A set on disk is not a set the robot is walking with.** `reloaded`
-          is the daemon saying whether `robotd` picked it up, and false means
-          one restart behind — true, and not a failure, so it is said rather
-          than raised as an error. */}
-      {installed && (
-        <p className="sub">
-          {installed.reloaded
-            ? `Installed ${installed.installed}.`
-            : `Installed ${installed.installed}, but the robot is still walking with ${installed.previous ?? 'the set it had'} — it picks the new one up when it restarts.`}
-        </p>
-      )}
-
-      <h2>somebody else's</h2>
-      <input
-        value={query}
-        placeholder="search the Hub"
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <button
-        disabled={!!busy || query.trim().length === 0}
-        onClick={() =>
-          void run('searching', () => policySearch(query.trim())).then((r) => r && setHits(r.models))
-        }
-      >
-        {busy === 'searching' ? 'searching…' : 'Search'}
-      </button>
-
-      {/* **The question stands where the list stood.** A tap on a result
-          downloads it and asks which slot, and that question used to be
-          appended under every other result the search returned — which on a
-          phone is somewhere below the fold. The row went quiet for a second,
-          came back, and nothing on the screen had changed: a download that
-          worked was indistinguishable from a tap that did nothing. So the
-          question replaces the list, and `show()` scrolls to it. "Not now"
-          brings the list back, unchanged. */}
-      <div ref={stage}>
-        {error && <p className="error">{error}</p>}
-
-        {!fetched && hits?.length === 0 && <p className="sub">Nothing matched.</p>}
-        {!fetched && (
-          <ul className="rows">
-            {hits?.map((hit) => (
-              <li key={hit.id}>
-                <button className="row" disabled={!!busy} onClick={() => void choose(hit.id)}>
-                  <span className="row-main">{hit.id}</span>
-                  <span className="row-sub">
-                    {busy === hit.id ? (
-                      'downloading…'
-                    ) : (
-                      <>
-                        {hit.origin}
-                        {hit.likes !== null && ` · ${hit.likes} likes`}
-                        {hit.downloads !== null && ` · ${hit.downloads} downloads`}
-                      </>
-                    )}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {fetched && (
-          <div className="ask">
-            <h2>{fetched.name ?? fetched.repo}</h2>
-            <p className="row-sub">
-              {fetched.repo} at {fetched.revision}
-              {fetched.commit && ` (${fetched.commit.slice(0, 8)})`} · {fetched.origin}
-            </p>
-            {fetched.description && <p className="row-sub">{fetched.description}</p>}
-
-            {/* Where it belongs is the manifest's answer, not a question for
-                whoever downloaded it. `destinyOf` carries the reasoning. */}
-            {destiny?.as === 'driven' && (
-              <>
-                <p className="row-sub">{destiny.why}</p>
-                {policies?.slots.some((k) => k.slot === destiny.slot) ? (
-                  <button
-                    disabled={!!busy}
-                    onClick={() => void tryInSlot(destiny.slot, fetched.path)}
-                  >
-                    {busy === 'loading' ? 'putting it in…' : `Put it in ${destiny.slot}`}
-                  </button>
-                ) : (
-                  <p className="row-sub">
-                    This robot has no {destiny.slot} slot, so it has nowhere to go.
-                  </p>
-                )}
-              </>
-            )}
-
-            {destiny?.as === 'skill' && (
-              <>
-                <p className="row-sub">
-                  Add it and the robot gains something to be asked for. Nothing it
-                  walks with changes, and "forget it" up in the list takes it away
-                  again.
-                </p>
-                <input
-                  value={naming}
-                  placeholder="what to call it"
-                  onChange={(e) => setNaming(e.target.value)}
-                />
-                {/* A policy that ends itself brought its own length; one that
-                    holds until told otherwise has none, and something has to
-                    choose. Shown either way, because a few seconds of a policy
-                    nobody has seen yet is a decision worth being able to make
-                    before the robot makes it. */}
-                <input
-                  value={seconds}
-                  inputMode="decimal"
-                  placeholder="seconds"
-                  onChange={(e) => setSeconds(e.target.value)}
-                />
-                <p className="row-sub">
-                  {destiny.seconds === null
-                    ? 'It does not say how long it runs, so this is how long the robot will hold it.'
-                    : 'How long it runs, from the policy itself.'}
-                </p>
-                <button disabled={!!busy} onClick={() => void add(fetched)}>
-                  {busy === 'adding' ? 'adding…' : `Add ${naming.trim() || 'it'}`}
-                </button>
-
-                {/* The other half, kept quiet. A gait is what a slot is for, and
-                    this is the tap that used to be the only one on offer — which
-                    is how trying a bow came to mean evicting the roulade. It
-                    still persists, and it still says so. */}
-                <p className="row-sub">
-                  Or use it as a gait, in place of one the robot walks with. That
-                  sticks — it is what the robot boots into — and the list at the
-                  top of this screen puts it back.
-                </p>
-                <div className="slots">
-                  {policies?.slots.map((k) => (
-                    <button
-                      key={k.slot}
-                      className="quiet"
-                      disabled={!!busy}
-                      onClick={() => void tryInSlot(k.slot, fetched.path)}
-                    >
-                      {busy === 'loading' ? '…' : `use as ${k.slot}`}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {answer && <p className="row-sub">The robot says: {answer}</p>}
-
-            <button className="quiet" onClick={() => setFetched(null)}>
-              Not now
-            </button>
-          </div>
-        )}
-      </div>
     </>
   );
 }

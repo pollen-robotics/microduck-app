@@ -78,33 +78,6 @@ button:disabled {
   color: var(--dim);
 }
 
-/* **The way out, where a thumb already is.**
- *
- * A one-shot cannot be taken back once it is asked for: it runs for its
- * seconds, and if it is doing something alarming the person watching has that
- * long to act. So the stop is not something to go and find — it sits over the
- * bottom of the screen for as long as the policy is running, whatever has been
- * scrolled to, and it is never disabled. A stop that waits for another call to
- * finish is not a stop.
- *
- * Red because it is the one control on this screen that undoes what the robot
- * is doing, and deliberately bigger than the buttons that start things. */
-.stop {
-  position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: calc(env(safe-area-inset-bottom) + 16px);
-  z-index: 10;
-  width: auto;
-  max-width: 608px;
-  margin-inline: auto;
-  padding: 20px;
-  background: var(--bad);
-  color: #1a0a0a;
-  font-size: 18px;
-  box-shadow: 0 6px 24px rgb(0 0 0 / 45%);
-}
-
 .error {
   color: var(--bad);
   font-size: 13px;
@@ -347,6 +320,97 @@ nav button[aria-current='true'] {
   border: 1px solid var(--line);
   border-radius: 8px;
   color: var(--fg);
+}
+
+/* **The moves, as things to press.**
+ *
+ * Thumb-sized and square-ish because this is the one screen somebody who is
+ * not reading anything uses: a name, how long it runs, and nothing else to
+ * decide. Two columns at phone width, which keeps the names readable where
+ * three would truncate them.
+ */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin: 12px 0 20px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 104px;
+  padding: 12px 8px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.tile .what {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tile .how-long {
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+/* **The tile that is running is the stop.** The thing to press to end it is
+   the thing that started it, in the place the finger already went — no bar to
+   find, no label to read twice. Red, because it is the one tile that undoes
+   what the robot is doing, and never disabled: a stop that waits for another
+   call to finish is not a stop. */
+.tile.going {
+  background: var(--bad);
+  color: #1a0a0a;
+}
+
+.tile.going .what {
+  font-size: 18px;
+}
+
+/* Everything else while one runs. Flat rather than hidden: the robot can only
+   be doing one thing, and a tile that vanished would be a screen that jumps
+   under a thumb. */
+.tile:disabled {
+  background: #1b1f26;
+  color: var(--dim);
+}
+
+/* Adding one. Not a move, so it does not look like one. */
+.tile.plus {
+  background: none;
+  border: 1px dashed var(--line);
+  color: var(--dim);
+}
+
+/* Taking one away: the corner of a tile you added, and a question before it
+   happens — a policy forgotten by a mistap costs a trip back to the Hub. */
+.tile-wrap {
+  position: relative;
+  /* Flex so the tile fills the grid cell: a row with one wrapped tile and one
+     bare `＋` would otherwise be two different heights. */
+  display: flex;
+}
+
+.drop {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--dim);
+  font-size: 15px;
+  font-weight: 400;
 }
 
 /* A slot running something other than its default. */
