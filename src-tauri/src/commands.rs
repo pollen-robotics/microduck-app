@@ -14,7 +14,8 @@ use duck_ipc_proto::{
     InstalledRelease, IntentResult, LoadPolicyParams, LogEntry, LogParams, LogsParams, LogsResult,
     NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, PoliciesResult,
     PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
-    PolicySearchParams, PolicySearchResult, RunTranscript, SelectParams, ServiceUnit,
+    PolicyInstallResult, PolicySearchParams, PolicySearchResult, RunTranscript, SelectParams,
+    ServiceUnit,
     SetNameParams, SetNameResult, ShowParams, SkillsResult, SystemInfoResult, Target,
     MAX_LOG_LINES,
 };
@@ -710,12 +711,18 @@ pub async fn policy_check(session: State<'_, Session>) -> Result<PolicyCheckResu
 
 /// Install the official set. `None` means whatever `policy.check` calls newest,
 /// which saves a client making two calls to do the obvious thing.
+///
+/// **The reply is worth carrying up rather than dropping.** `reloaded` is the
+/// daemon saying whether `robotd` picked the new set up: false means the files
+/// are in place and the robot is still walking with the old ones, one restart
+/// behind. Reported as a success with no detail, that is a screen claiming a
+/// gait the robot is not running.
 #[tauri::command]
 pub async fn policy_install(
     version: Option<String>,
     session: State<'_, Session>,
-) -> Result<Value, String> {
-    result_of(
+) -> Result<PolicyInstallResult, String> {
+    typed(
         session
             .call(&Call::PolicyInstall(PolicyInstallParams { version }))
             .await?,

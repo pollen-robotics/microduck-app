@@ -346,6 +346,17 @@ export type PolicyCheck = {
   unreachable: string | null;
 };
 
+/** Mirrors `duck_ipc_proto::PolicyInstallResult`. **`reloaded` is the half a
+ *  client is tempted to drop**: false means the set is on disk and the robot is
+ *  still running the one before it, a restart away — which is exactly the case
+ *  where a screen that only says "done" is lying. */
+export type Installed = {
+  installed: string;
+  /** Absent on a first install. */
+  previous: string | null;
+  reloaded: boolean;
+};
+
 /** Mirrors `duck_ipc_proto::PolicyFetchResult`. Downloaded, not yet running. */
 export type Fetched = {
   path: string;
@@ -393,7 +404,7 @@ export const robotEnable = () => invoke<Intent>('robot_enable');
 export const robotPolicies = () => invoke<Policies>('robot_policies');
 export const policyCheck = () => invoke<PolicyCheck>('policy_check');
 export const policyInstall = (version?: string) =>
-  invoke<unknown>('policy_install', { version: version ?? null });
+  invoke<Installed>('policy_install', { version: version ?? null });
 export const policySearch = (query: string) =>
   invoke<{ models: PolicyHit[] }>('policy_search', { query });
 export const policyFetch = (repo: string, revision?: string) =>
