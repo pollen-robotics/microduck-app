@@ -15,9 +15,8 @@ use duck_ipc_proto::{
     NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, PoliciesResult,
     PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RunTranscript, SelectParams,
-    ServiceUnit,
-    SetNameParams, SetNameResult, ShowParams, SkillsResult, SystemInfoResult, Target,
-    MAX_LOG_LINES,
+    ServiceUnit, SetNameParams, SetNameResult, ShowParams, SkillNameParams, SkillParams,
+    SkillsResult, SystemInfoResult, Target, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -775,13 +774,24 @@ pub async fn policy_fetch(
 /// the swap, so this is what the robot boots into — not a try-until-reboot.
 /// That is deliberate and it is why the undo below exists as its own command
 /// rather than as advice.
+/// **A refusal comes back as a success.** `robot.loadPolicy` answers with an
+/// `IntentResult`, so "policies are disabled on this robot", "not an absolute
+/// path" and "already running it" are all `accepted: false` and a sentence in a
+/// perfectly good reply — not JSON-RPC errors. Returned untyped, they read as a
+/// call that worked, which is a screen closing the panel and refreshing to find
+/// nothing changed.
+///
+/// **And an accepted one has not happened yet.** The daemon writes the slot to
+/// config and then *queues* the swap for the control loop, which republishes
+/// the slots when it has done it. A `robot.policies` sent straight afterwards
+/// truthfully reports the old file. Waiting for it is the caller's job.
 #[tauri::command]
 pub async fn load_policy(
     slot: String,
     path: String,
     session: State<'_, Session>,
-) -> Result<Value, String> {
-    result_of(
+) -> Result<IntentResult, String> {
+    typed(
         session
             .call(&Call::RobotLoadPolicy(LoadPolicyParams {
                 slot: Some(slot),
@@ -793,8 +803,8 @@ pub async fn load_policy(
 
 /// Put one slot back to the mode's default.
 #[tauri::command]
-pub async fn reset_slot(slot: String, session: State<'_, Session>) -> Result<Value, String> {
-    result_of(
+pub async fn reset_slot(slot: String, session: State<'_, Session>) -> Result<IntentResult, String> {
+    typed(
         session
             .call(&Call::RobotLoadPolicy(LoadPolicyParams {
                 slot: Some(slot),
@@ -810,8 +820,8 @@ pub async fn reset_slot(slot: String, session: State<'_, Session>) -> Result<Val
 /// empty call, which makes the undo for an afternoon of experimenting exactly
 /// one tap with nothing to get right.
 #[tauri::command]
-pub async fn reset_all_policies(session: State<'_, Session>) -> Result<Value, String> {
-    result_of(
+pub async fn reset_all_policies(session: State<'_, Session>) -> Result<IntentResult, String> {
+    typed(
         session
             .call(&Call::RobotLoadPolicy(LoadPolicyParams::default()))
             .await?,
@@ -837,6 +847,47 @@ pub async fn reset_all_policies(session: State<'_, Session>) -> Result<Value, St
 #[tauri::command]
 pub async fn robot_skills(session: State<'_, Session>) -> Result<SkillsResult, String> {
     typed(session.call(&Call::RobotSkills).await?)
+}
+
+/// Add a downloaded policy to the skill table, or change one already in it.
+///
+/// **This is what a community policy is usually for, and the app had no way to
+/// say it.** `docs/policy-manifest.md` is explicit: an `episodic` policy whose
+/// command is constant *becomes a skill* — "every kick, the roulade, every
+/// community one-shot so far" — and a slot is for a `perpetual` gait. Offering
+/// only `robot.loadPolicy` meant the way to try a one-shot was to evict a gait
+/// the robot needed, which is both destructive and not what the policy is.
+///
+/// A skill is added rather than swapped in: nothing that was there stops
+/// working, `robot.do` gains a name, and [`remove_skill`] takes it away again.
+///
+/// The fields come from the manifest `policy.fetch` already read, so the
+/// caller has them without a second request. `duration` is the one the daemon
+/// insists on for a name it has not seen — a perpetual policy has no length of
+/// its own and something has to choose one.
+#[tauri::command]
+pub async fn set_skill(
+    skill: SkillParams,
+    session: State<'_, Session>,
+) -> Result<IntentResult, String> {
+    typed(session.call(&Call::RobotSetSkill(skill)).await?)
+}
+
+/// Take a skill back out of the table.
+///
+/// Only ever one this robot's config added: the daemon refuses to remove what
+/// the release ships, and `SkillParams::overridden` is how a client knows which
+/// is which before it offers the button.
+#[tauri::command]
+pub async fn remove_skill(
+    name: String,
+    session: State<'_, Session>,
+) -> Result<IntentResult, String> {
+    typed(
+        session
+            .call(&Call::RobotRemoveSkill(SkillNameParams { name }))
+            .await?,
+    )
 }
 
 /// Power the joints and stand the robot up.

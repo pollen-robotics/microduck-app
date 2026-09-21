@@ -327,6 +327,11 @@ export type Policies = {
    *  `robot.init`, a duck in its seat is held by the `sit_toggle` latch, which
    *  `init` argues with rather than winning (API v31). */
   sitting?: boolean | null;
+  /** Why the last change that named no slot failed — a reload or a whole-robot
+   *  reset. **A skill added or removed lands here**: `robot.setSkill` accepts
+   *  and then triggers a reload, so without reading this a client says a skill
+   *  was added and the person finds out it was not by pressing the button. */
+  change_error?: string | null;
 };
 
 /** Mirrors `duck_ipc_proto::PolicySearchHit`. */
@@ -357,7 +362,16 @@ export type Installed = {
   reloaded: boolean;
 };
 
-/** Mirrors `duck_ipc_proto::PolicyFetchResult`. Downloaded, not yet running. */
+/** Mirrors `duck_ipc_proto::PolicyFetchResult`. Downloaded, not yet running.
+ *
+ * **The manifest fields are what decide where it goes**, and `docs/policy-
+ * manifest.md` states the rule: `kind` says who ends the policy, and
+ * `command.encoding` says what the daemon feeds it. A constant-command
+ * `episodic` policy is a *skill* — added to the table, asked for by name. A
+ * `perpetual` one is a gait and belongs in a slot. A `phase` or `posture_flag`
+ * one is neither: the daemon drives it, and it belongs in the one slot built
+ * for it. Everything below rides on the fetch a client already makes, so
+ * nothing has to be asked of the person tapping. */
 export type Fetched = {
   path: string;
   repo: string;
@@ -367,6 +381,21 @@ export type Fetched = {
   origin: string;
   name: string | null;
   description: string | null;
+  /** `episodic`, `perpetual` or `scripted` — who supplies the ending. */
+  kind?: string | null;
+  /** Seconds it runs. Absent for a perpetual policy, which has no length of
+   *  its own: a caller wanting it as a one-shot has to choose one. */
+  duration_s?: number | null;
+  action_scale?: number | null;
+  /** Seconds a perpetual policy needs to get back to its idle command. */
+  unwind_s?: number | null;
+  /** The twist that means "stop" — what a skill unwinds to. */
+  idle?: [number, number, number] | null;
+  /** Absent or `constant` for the skill family, `phase` for a ground pick,
+   *  `posture_flag` for a sit↔stand. */
+  encoding?: string | null;
+  chain?: boolean;
+  schema_version?: number | null;
 };
 
 /** Mirrors `duck_ipc_proto::SkillParams`. The same shape read and written, so
@@ -374,8 +403,21 @@ export type Fetched = {
 export type Skill = {
   name: string;
   path?: string | null;
-  /** Seconds it runs. */
+  /** Seconds it runs. Required for a name this robot does not already have. */
   duration?: number | null;
+  /** The twist fed to the network while it runs. Absent is all zeros, which is
+   *  what most one-shots want. */
+  command?: [number, number, number] | null;
+  /** The twist driven on the way back, from the manifest's `command.idle`. */
+  unwind?: [number, number, number] | null;
+  unwind_s?: number | null;
+  chain?: boolean | null;
+  action_scale?: number | null;
+  gain_ratio?: number | null;
+  /** Read-only: config has an opinion about this one, rather than it being one
+   *  the release ships. **This is what says whether it may be removed** — the
+   *  daemon refuses to take a built-in out of the table. */
+  overridden?: boolean;
 };
 
 /** Mirrors `duck_ipc_proto::SkillsResult`. **Both lists matter**: `built_in`
@@ -410,11 +452,26 @@ export const policySearch = (query: string) =>
 export const policyFetch = (repo: string, revision?: string) =>
   invoke<Fetched>('policy_fetch', { repo, revision: revision ?? null });
 
-/** **Persists** — this is what the robot boots into, not a try-until-reboot. */
+/** **Persists** — this is what the robot boots into, not a try-until-reboot.
+ *
+ * Two things the reply carries that a caller must not throw away. A refusal is
+ * `accepted: false` and a sentence in a *successful* call, not an error. And an
+ * acceptance is a swap **queued**: the control loop republishes the slots when
+ * it has done it, so `robotPolicies()` sent straight afterwards honestly
+ * reports the old file. */
 export const loadPolicy = (slot: string, path: string) =>
-  invoke<unknown>('load_policy', { slot, path });
-export const resetSlot = (slot: string) => invoke<unknown>('reset_slot', { slot });
-export const resetAllPolicies = () => invoke<unknown>('reset_all_policies');
+  invoke<Intent>('load_policy', { slot, path });
+export const resetSlot = (slot: string) => invoke<Intent>('reset_slot', { slot });
+export const resetAllPolicies = () => invoke<Intent>('reset_all_policies');
+
+/** Add a downloaded policy to the table `robot.do` answers to, or change one.
+ *
+ * **Adding, not replacing.** A one-shot put in a slot evicts the gait that was
+ * there; put here it is simply another thing the robot can be asked to do. */
+export const setSkill = (skill: Skill) => invoke<Intent>('set_skill', { skill });
+
+/** Take one back out. Only ever one config added — `overridden` says which. */
+export const removeSkill = (name: string) => invoke<Intent>('remove_skill', { name });
 
 // ── teleop lines, built in Rust ──────────────────────────────────────────────
 //

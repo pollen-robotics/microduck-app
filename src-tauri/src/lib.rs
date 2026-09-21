@@ -85,6 +85,8 @@ pub fn run() {
             commands::reset_slot,
             commands::reset_all_policies,
             commands::robot_skills,
+            commands::set_skill,
+            commands::remove_skill,
             commands::robot_do,
             commands::robot_init,
             commands::robot_enable,

@@ -20,6 +20,24 @@
  * That is deliberate, and it is why "put it all back" is a button rather than
  * a paragraph: the protocol spells dropping every override as one call with no
  * parameters, so the undo for an afternoon of experimenting is one tap.
+ *
+ * **A downloaded policy is usually not a gait, and this screen used to insist
+ * it was.** `docs/policy-manifest.md` names the two shapes: a policy that ends
+ * itself, with a constant command, *becomes a skill* — "every kick, the
+ * roulade, every community one-shot so far" — while a slot is for a gait that
+ * holds until told otherwise. Offering only `robot.loadPolicy` meant the way
+ * to try a bow was to evict the gait sitting in `roulade`, which is
+ * destructive, confusing and not what the policy is for. `robot.setSkill`
+ * adds one instead, `robot.removeSkill` takes it away, and `overridden` on
+ * each entry is what says which ones may go. So the list of things the robot
+ * can do is something to collect rather than something to overwrite.
+ *
+ * **And nothing here may believe a change has happened because it was
+ * accepted.** Both calls write config and then queue a reload for the control
+ * loop, which republishes what is loaded once it has done it — a second or
+ * two, and a walk home. A read taken straight after an accepted change
+ * truthfully reports the state before it, which is exactly the "it said it
+ * worked and nothing changed" this screen used to show. `settle` waits.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -30,11 +48,13 @@ import {
   policyFetch,
   policyInstall,
   policySearch,
+  removeSkill,
   resetAllPolicies,
   resetSlot,
   robotDo,
   robotPolicies,
   robotSkills,
+  setSkill,
   type Fetched,
   type Installed,
   type Policies,
@@ -42,6 +62,60 @@ import {
   type PolicyHit,
   type Skills,
 } from '../robot/api';
+
+/** Where a downloaded policy belongs.
+ *
+ * **`docs/policy-manifest.md` decides this, and the app was not reading it.**
+ * The two axes are `kind` — who ends the policy — and `command.encoding` —
+ * what the daemon feeds it. A constant-command policy that ends itself is a
+ * *skill*: it is added to the table, asked for by name, and it takes nothing
+ * away. A `perpetual` one with no way back is a gait, and a gait is what a
+ * slot is for. A `phase` or `posture_flag` policy is neither — the daemon
+ * drives those itself, and each has exactly one slot built for it.
+ *
+ * Offering only the slot, as this screen did, made "try this bow" mean "evict
+ * the roulade", which is both destructive and not what the policy is.
+ */
+type Destiny =
+  | { as: 'skill'; seconds: number | null }
+  | { as: 'driven'; slot: string; why: string };
+
+function destinyOf(f: Fetched): Destiny {
+  switch (f.encoding) {
+    case 'phase':
+      return {
+        as: 'driven',
+        slot: 'ground_pick',
+        why: 'The robot has to drive this one through a cycle rather than hold a command, so it goes in the slot built for that.',
+      };
+    case 'posture_flag':
+      return {
+        as: 'driven',
+        slot: 'sitstand',
+        why: 'This one is a sit and a stand in one network, which the robot drives from its own flag, so it goes in the slot built for that.',
+      };
+    default:
+      // A policy that ends itself brings its own length. One that holds until
+      // told otherwise has none, so somebody has to choose — the manifest's
+      // unwind is how long it needs to get back, not how long to run it.
+      return { as: 'skill', seconds: f.duration_s ?? null };
+  }
+}
+
+/** A name to ask for it by. The repo's, tidied into something `robot.do`
+ *  answers to and a child would type — `RemiFabre/microduck-flamingo-cycle`
+ *  becomes `flamingo_cycle`. Shown in a field, because the person adding it
+ *  is the one who has to remember it. */
+function suggestName(f: Fetched): string {
+  const base = f.name ?? f.repo.split('/').pop() ?? 'policy';
+  return (
+    base
+      .toLowerCase()
+      .replace(/^microduck[-_]/, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'policy'
+  );
+}
 
 /** Which policy this is, in words worth reading.
  *
@@ -70,6 +144,16 @@ export default function Gaits() {
   const [hits, setHits] = useState<PolicyHit[] | null>(null);
   const [fetched, setFetched] = useState<Fetched | null>(null);
   const [installed, setInstalled] = useState<Installed | null>(null);
+  /** What the policy being added will be called, and how long it runs when its
+   *  manifest does not say. Both live here rather than in the panel so the
+   *  panel stays a plain render of what has been decided. */
+  const [naming, setNaming] = useState('');
+  /** What the robot said about the policy in the panel. Its own state rather
+   *  than `said`, which belongs beside the buttons in "what it can do": a
+   *  refusal shown a section away from the tap that earned it is the same
+   *  below-the-fold silence the panel itself was. */
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [seconds, setSeconds] = useState('3');
   const [skills, setSkills] = useState<Skills | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -102,17 +186,52 @@ export default function Gaits() {
     }
   }
 
+  /** Re-read until the robot has actually done it.
+   *
+   * **An accepted change has not happened yet**, and that is the whole reason
+   * this exists. `robot.loadPolicy` writes the slot into config and *queues*
+   * the swap; the control loop performs it, walks the robot home and then
+   * republishes the slots. `robot.setSkill` is the same shape — it accepts and
+   * triggers a reload. A read sent immediately afterwards honestly reports the
+   * state before the change, so the screen that made it showed the old file
+   * and looked like a tap that did nothing. It came right only when the app
+   * was backgrounded and resumed, because that is when it read again.
+   *
+   * So the app waits for the robot rather than asking once and believing the
+   * answer. It stops early on `change_error`, which is the daemon saying the
+   * reload failed — a true answer, and the one worth not waiting six seconds
+   * for.
+   */
+  async function settle(done: (p: Policies, s: Skills) => boolean) {
+    // Not a word a skill could be called: `busy` doubles as the name of the
+    // row that is working, and a skill named "waiting" would light up.
+    setBusy('waiting on the robot');
+    try {
+      for (let tries = 0; tries < 10; tries += 1) {
+        const [now, table] = [await robotPolicies(), await robotSkills()];
+        setPolicies(now);
+        setSkills(table);
+        if (done(now, table) || now.change_error) return;
+        await new Promise((wake) => setTimeout(wake, 400));
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   /** Ask for a skill. The robot moves if it says yes. */
   async function ask(name: string) {
     setBusy(name);
     setError(null);
     setSaid(null);
     try {
-      const answer = await robotDo(name);
+      const reply = await robotDo(name);
       // `accepted: false` is an answer rather than a failure — a control loop
       // that is not running, or a skill already under way. Worth showing as
       // the robot's own words rather than as an error.
-      setSaid(answer.accepted ? `${name} — off it goes` : (answer.reason ?? `${name} was refused`));
+      setSaid(reply.accepted ? `${name} — off it goes` : (reply.reason ?? `${name} was refused`));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -150,11 +269,82 @@ export default function Gaits() {
     );
   }
 
-  /** Download one, and ask which slot to try it in. */
+  /** Download one, and ask what to do with it. */
   async function choose(id: string) {
     const f = await run(id, () => policyFetch(id));
-    if (f) setFetched(f);
+    if (f) {
+      setFetched(f);
+      setAnswer(null);
+      setNaming(suggestName(f));
+      setSeconds(String(f.duration_s ?? 3));
+    }
     show();
+  }
+
+  /** Add it to what the robot can be asked to do.
+   *
+   * **The tap this screen was missing.** Nothing is evicted: the robot gains a
+   * name `robot.do` answers to, the gaits it walks with are untouched, and
+   * "forget it" in the list above takes it away again.
+   */
+  async function add(f: Fetched) {
+    const name = naming.trim();
+    const length = Number(seconds);
+    if (!name) return setError('It needs a name — that is what you will tap.');
+    if (!Number.isFinite(length) || length <= 0) {
+      return setError('How many seconds should it run for?');
+    }
+    setBusy('adding');
+    setError(null);
+    setAnswer(null);
+    try {
+      const reply = await setSkill({
+        name,
+        path: f.path,
+        duration: length,
+        // Straight off the manifest `policy.fetch` already read. `idle` is the
+        // twist that means "stop doing the thing", which is what the daemon
+        // drives on the way back out of a policy that does not end itself.
+        unwind: f.idle ?? undefined,
+        unwind_s: f.unwind_s ?? undefined,
+        chain: f.chain,
+        action_scale: f.action_scale ?? undefined,
+      });
+      if (!reply.accepted) {
+        // A refusal is the robot's words in a perfectly good reply, not a
+        // failure: a duration it will not take, a name it drives itself.
+        setAnswer(reply.reason ?? `${name} was refused`);
+        show();
+        return;
+      }
+      setFetched(null);
+      await settle((_, table) => table.skills.some((k) => k.name === name));
+    } catch (e) {
+      setError(String(e));
+      show();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Take one back out. Only offered on skills config added — the daemon
+   *  refuses to remove what the release ships, and `overridden` says which. */
+  async function forget(name: string) {
+    setBusy(`forget ${name}`);
+    setError(null);
+    setSaid(null);
+    try {
+      const reply = await removeSkill(name);
+      if (!reply.accepted) {
+        setSaid(reply.reason ?? `${name} was not removed`);
+        return;
+      }
+      await settle((_, table) => !table.skills.some((k) => k.name === name));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
   }
 
   /** Put a downloaded policy in a slot.
@@ -167,16 +357,22 @@ export default function Gaits() {
   async function tryInSlot(slot: string, path: string) {
     setBusy('loading');
     setError(null);
+    setAnswer(null);
     try {
-      await loadPolicy(slot, path);
+      const reply = await loadPolicy(slot, path);
+      if (!reply.accepted) {
+        setAnswer(reply.reason ?? `${slot} was refused`);
+        show();
+        return;
+      }
       setFetched(null);
+      await settle((now) => now.slots.some((k) => k.slot === slot && k.path === path));
     } catch (e) {
       setError(String(e));
       show();
     } finally {
       setBusy(null);
     }
-    await refresh();
   }
 
   /** Install the official set, then ask again what is installed.
@@ -194,12 +390,32 @@ export default function Gaits() {
     await refresh();
   }
 
-  // Both lists: the editable table, and the ones the daemon drives itself.
-  // A robot can do both and a client showing only the first hides half of it.
-  const askable = [
-    ...(skills?.skills.map((s) => s.name) ?? []),
-    ...(skills?.built_in ?? []),
-  ];
+  // What the policy in the panel is, decided once from its manifest rather
+  // than asked of whoever downloaded it.
+  const destiny = fetched && destinyOf(fetched);
+
+  /** Put one slot back to the mode's default, or every one of them. */
+  async function putBack(slot?: string) {
+    setBusy('resetting');
+    setError(null);
+    setSaid(null);
+    try {
+      const reply = await (slot ? resetSlot(slot) : resetAllPolicies());
+      if (!reply.accepted) {
+        setSaid(reply.reason ?? 'the robot did not put it back');
+        return;
+      }
+      await settle((now) =>
+        slot
+          ? !now.slots.some((k) => k.slot === slot && k.overridden)
+          : !now.slots.some((k) => k.overridden),
+      );
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   /** Stop it driving, or start it again.
    *
@@ -218,8 +434,8 @@ export default function Gaits() {
     setBusy('toggling');
     setError(null);
     try {
-      const answer = await robotEnable();
-      setDriving(answer.reason ?? (answer.accepted ? 'toggled' : 'refused'));
+      const reply = await robotEnable();
+      setDriving(reply.reason ?? (reply.accepted ? 'toggled' : 'refused'));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -235,6 +451,13 @@ export default function Gaits() {
           <strong>{policies.mode}</strong>
           {!policies.enabled && ' · the control loop is not running'}
         </p>
+      )}
+      {/* **A change the robot could not make.** A slot's own failure is on the
+          slot; this is for the ones that name none — a reload, a whole-robot
+          reset, and the reload adding or removing a skill triggers. The robot
+          kept what it had throughout, so it is said rather than raised. */}
+      {policies?.change_error && (
+        <p className="sub">The last change did not take: {policies.change_error}</p>
       )}
       <ul className="rows">
         {policies?.slots.map((s) => (
@@ -257,7 +480,7 @@ export default function Gaits() {
               <button
                 className="quiet"
                 disabled={!!busy}
-                onClick={() => void run('resetting', () => resetSlot(s.slot)).then(refresh)}
+                onClick={() => void putBack(s.slot)}
               >
                 put {s.slot} back
               </button>
@@ -267,10 +490,7 @@ export default function Gaits() {
       </ul>
 
       {policies?.slots.some((s) => s.overridden) && (
-        <button
-          disabled={!!busy}
-          onClick={() => void run('resetting', resetAllPolicies).then(refresh)}
-        >
+        <button disabled={!!busy} onClick={() => void putBack()}>
           Put everything back
         </button>
       )}
@@ -288,7 +508,7 @@ export default function Gaits() {
           : 'Stops it driving and sends it back to its home pose. Not an emergency stop — the robot’s own deadman is that, and it works whether or not this app is there.'}
       </p>
 
-      <h2>ask it to do something</h2>
+      <h2>what it can do</h2>
       {policies && !policies.enabled && (
         <p className="sub">
           The control loop is not running, so nothing will happen — the robot
@@ -311,19 +531,64 @@ export default function Gaits() {
           A second, usually.
         </p>
       )}
-      <div className="slots">
-        {askable.map((name) => (
-          <button
-            key={name}
-            disabled={!!busy || policies?.homed === false}
-            onClick={() => void ask(name)}
-          >
-            {busy === name ? '…' : name}
-          </button>
+      {/* **Both lists, and the difference is the one that matters here.** The
+          table is what config added — anything downloaded from the Hub lands
+          in it — and those can be taken away again. `built_in` is what the
+          release ships and what the daemon drives itself; the robot refuses to
+          remove those, so no button offers to. */}
+      <ul className="rows">
+        {skills?.skills.map((k) => (
+          <li key={k.name}>
+            <button
+              className="row"
+              disabled={!!busy || policies?.homed === false}
+              onClick={() => void ask(k.name)}
+            >
+              <span className="row-main">{k.name}</span>
+              {/* Which policy it actually runs, for the same reason the slot
+                  list names one: two downloads both called `policy.onnx` are
+                  otherwise indistinguishable. */}
+              <span className="row-sub">
+                {busy === k.name
+                  ? 'off it goes…'
+                  : [
+                      k.duration ? `${k.duration} s` : null,
+                      k.overridden ? (k.path ? describe(k.path) : 'yours') : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+              </span>
+            </button>
+            {k.overridden && (
+              <button
+                className="quiet"
+                disabled={!!busy}
+                onClick={() => void forget(k.name)}
+              >
+                {busy === `forget ${k.name}` ? 'forgetting…' : 'forget it'}
+              </button>
+            )}
+          </li>
         ))}
-      </div>
-      {askable.length === 0 && skills && (
-        <p className="sub">This robot has no skills configured.</p>
+        {skills?.built_in.map((name) => (
+          <li key={name}>
+            <button
+              className="row"
+              disabled={!!busy || policies?.homed === false}
+              onClick={() => void ask(name)}
+            >
+              <span className="row-main">{name}</span>
+              <span className="row-sub">
+                {busy === name ? 'off it goes…' : 'the robot’s own'}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {skills && skills.skills.length === 0 && skills.built_in.length === 0 && (
+        <p className="sub">
+          This robot has nothing to ask for yet. Find one below and add it.
+        </p>
       )}
       {said && <p className="sub">{said}</p>}
 
@@ -418,29 +683,85 @@ export default function Gaits() {
               {fetched.commit && ` (${fetched.commit.slice(0, 8)})`} · {fetched.origin}
             </p>
             {fetched.description && <p className="row-sub">{fetched.description}</p>}
-            <p className="row-sub">
-              It is on the robot but not running. Choose a slot to try it in — if
-              it will not load, the robot keeps the gait it already has, so the
-              worst case is that nothing happens.
-            </p>
-            <div className="slots">
-              {policies?.slots.map((s) => (
-                <button
-                  key={s.slot}
-                  className="quiet"
-                  disabled={!!busy}
-                  onClick={() => void tryInSlot(s.slot, fetched.path)}
-                >
-                  {busy === 'loading' ? '…' : `try in ${s.slot}`}
+
+            {/* Where it belongs is the manifest's answer, not a question for
+                whoever downloaded it. `destinyOf` carries the reasoning. */}
+            {destiny?.as === 'driven' && (
+              <>
+                <p className="row-sub">{destiny.why}</p>
+                {policies?.slots.some((k) => k.slot === destiny.slot) ? (
+                  <button
+                    disabled={!!busy}
+                    onClick={() => void tryInSlot(destiny.slot, fetched.path)}
+                  >
+                    {busy === 'loading' ? 'putting it in…' : `Put it in ${destiny.slot}`}
+                  </button>
+                ) : (
+                  <p className="row-sub">
+                    This robot has no {destiny.slot} slot, so it has nowhere to go.
+                  </p>
+                )}
+              </>
+            )}
+
+            {destiny?.as === 'skill' && (
+              <>
+                <p className="row-sub">
+                  Add it and the robot gains something to be asked for. Nothing it
+                  walks with changes, and "forget it" up in the list takes it away
+                  again.
+                </p>
+                <input
+                  value={naming}
+                  placeholder="what to call it"
+                  onChange={(e) => setNaming(e.target.value)}
+                />
+                {/* A policy that ends itself brought its own length; one that
+                    holds until told otherwise has none, and something has to
+                    choose. Shown either way, because a few seconds of a policy
+                    nobody has seen yet is a decision worth being able to make
+                    before the robot makes it. */}
+                <input
+                  value={seconds}
+                  inputMode="decimal"
+                  placeholder="seconds"
+                  onChange={(e) => setSeconds(e.target.value)}
+                />
+                <p className="row-sub">
+                  {destiny.seconds === null
+                    ? 'It does not say how long it runs, so this is how long the robot will hold it.'
+                    : 'How long it runs, from the policy itself.'}
+                </p>
+                <button disabled={!!busy} onClick={() => void add(fetched)}>
+                  {busy === 'adding' ? 'adding…' : `Add ${naming.trim() || 'it'}`}
                 </button>
-              ))}
-            </div>
-            <p className="row-sub">
-              This sticks: it is what the robot will boot into. The slot list at
-              the top of this screen names whatever is running and puts any of it
-              back, and "start / stop driving" there stops the robot now if a gait
-              turns out badly.
-            </p>
+
+                {/* The other half, kept quiet. A gait is what a slot is for, and
+                    this is the tap that used to be the only one on offer — which
+                    is how trying a bow came to mean evicting the roulade. It
+                    still persists, and it still says so. */}
+                <p className="row-sub">
+                  Or use it as a gait, in place of one the robot walks with. That
+                  sticks — it is what the robot boots into — and the list at the
+                  top of this screen puts it back.
+                </p>
+                <div className="slots">
+                  {policies?.slots.map((k) => (
+                    <button
+                      key={k.slot}
+                      className="quiet"
+                      disabled={!!busy}
+                      onClick={() => void tryInSlot(k.slot, fetched.path)}
+                    >
+                      {busy === 'loading' ? '…' : `use as ${k.slot}`}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {answer && <p className="row-sub">The robot says: {answer}</p>}
+
             <button className="quiet" onClick={() => setFetched(null)}>
               Not now
             </button>
