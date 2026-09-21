@@ -69,7 +69,46 @@ export type Health = {
    *
    * Absent off Linux, and on a kernel without thermal sysfs. */
   cpu_temp_c?: number | null;
+  /** **What the heat is costing**, which the temperature alone does not say.
+   *  Absent from a robot below API v33, and on a kernel with no `cpufreq`. */
+  cpu_throttle?: CpuThrottle | null;
 };
+
+/** Mirrors `duck_ipc_proto::CpuThrottle` — how hard the board is being clocked
+ *  down, and what it is being clocked down to.
+ *
+ * **Two readings of one thing, because either alone is half an answer**, and
+ * the daemon's own reasoning is worth keeping beside the code that renders it.
+ * The level is the thermal governor's own action, so it says *heat* is the
+ * cause — but it is an index into a frequency table, and "6 of 6" tells nobody
+ * what the robot lost. The ceiling is what it lost, in the units the board is
+ * specified in, but a low ceiling can also be a userspace policy rather than
+ * heat. Together they say both, and disagreeing — a level of 0 under a lowered
+ * ceiling — is itself the useful reading. */
+export type CpuThrottle = {
+  /** The cpufreq cooling device's current state: 0 is unthrottled. */
+  level: number;
+  /** The deepest state that device has, so `level` means something without the
+   *  reader knowing the board. Zero when no cooling device was found. */
+  max_level: number;
+  /** What the CPU may currently clock to, in kHz — `scaling_max_freq`, what it
+   *  is *allowed* to do rather than what it happens to be doing. */
+  khz: number;
+  /** What it could clock to cold, in kHz — `cpuinfo_max_freq`. */
+  max_khz: number;
+};
+
+/** Is anything holding the clock down?
+ *
+ * Either reading counts, and this mirrors `CpuThrottle::throttled` rather than
+ * deciding for itself: the governor having wound the level up is the ordinary
+ * case, and a ceiling below the hardware maximum with the level still at zero
+ * is the other one — somebody pinned it from userspace, which is worth seeing
+ * rather than hiding, because the thermal governor was not the one who did
+ * it. */
+export function throttled(t: CpuThrottle): boolean {
+  return t.level > 0 || (t.max_khz > 0 && t.khz < t.max_khz);
+}
 
 /** Mirrors `duck_ipc_proto::UnitState`. */
 export type UnitState = 'active' | 'restarting' | 'failed' | 'inactive';

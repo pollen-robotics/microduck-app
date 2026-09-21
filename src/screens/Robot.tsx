@@ -35,6 +35,7 @@ import {
   onLinkState,
   robotHealth,
   systemInfo,
+  throttled,
   type AccountStatus,
   type Health,
   type NetStatus,
@@ -134,6 +135,30 @@ export default function Robot() {
             <>
               <br />
               board {health.cpu_temp_c.toFixed(0)} °C
+            </>
+          )}
+          {/* **What the heat is costing**, which the temperature on its own
+              does not say: a board at 95 °C has already been cut to a fraction
+              of its clock, and a duck walking badly at that point is short of
+              CPU rather than short of policy.
+
+              Both numbers, because either alone is half an answer. The level
+              is the thermal governor's own action, so it says heat is the
+              cause — but it is an index into a frequency table and says
+              nothing about what was lost. The megahertz say what was lost, but
+              a low ceiling can be somebody's userspace policy instead of heat.
+              Shown together, and only when something is actually holding the
+              clock down: an unthrottled board has nothing to report. */}
+          {health.cpu_throttle && throttled(health.cpu_throttle) && (
+            <>
+              <br />
+              <span className="bad">
+                clocked down to {Math.round(health.cpu_throttle.khz / 1000)} MHz
+                {health.cpu_throttle.max_khz > 0 &&
+                  ` of ${Math.round(health.cpu_throttle.max_khz / 1000)}`}
+              </span>
+              {health.cpu_throttle.max_level > 0 &&
+                ` · governor at ${health.cpu_throttle.level} of ${health.cpu_throttle.max_level}`}
             </>
           )}
         </p>

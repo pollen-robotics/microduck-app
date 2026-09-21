@@ -135,7 +135,7 @@ something touched once.
 | tab | what it is |
 |---|---|
 | `play` | Stand it up, start it driving, then a tile per move — the running one is the stop. `＋` searches the Hub and adds what it finds; `drive it` opens the video and the stick |
-| `robot` | Is it well: health, battery, servo temperatures, uptime, the network it is on, who it belongs to. Facts, with no knobs on them |
+| `robot` | Is it well: health, battery, servo *and* board temperatures, whether the heat has clocked the board down, uptime, the network it is on, who it belongs to. Facts, with no knobs on them |
 | `set up` | A menu of the things done once, each opening its own screen: wifi, account, software, gaits (what it walks with, and the official set), its name, daemons and restarting, logs |
 
 **This app needs a robot on 0.14 or newer** (`API_VERSION` 31). It says so and
