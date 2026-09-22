@@ -10,10 +10,16 @@
 # anything anybody wrote here.
 name: ci
 
+# **And on a published release**, which is not a third kind of push but the
+# same checks run against the thing being handed out. It is also what puts the
+# APK on the release — see the step at the bottom of the `android` job. iOS is
+# `testflight.yml`'s, which the same event starts.
 on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
 
 # Warnings are errors, the same as the daemon repo. The alternative is a lint
 # nobody reads and a clippy run that means nothing.
@@ -142,3 +148,43 @@ jobs:
           name: microduck-debug-apk
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
+
+      # **The Android half of "the build went out".** iOS has TestFlight; here
+      # the answer is a file, and until now the only copy of that file was the
+      # artifact above — called the same thing on every run, carrying no
+      # version, and gone after ninety days. A release is where somebody looks
+      # for "the APK for v0.2.0", so on a release that is where it goes:
+      # permanent, named, and reachable with `gh release download`.
+      #
+      # **Named after the release rather than after `tauri.conf.json`**, though
+      # the two say the same thing. The asset belongs to the release it hangs
+      # on, and making them agree is `testflight.yml`'s job — its guard refuses
+      # a tag that disagrees with the version, loudly, before anything is
+      # built. Reading the config here as well would put one rule in two files
+      # and let them drift.
+      #
+      # `-debug` is in the name because it is true and because it is the thing
+      # somebody needs to know later: a debug-signed APK cannot go to Play and
+      # cannot be upgraded in place by a differently-signed build, so the day
+      # this repo gets a release key, testers uninstall first. That trade is
+      # argued above; the filename is not the place to quietly drop it.
+      #
+      # `--clobber` so re-running the job replaces the asset rather than
+      # failing on one that is already there.
+      - name: Attach the APK to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=src-tauri/gen/android/app/build/outputs/apk
+          found=$(find "$out" -name '*.apk')
+          count=$(printf '%s\n' "$found" | grep -c . || true)
+          if [ "$count" != "1" ]; then
+            echo "::error::expected one APK under $out, found $count"
+            printf '%s\n' "$found"
+            exit 1
+          fi
+          named="microduck-${GITHUB_REF_NAME#v}-arm64-debug.apk"
+          cp "$found" "$named"
+          gh release upload "$GITHUB_REF_NAME" "$named" --clobber
+          echo "attached $named to $GITHUB_REF_NAME"

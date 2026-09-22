@@ -144,6 +144,27 @@ send them the file. It installs by tapping it, once their phone is set to allow
 that. This is the reason the Android job exists: iOS needs TestFlight and an
 Apple account to reach another person's phone, and Android needs a file.
 
+**On a release the APK is attached to it**, which is the Android half of the
+same event that sends iOS to TestFlight:
+
+```bash
+gh release download v0.2.0 --pattern '*.apk'
+```
+
+The artifact above is still there for every other commit, but it is called the
+same thing on every run, carries no version and expires after ninety days. A
+release asset is permanent and says which build it is — which is what somebody
+asking for "the APK for v0.2.0" actually needs. It is named after the release
+rather than after `tauri.conf.json`, because keeping those two in step is
+`testflight.yml`'s guard and one rule in two files would drift.
+
+`-debug` stays in the filename because it is true and because of what it costs
+later: a debug-signed APK cannot go to Play, and cannot be upgraded in place by
+a differently-signed build. The day this repo gets a release key, testers
+uninstall first. Debug-signed is still the right trade for "try this and tell me
+what breaks" — a release key is a decision to make when there is something to
+release, not a secret to add now.
+
 arm64 only, which is every Android phone since about 2017 — and `minSdkVersion`
 is 26, from the same year, so the other ABIs would be weight nobody installs.
 
