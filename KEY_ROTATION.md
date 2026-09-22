@@ -195,14 +195,34 @@ something read out of the key.
 **This key signs as well as uploads, so revoking it stops the build and not
 just the delivery.** `tauri ios build` reads the same three variables, and
 finding them changes what it does: build and archive skip codesigning, and the
-export signs with `-allowProvisioningUpdates` and these credentials. The other
-path does not work on the runner at all — Tauri sets
-`PROVISIONING_PROFILE_SPECIFIER` to the profile's UUID and Xcode 26.6 resolves
-that setting by name only, so every input is correct and the build still fails
-with `"microduck-app_iOS" requires a provisioning profile`. Xcode 27 accepts
-either form, so a Mac that signs happily proves nothing about CI. If a rotation
-ever leaves the API key out, that error is what you will see, and the
-certificate will not be the thing that is wrong.
+export signs with `-allowProvisioningUpdates` and these credentials.
+
+The other path — manual signing from `IOS_CERTIFICATE` and
+`IOS_MOBILE_PROVISION` alone — does not work with this CLI at all, on any
+machine. Tauri edits `project.pbxproj` to add the signing settings and puts
+`PROVISIONING_PROFILE_SPECIFIER` *outside* the target's `buildSettings`, past
+its closing brace:
+
+```
+    VALID_ARCHS = arm64;
+    CODE_SIGN_STYLE = Manual;
+  };
+    PROVISIONING_PROFILE_SPECIFIER = "47abdcb0-…";
+  name = debug;
+```
+
+Xcode does not read it there, so the target has no profile and the build stops
+with `"microduck-app_iOS" requires a provisioning profile` — while the
+certificate, the profile, the team and the identifier are all correct and all
+check out individually. That is the trap: every test you would run to find the
+cause comes back clean. Upstream as
+[tauri-apps/tauri#14462](https://github.com/tauri-apps/tauri/issues/14462),
+open since November 2025, along with
+[#15740](https://github.com/tauri-apps/tauri/issues/15740) and
+[#15741](https://github.com/tauri-apps/tauri/issues/15741) on the same helper.
+
+So if a rotation ever leaves the API key out, that error is what you will see,
+and the certificate is not what is wrong.
 
 Revoke the old key only once a run has succeeded on the new one.
 
