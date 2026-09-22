@@ -199,12 +199,11 @@ async fn permission_ready() -> Result<(), String> {
         .map_err(|e| format!("could not ask for Bluetooth permission: {e}"))?
         .map_err(|e| format!("could not ask for Bluetooth permission: {e}"))?;
     if granted {
-        Ok(())
-    } else {
-        Err("microduck needs the Nearby devices permission to find your robot. \
-             Its settings page is open — grant it there, then scan again."
-            .into())
+        return Ok(());
     }
+    let refused = "microduck needs the Nearby devices permission to find your robot. \
+                   Its settings page is open — grant it there, then scan again.";
+    Err(refused.into())
 }
 
 /// Wait for the radio, and say so when it is off rather than reporting silence.
