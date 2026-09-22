@@ -1,0 +1,91 @@
+# **The only way the app reaches a phone that is not plugged into a Mac.**
+#
+# `ci.yml` is about what has to hold before anything is pushed, and this is not
+# that: it produces an artefact somebody outside this repo installs. Android's
+# answer is a debug APK you send as a file; iOS has no such thing, and the price
+# of that is this job, an Apple account and a build that goes through Apple.
+#
+# **Manual, deliberately.** Every upload burns a build number, App Store Connect
+# processes each one, and an external tester's first build waits on review. A
+# job that ran on every push would spend all of that on commits nobody asked to
+# try. Trigger it from the Actions tab, or:
+#
+#   gh workflow run testflight.yml
+#
+# The build number is the run number, which only ever goes up — App Store
+# Connect refuses a repeat, and `version` in `tauri.conf.json` is the one that
+# people read.
+name: testflight
+
+on:
+  workflow_dispatch:
+
+env:
+  RUSTFLAGS: -D warnings
+  CARGO_TERM_COLOR: always
+
+jobs:
+  upload:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # `gen/apple` is generated, gitignored and regenerated from
+      # `tauri.conf.json` — the team, the frameworks and the identifier are
+      # baked into the Xcode project at this point and nowhere else.
+      - run: npm run tauri ios init
+
+      # **The CLI does the signing itself from these three.** It imports the
+      # certificate into a keychain it makes, installs the profile, and switches
+      # the project to manual signing — there is no `security create-keychain`
+      # dance to write here, and adding one would fight it. Setting the
+      # certificate without the profile is the one combination it warns about
+      # and then fails on, so the three travel together or not at all.
+      - name: Build and sign
+        env:
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+        run: npm run tauri ios build -- --export-method app-store-connect --build-number ${{ github.run_number }}
+
+      # `tauri ios build` stops at the IPA; it has no upload of its own. altool
+      # wants the key as a file named after its own id, in a directory it is
+      # told about rather than guesses at — the four paths it searches by
+      # default are all in a home directory this job should not be writing to.
+      - name: Upload to App Store Connect
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          KEYS="$RUNNER_TEMP/private_keys"
+          mkdir -p "$KEYS"
+          echo "$APPLE_API_KEY_P8" | base64 -d > "$KEYS/AuthKey_$APPLE_API_KEY.p8"
+          export API_PRIVATE_KEYS_DIR="$KEYS"
+          xcrun altool --upload-app -t ios \
+            -f src-tauri/gen/apple/build/arm64/microduck.ipa \
+            --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
+
+      # The signed IPA, so a failed upload does not mean a rebuild — and so
+      # there is something to look at when App Store Connect rejects one.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: microduck-ipa
+          path: src-tauri/gen/apple/build/arm64/*.ipa
+          if-no-files-found: warn
