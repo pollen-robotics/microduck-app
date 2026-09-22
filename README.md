@@ -102,6 +102,11 @@ whole reason the Android job uploads an APK: there is no file to send here.
 Connect wants `com.pollen-robotics.microduck` registered against it, and
 every upload needs a `--build-number` above the last.
 
+CI does all of that: `gh workflow run testflight.yml` builds, signs and
+uploads. It is manual because every upload burns a build number Apple will not
+take twice. The six secrets it signs with, when they expire and how to replace
+one are in [`KEY_ROTATION.md`](KEY_ROTATION.md).
+
 
 ## Android
 
