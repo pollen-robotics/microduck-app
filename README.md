@@ -99,7 +99,7 @@ free Apple account gives.
 **To reach somebody else's iPhone it has to be TestFlight**, and that is the
 whole reason the Android job uploads an APK: there is no file to send here.
 `--export-method app-store-connect` produces the build to upload, App Store
-Connect wants `com.pollenrobotics.microduck.app` registered against it, and
+Connect wants `com.pollen-robotics.microduck` registered against it, and
 every upload needs a `--build-number` above the last.
 
 
