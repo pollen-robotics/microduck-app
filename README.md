@@ -164,7 +164,7 @@ something touched once.
 
 | tab | what it is |
 |---|---|
-| `play` | Stand it up, start it driving, then a tile per move — the running one is the stop. `＋` is the Hub's catalogue, with a clip of each move being done; `drive it` opens the video and the stick |
+| `play` | Stand it up, start it driving, then a tile per move — the running one is the stop. `＋` is the Hub's catalogue, with a clip of each move being done; `drive it` opens the video and the stick, and is also where the servos are rebooted |
 | `robot` | Is it well: health, battery, servo *and* board temperatures, whether the heat has clocked the board down, uptime, the network it is on, who it belongs to. Facts, with no knobs on them |
 | `set up` | A menu of the things done once, each opening its own screen: wifi, account, software, gaits (what it walks with, and the official set), its name, daemons and restarting, logs |
 
@@ -184,6 +184,18 @@ address to use from `net.status` over the radio. The protocol is the daemon's
 on both: even the twists sent down WebRTC's datachannel are built in
 `src-tauri/src/teleop.rs` from `duck-ipc-proto`, so the webview moves bytes it
 did not compose.
+
+**Rebooting the servos is on the drive screen, and that is the argument
+rather than a filing decision.** A servo that has overloaded, overheated or
+been shocked latches its own torque off and stays that way until it is
+power-cycled, so a duck with one tripped leg stands up on the others and no
+amount of reading the health screen fixes it. `robot.rebootMotors` is the way
+back without opening the robot — but it cuts torque on every joint first, so a
+standing robot drops. `btd` refuses it over Bluetooth for exactly that reason,
+beside `robot.relax`: a button whose failure mode is the floor. `mediad`
+permits it on the datachannel because the peer holding that session has the
+camera, which is the condition BLE could not meet. So it lives where the video
+is, behind a question, and says the robot will drop before it asks.
 
 The app opens on the robot it was last used with. The **serial** is the
 identity — it is the only handle that survives both a rename and a change of

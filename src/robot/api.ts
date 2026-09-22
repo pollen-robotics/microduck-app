@@ -621,6 +621,35 @@ export type VideoInfo = {
   rotate: number;
 };
 
+/** The id `robot.rebootMotors`'s answer comes back under — `teleop.rs`'s
+ *  `REBOOT_MOTORS_ID`, mirrored here rather than derived because the answer
+ *  has to be recognised by *id*: an `Intent` is two optional fields, and
+ *  nothing about the shape of `{"accepted": true}` tells it apart from the
+ *  next call's answer the way `media.video`'s `rotate` does. A test in
+ *  `teleop.rs` pins the number so the two cannot drift. */
+export const REBOOT_MOTORS_ID = 3;
+
+/** **Reboot the servos** — the way back from a joint in latched hardware error
+ *  without taking the battery out.
+ *
+ * An overload, an overheat or an electrical shock latches inside the servo and
+ * holds its torque off until it is power-cycled; nothing else this app can
+ * send clears it, and until it is cleared `robot.init` stands the robot up
+ * with a dead joint in it.
+ *
+ * **Only on this transport, and that is the point rather than an accident.**
+ * `btd` refuses it over BLE beside `robot.relax` — a servo bus cycled while
+ * the robot is standing is a button whose failure mode is the floor. `mediad`
+ * permits it because a peer holding this session has the camera, so whoever
+ * presses it is looking at the robot. A screen offering it without the video
+ * would be asking for the refusal back.
+ *
+ * **The robot ends up limp.** Torque goes off on every joint first, and it is
+ * still off when the servos come back, so it has to be stood up again
+ * afterwards. Whoever presses it should be holding the robot or have it lying
+ * down. */
+export const rebootMotorsLine = () => invoke<string>('teleop_reboot_motors');
+
 export const headLine = (
   neck_pitch: number,
   head_pitch: number,
