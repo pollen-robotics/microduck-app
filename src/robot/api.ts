@@ -510,6 +510,24 @@ export const robotDo = (skill: string) => invoke<Intent>('robot_do', { skill });
 /** Power the joints and stand up. The call everything else waits on. */
 export const robotInit = () => invoke<unknown>('robot_init');
 
+/** **Reboot the servos** — the way back from one that has tripped.
+ *
+ * A servo that has latched an overload, an overheat or an electrical shock
+ * holds its own torque off until it is power-cycled. Nothing else this app can
+ * send clears it, so a duck with one tripped joint stands up on the others,
+ * `robot.health` names the joint in its reason, and [`robotInit`] does nothing
+ * but fail the same way. Until `btd` routed this, the way out was ssh or the
+ * battery.
+ *
+ * **Torque comes off every joint before the bus is cycled**, so a robot that is
+ * standing will drop — which is the one thing the screen offering this has to
+ * say before it asks. `accepted` means the intent was taken, *not* that the
+ * servos are back: the robot is limp afterwards and [`robotInit`] stands it up.
+ *
+ * A robot whose `btd` predates the route refuses it by name — "not available
+ * over Bluetooth" — rather than failing obscurely. */
+export const rebootMotors = () => invoke<Intent>('robot_reboot_motors');
+
 /** Start the policy driving, or stop it — the *second* half of what the pad's
  *  Start button does. Always a toggle: the robot owns the state and names the
  *  one it ended in, because a belief held here drifts the moment anything else
@@ -620,35 +638,6 @@ export type VideoInfo = {
   /** Degrees clockwise the camera is mounted from upright. */
   rotate: number;
 };
-
-/** The id `robot.rebootMotors`'s answer comes back under — `teleop.rs`'s
- *  `REBOOT_MOTORS_ID`, mirrored here rather than derived because the answer
- *  has to be recognised by *id*: an `Intent` is two optional fields, and
- *  nothing about the shape of `{"accepted": true}` tells it apart from the
- *  next call's answer the way `media.video`'s `rotate` does. A test in
- *  `teleop.rs` pins the number so the two cannot drift. */
-export const REBOOT_MOTORS_ID = 3;
-
-/** **Reboot the servos** — the way back from a joint in latched hardware error
- *  without taking the battery out.
- *
- * An overload, an overheat or an electrical shock latches inside the servo and
- * holds its torque off until it is power-cycled; nothing else this app can
- * send clears it, and until it is cleared `robot.init` stands the robot up
- * with a dead joint in it.
- *
- * **Only on this transport, and that is the point rather than an accident.**
- * `btd` refuses it over BLE beside `robot.relax` — a servo bus cycled while
- * the robot is standing is a button whose failure mode is the floor. `mediad`
- * permits it because a peer holding this session has the camera, so whoever
- * presses it is looking at the robot. A screen offering it without the video
- * would be asking for the refusal back.
- *
- * **The robot ends up limp.** Torque goes off on every joint first, and it is
- * still off when the servos come back, so it has to be stood up again
- * afterwards. Whoever presses it should be holding the robot or have it lying
- * down. */
-export const rebootMotorsLine = () => invoke<string>('teleop_reboot_motors');
 
 export const headLine = (
   neck_pitch: number,

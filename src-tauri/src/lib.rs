@@ -90,6 +90,7 @@ pub fn run() {
             commands::remove_skill,
             commands::robot_do,
             commands::robot_init,
+            commands::robot_reboot_motors,
             commands::robot_enable,
             commands::robot_greeting,
             commands::update_select,
@@ -101,7 +102,6 @@ pub fn run() {
             teleop::teleop_look,
             teleop::teleop_subscribe,
             teleop::teleop_video,
-            teleop::teleop_reboot_motors,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

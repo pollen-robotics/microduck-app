@@ -164,7 +164,7 @@ something touched once.
 
 | tab | what it is |
 |---|---|
-| `play` | Stand it up, start it driving, then a tile per move — the running one is the stop. `＋` is the Hub's catalogue, with a clip of each move being done; `drive it` opens the video and the stick, and is also where the servos are rebooted |
+| `play` | Stand it up, start it driving, then a tile per move — the running one is the stop. Rebooting the servos is under those two, for the robot where standing up keeps failing. `＋` is the Hub's catalogue, with a clip of each move being done; `drive it` opens the video and the stick |
 | `robot` | Is it well: health, battery, servo *and* board temperatures, whether the heat has clocked the board down, uptime, the network it is on, who it belongs to. Facts, with no knobs on them |
 | `set up` | A menu of the things done once, each opening its own screen: wifi, account, software, gaits (what it walks with, and the official set), its name, daemons and restarting, logs |
 
@@ -185,17 +185,21 @@ on both: even the twists sent down WebRTC's datachannel are built in
 `src-tauri/src/teleop.rs` from `duck-ipc-proto`, so the webview moves bytes it
 did not compose.
 
-**Rebooting the servos is on the drive screen, and that is the argument
-rather than a filing decision.** A servo that has overloaded, overheated or
-been shocked latches its own torque off and stays that way until it is
-power-cycled, so a duck with one tripped leg stands up on the others and no
-amount of reading the health screen fixes it. `robot.rebootMotors` is the way
-back without opening the robot — but it cuts torque on every joint first, so a
-standing robot drops. `btd` refuses it over Bluetooth for exactly that reason,
-beside `robot.relax`: a button whose failure mode is the floor. `mediad`
-permits it on the datachannel because the peer holding that session has the
-camera, which is the condition BLE could not meet. So it lives where the video
-is, behind a question, and says the robot will drop before it asks.
+**Rebooting the servos is on `play`, under the button it exists to unblock.**
+A servo that has latched an overload, an overheat or an electrical shock holds
+its own torque off until it is power-cycled, so the duck stands up on the
+joints that still work and "stand it up" fails the same way every time it is
+pressed. `robot.health` names the joint on the `robot` tab; until `btd` routed
+`robot.rebootMotors`, naming it was all the app could do and the way out was
+ssh or the battery. It is small, recessed, and asks before it acts, because the
+hazard is real for the robot that *is* standing: torque comes off every joint
+before the bus is cycled.
+
+`robot.relax` stays refused over the radio and the asymmetry is the point —
+relaxing a robot that is holding itself up *produces* that fall, while
+rebooting a latched servo recovers one that stopped holding itself some time
+ago. A robot whose `btd` predates the route refuses by name, "not available
+over Bluetooth", which is what the screen shows.
 
 The app opens on the robot it was last used with. The **serial** is the
 identity — it is the only handle that survives both a rename and a change of

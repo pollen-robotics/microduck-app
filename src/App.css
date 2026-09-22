@@ -201,11 +201,11 @@ button.quiet {
   padding-top: 0;
 }
 
-/* The one button in the app whose failure mode is the floor — the servo
-   reboot, which cuts torque before it cycles the bus. Red rather than the
-   default blue because every other button here can be undone by pressing it
-   again, and this one drops a standing robot. The same pair as `.mini.bad`,
-   which asks the other destructive question. */
+/* The one button in the app whose hazard is the floor: the servo reboot, which
+   cuts torque on every joint before it cycles the bus. Red rather than the
+   default blue because everything blue here can be undone by pressing it
+   again, and this one drops a robot that is standing. The same pair of colours
+   as `.mini.bad`, which asks the other destructive question. */
 button.danger {
   background: var(--bad);
   color: #1a0a0a;

@@ -14,9 +14,9 @@ use duck_ipc_proto::{
     InstalledRelease, IntentResult, LoadPolicyParams, LogEntry, LogParams, LogsParams, LogsResult,
     NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, PoliciesResult,
     PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
-    PolicyInstallResult, PolicySearchParams, PolicySearchResult, RunTranscript, SelectParams,
-    ServiceUnit, SetNameParams, SetNameResult, ShowParams, SkillNameParams, SkillParams,
-    SkillsResult, SystemInfoResult, Target, MAX_LOG_LINES,
+    PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, RunTranscript,
+    SelectParams, ServiceUnit, SetNameParams, SetNameResult, ShowParams, SkillNameParams,
+    SkillParams, SkillsResult, SystemInfoResult, Target, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -905,6 +905,56 @@ pub async fn remove_skill(
 #[tauri::command]
 pub async fn robot_init(session: State<'_, Session>) -> Result<Value, String> {
     result_of(session.call(&Call::RobotInit).await?)
+}
+
+/// Reboot the servos, which is the way back from one that has tripped.
+///
+/// **The call that makes [`robot_init`] able to work.** A servo that has
+/// latched an overload, an overheat or an electrical shock holds its own torque
+/// off until it is power-cycled, and nothing else this app can send clears it —
+/// so a duck with one tripped joint stands up on the others, `robot.health`
+/// names the joint in its reason, and standing it up again does nothing but
+/// fail the same way. Before this was routed the way out was ssh, or the
+/// battery.
+///
+/// **It was refused over this transport until `btd` was asked to think again**,
+/// beside `robot.relax`, on the reading that cycling the servo bus while the
+/// robot is standing is the same fall by another route. `route.rs` now carries
+/// the correction and it is worth keeping here too, because it is what decides
+/// that this is a phone's call to make: that is true of the instruction and
+/// wrong about the situation it is used in — a servo that has latched is
+/// holding nothing already, so the call was refused exactly when the robot is
+/// on the floor with a dead joint and there is nothing left to fall.
+///
+/// `relax` stays refused, and the asymmetry is the point: its only outcome is a
+/// robot that was holding itself up and now is not, while this recovers one
+/// that stopped holding itself some time ago.
+///
+/// **The hazard is real for the robot that *is* standing, and the screen above
+/// has to state it**: torque comes off every joint before the bus is cycled.
+/// The reply is `accepted`, which says the intent was taken and *not* that the
+/// servos are back — the robot is limp afterwards, and [`robot_init`] is what
+/// brings it up.
+///
+/// **Every servo, with no way to name some.** `RebootMotorsParams::default()`
+/// is an empty list, which the daemon reads as all of them — what `padd`'s
+/// D-pad and `duckctl reboot-motors` with no ids both send. A phone is not
+/// where somebody knows it is servo 11, and it would buy nothing if it were:
+/// torque goes off on every joint either way, so rebooting one leg leaves the
+/// robot just as limp with the other latched servo still latched.
+///
+/// **A robot older than that route refuses it and says so.** No `API_VERSION`
+/// moved — no method and no parameter shape changed, only which transport may
+/// carry one — so there is nothing to gate on, and nothing worth gating: the
+/// refusal names itself ("not available over Bluetooth"), which is the case
+/// [`result_of`] surfaces verbatim rather than flattening.
+#[tauri::command]
+pub async fn robot_reboot_motors(session: State<'_, Session>) -> Result<IntentResult, String> {
+    typed(
+        session
+            .call(&Call::RobotRebootMotors(RebootMotorsParams::default()))
+            .await?,
+    )
 }
 
 /// Start the policy driving, or stop it.

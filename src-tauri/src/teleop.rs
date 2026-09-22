@@ -23,9 +23,7 @@
 //! commands still use `Request::call` — "refused, and here is why" is an answer
 //! the caller needs.
 
-use duck_ipc_proto::{
-    Call, HeadParams, Id, LookParams, MoveParams, RebootMotorsParams, Request, SubscribeParams,
-};
+use duck_ipc_proto::{Call, HeadParams, Id, LookParams, MoveParams, Request, SubscribeParams};
 
 /// Serialise a notification, or say why it could not be.
 ///
@@ -79,48 +77,6 @@ pub fn teleop_head(
         head_yaw,
         head_roll,
     }))
-}
-
-/// The id `robot.rebootMotors`'s answer comes back under. Fixed like the two
-/// below, and for the same reason: there is one of these at a time and nothing
-/// is queued behind it.
-pub const REBOOT_MOTORS_ID: u64 = 3;
-
-/// Reboot the servos, clearing a latched hardware error without pulling the
-/// battery.
-///
-/// **What it is for**: an overload, an overheat or an electrical shock latches
-/// in the servo and holds torque off until the servo is power-cycled. Until
-/// that is cleared, `robot.init` stands up a robot with a dead joint in it and
-/// nothing on the health screen fixes it — the way out was to open the duck.
-///
-/// **Why it is here and not in `commands.rs` with `robot.init`**: `btd`
-/// refuses it over the radio, in the same arm as `robot.relax` and for the
-/// same stated reason — "a servo bus cycled while the robot is standing is the
-/// same fall by another route", a button whose failure mode is the floor.
-/// `mediad` permits it, and its route says why in as many words: the peer
-/// holding this session has the camera, so the condition BLE could not
-/// meet — that whoever pressed it is looking at the robot — is met here rather
-/// than waived. This command exists on this transport because that is the
-/// transport it is allowed on.
-///
-/// **A call, not a notification.** The proto calls it discrete, and unlike a
-/// twist there is no next one 100 ms behind it to cover a line that was
-/// dropped while the channel was closed.
-///
-/// **Every servo, and no way to name some.** `RebootMotorsParams::default()`
-/// is an empty list, which the daemon reads as all of them — the same thing
-/// `padd`'s D-pad and `robotctl` with no ids send. A phone is not where
-/// somebody knows that it is servo 11; and it would buy nothing if it were,
-/// because torque goes off on *every* joint first either way. Rebooting one
-/// leg would leave the robot just as limp and one latched servo still latched.
-#[tauri::command]
-pub fn teleop_reboot_motors() -> Result<String, String> {
-    serde_json::to_string(&Request::call(
-        Id::Number(REBOOT_MOTORS_ID),
-        &Call::RobotRebootMotors(RebootMotorsParams::default()),
-    ))
-    .map_err(|e| e.to_string())
 }
 
 /// Where the head points, as a place to look at rather than angles to hold.
@@ -235,54 +191,6 @@ mod tests {
         assert_eq!(sent["params"]["vx"], 0.0);
         assert_eq!(sent["params"]["vy"], 0.0);
         assert_eq!(sent["params"]["vyaw"], 0.0);
-    }
-
-    /// A servo reboot is a call, and it carries the id the screen recognises
-    /// its answer by.
-    ///
-    /// **The id is the pin that matters.** An `IntentResult` is two optional
-    /// fields, and nothing about the shape of `{"accepted": true}` tells it
-    /// apart from the next answer to arrive on this channel — so the screen
-    /// matches on the id, and this is where the number it mirrors is fixed.
-    #[test]
-    fn rebooting_the_servos_is_a_call_under_a_known_id() {
-        let sent: serde_json::Value =
-            serde_json::from_str(&teleop_reboot_motors().unwrap()).unwrap();
-        assert_eq!(sent["method"], "robot.rebootMotors");
-        assert_eq!(sent["id"], REBOOT_MOTORS_ID);
-        assert_eq!(REBOOT_MOTORS_ID, 3, "`api.ts` mirrors this number");
-    }
-
-    /// Every servo, which is an *empty* list and not an absent field.
-    ///
-    /// `RebootMotorsParams` is `#[serde(default, deny_unknown_fields)]`, so
-    /// either would decode — but the empty list is what says "all of them" on
-    /// purpose rather than by omission, and a params object that stopped
-    /// carrying `ids` would be the first sign this stopped being built from
-    /// the daemon's own type.
-    #[test]
-    fn a_servo_reboot_names_no_ids_and_so_means_all_of_them() {
-        let sent: serde_json::Value =
-            serde_json::from_str(&teleop_reboot_motors().unwrap()).unwrap();
-        assert_eq!(sent["params"]["ids"], serde_json::json!([]));
-    }
-
-    /// Each answered call on this channel gets its own id. Two sharing one
-    /// would be two answers the screen could not tell apart, which is the
-    /// failure the ids exist to prevent.
-    #[test]
-    fn the_answered_calls_do_not_share_an_id() {
-        let subscribe: serde_json::Value =
-            serde_json::from_str(&teleop_subscribe(5).unwrap()).unwrap();
-        let video: serde_json::Value = serde_json::from_str(&teleop_video().unwrap()).unwrap();
-        let reboot: serde_json::Value =
-            serde_json::from_str(&teleop_reboot_motors().unwrap()).unwrap();
-        let ids = [&subscribe["id"], &video["id"], &reboot["id"]];
-        for (i, a) in ids.iter().enumerate() {
-            for b in ids.iter().skip(i + 1) {
-                assert_ne!(a, b, "two calls answered under one id");
-            }
-        }
     }
 
     /// The one line here that is not built from a `Call`, so the wire names

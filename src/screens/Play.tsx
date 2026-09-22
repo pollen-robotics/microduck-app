@@ -42,6 +42,7 @@ import {
   loadPolicy,
   policyFetch,
   policySearch,
+  rebootMotors,
   removeSkill,
   robotDo,
   robotEnable,
@@ -98,6 +99,12 @@ export default function Play() {
   const [view, setView] = useState<'moves' | 'hub' | 'drive'>('moves');
   /** The move whose × has been pressed, waiting on a yes. */
   const [dropping, setDropping] = useState<string | null>(null);
+  /** The servo reboot has been asked for and is waiting on a yes. Its own
+   *  state rather than a `confirm()`, which is a system dialog over the robot
+   *  the person has to be looking at while they answer it. */
+  const [rebooting, setRebooting] = useState(false);
+  /** What the robot said about the servos, in its words. */
+  const [servos, setServos] = useState<string | null>(null);
   /** The half of the Hub screen that answers a tap. What a search returns is
    *  longer than a phone, so whatever changed down there has to be brought to
    *  the person who tapped rather than left for them to find. */
@@ -273,6 +280,42 @@ export default function Play() {
       setPolicies(await robotPolicies());
     } catch (e) {
       setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Reboot the servos, which is what makes [`standUp`] able to work.
+   *
+   * **The robot is limp when this returns, and that is not what the reply
+   * says.** `accepted` means `robotd` took the intent, not that the servos are
+   * back — torque comes off every joint before the bus is cycled and is still
+   * off when they return. So the note the screen leaves behind says to stand
+   * it up again, which is the button directly above.
+   *
+   * `robot.policies` is re-read afterwards because `homed` has just gone
+   * false: the robot that was up is now on the floor, and the line under the
+   * moves is describing a robot from before that.
+   */
+  async function rebootServos() {
+    setRebooting(false);
+    setBusy('rebooting');
+    setError(null);
+    try {
+      const reply = await rebootMotors();
+      setServos(
+        reply.reason ??
+          (reply.accepted
+            ? 'servos rebooted — they are limp, so stand it up again'
+            : 'the robot refused it'),
+      );
+      setPolicies(await robotPolicies());
+    } catch (e) {
+      // A robot whose `btd` predates the route refuses by name — "not
+      // available over Bluetooth" — and that sentence is more use than
+      // anything this screen could write over it.
+      setError(String(e));
+      setServos(null);
     } finally {
       setBusy(null);
     }
@@ -816,6 +859,64 @@ export default function Play() {
           it up will not change it.
         </p>
       )}
+
+      {/* ── when standing up is not the problem ──────────────────────────────
+          Under the button it exists to unblock, recessed, and behind a
+          question. All three are the same argument.
+
+          A servo that has latched an overload, an overheat or an electrical
+          shock holds its own torque off until it is power-cycled. Nothing else
+          this app sends clears it, so the duck stands up on the joints that
+          still work, "stand it up" fails the same way every time it is
+          pressed, and the only thing that said why was `robot.health`'s
+          reason on another tab. This is the one button that changes that, and
+          it belongs where the failure is met rather than where the fault is
+          named.
+
+          `btd` refused it until it was asked to think again, beside
+          `robot.relax` — "a servo bus cycled while the robot is standing is
+          the same fall by another route". True of the instruction, wrong about
+          the situation: a latched servo is holding nothing already, so the
+          call was refused exactly when the robot is on the floor with a dead
+          joint and there is nothing left to fall. `relax` stays refused, and
+          the asymmetry is the point.
+
+          Which leaves the robot that *is* standing, and that hazard is real —
+          torque comes off every joint before the bus is cycled. So this is
+          small, it is not beside the two buttons that get pressed constantly,
+          and it says the robot will drop before it asks. */}
+      {rebooting ? (
+        <div className="ask">
+          <h2>reboot the servos?</h2>
+          <p className="sub">
+            Torque comes off every joint first, so <strong>it will drop</strong>{' '}
+            — hold it, or put it down, before you say yes. The servos come back
+            limp with any latched overload or overheat cleared, and "stand it
+            up" is what brings it back from there.
+          </p>
+          <button className="danger" disabled={!!busy} onClick={() => void rebootServos()}>
+            {busy === 'rebooting' ? 'rebooting…' : 'Reboot them'}
+          </button>
+          <button className="quiet" onClick={() => setRebooting(false)}>
+            leave them alone
+          </button>
+        </div>
+      ) : (
+        <button
+          className="quiet"
+          disabled={!!busy || running !== null}
+          onClick={() => {
+            setServos(null);
+            setRebooting(true);
+          }}
+        >
+          Standing up keeps failing? Reboot the servos
+        </button>
+      )}
+      {/* Kept after the question closes: a robot that has gone limp looks the
+          same as one that was limp already, so the sentence is the only
+          evidence the tap did anything. */}
+      {servos && <p className="sub">The robot says: {servos}</p>}
 
       <h2>moves</h2>
       {/* **`homed` says something, and it is not "do not offer this".**
