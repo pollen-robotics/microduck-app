@@ -102,10 +102,38 @@ whole reason the Android job uploads an APK: there is no file to send here.
 Connect wants `com.pollen-robotics.microduck` registered against it, and
 every upload needs a `--build-number` above the last.
 
-CI does all of that: `gh workflow run testflight.yml` builds, signs and
-uploads. It is manual because every upload burns a build number Apple will not
-take twice. The six secrets it signs with, when they expire and how to replace
-one are in [`KEY_ROTATION.md`](KEY_ROTATION.md).
+CI does all of that, and **two things start it, both of them somebody saying
+so.** By hand:
+
+```bash
+gh workflow run testflight.yml
+```
+
+Or by publishing a GitHub release, which is the same sentence said in public —
+that is the one to use when the build is meant to go to testers, because the
+release is where they read what changed:
+
+```bash
+gh release create v0.2.0 --generate-notes
+```
+
+`release: published` rather than `push: tags`, because a tag is cheap and gets
+pushed for all sorts of reasons while publishing a release is the act this job
+is for — and because the two would double-fire and burn a build number on a
+build already going up. A draft fires nothing until it is published.
+
+**Bump `version` in `tauri.conf.json`, commit it, then tag that commit.** That
+field is the single source of truth: it is what gets compiled in and what
+TestFlight shows people, and a release is checked against it before anything
+is built. Tag `v0.2.0` against a config still saying `0.1.0` and the job stops
+there and says so, which is cheaper than finding out in TestFlight where the
+fix is another build number and a tester holding one of two `0.1.0`s.
+
+Nothing runs on an ordinary push, because every upload burns a build number
+Apple will not take twice. The build number is the workflow's run number, which
+only ever goes up and keeps counting across both triggers. The six secrets it
+signs with, when they expire and how to replace one are in
+[`KEY_ROTATION.md`](KEY_ROTATION.md).
 
 
 ## Android

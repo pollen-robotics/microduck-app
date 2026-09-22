@@ -5,20 +5,35 @@
 # answer is a debug APK you send as a file; iOS has no such thing, and the price
 # of that is this job, an Apple account and a build that goes through Apple.
 #
-# **Manual, deliberately.** Every upload burns a build number, App Store Connect
-# processes each one, and an external tester's first build waits on review. A
-# job that ran on every push would spend all of that on commits nobody asked to
-# try. Trigger it from the Actions tab, or:
+# **Deliberate acts only, and there are exactly two.** Every upload burns a
+# build number, App Store Connect processes each one, and an external tester's
+# first build waits on review. A job that ran on every push would spend all of
+# that on commits nobody asked to try — so what fires this is somebody saying
+# so, either by hand:
 #
 #   gh workflow run testflight.yml
 #
+# or by publishing a release, which is the same sentence said in public. That is
+# why it is `release: published` and **not** `push: tags`. A tag is cheap and
+# gets pushed for all sorts of reasons; publishing a release is the act that
+# means "this one goes to testers", which is the act this job is for. The two
+# would also double-fire — creating a release creates its tag — and the second
+# upload would burn a build number on a build already going up.
+#
+# A draft release fires nothing. It fires when it is published, which is the
+# point at which somebody decided.
+#
 # The build number is the run number, which only ever goes up — App Store
-# Connect refuses a repeat, and `version` in `tauri.conf.json` is the one that
-# people read.
+# Connect refuses a repeat — and it is per-workflow, so it keeps counting
+# across both triggers rather than restarting. `version` in `tauri.conf.json`
+# is the one people read, and the step below is what stops a release from
+# disagreeing with it.
 name: testflight
 
 on:
   workflow_dispatch:
+  release:
+    types: [published]
 
 env:
   RUSTFLAGS: -D warnings
@@ -42,6 +57,31 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      # **A release says a version out loud, and the app has to be saying the
+      # same one.** `tauri.conf.json` stays the single source of truth — it is
+      # what gets compiled in and what TestFlight shows people — so this checks
+      # the tag against it rather than writing the tag into it. Deriving the
+      # version from the tag would mean the number people read exists only in a
+      # ref, and a build from `main` a minute later would quietly disagree.
+      #
+      # So the rule is: bump `version`, commit it, tag that commit. Getting it
+      # the wrong way round is an ordinary mistake, and the cost of catching it
+      # here is nothing next to the cost of catching it in TestFlight — where
+      # the fix is another build number and a tester wondering which of two
+      # 0.1.0s they have.
+      #
+      # Skipped on a manual run, which names no version and is not claiming one.
+      - name: The tag and the app agree on the version
+        if: github.event_name == 'release'
+        run: |
+          tagged="${GITHUB_REF_NAME#v}"
+          declared=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "$tagged" != "$declared" ]; then
+            echo "::error::release $GITHUB_REF_NAME wants $tagged, tauri.conf.json says $declared — bump the version, commit it, then tag that commit"
+            exit 1
+          fi
+          echo "shipping $declared as build $GITHUB_RUN_NUMBER"
 
       - run: npm ci
 
