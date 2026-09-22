@@ -56,11 +56,43 @@ jobs:
       # dance to write here, and adding one would fight it. Setting the
       # certificate without the profile is the one combination it warns about
       # and then fails on, so the three travel together or not at all.
+      # **The API key is not only for the upload.** `tauri ios build` reads
+      # `APPLE_API_KEY`, `APPLE_API_ISSUER` and `APPLE_API_KEY_PATH` too, and
+      # when it finds them it takes a different path entirely:
+      #
+      #   let credentials = auth_credentials_from_env()?;
+      #   let skip_signing = options.no_sign || credentials.is_some();
+      #
+      # Build and archive then skip codesigning, and the export signs with
+      # `-allowProvisioningUpdates` and those credentials. That matters here
+      # because the other path does not work on this runner: Tauri sets
+      # `PROVISIONING_PROFILE_SPECIFIER` to the profile's **UUID**, and Xcode
+      # 26.6 resolves that setting by **name** only, so the build fails with
+      # `"microduck-app_iOS" requires a provisioning profile` while every input
+      # is correct. Xcode 27 accepts either, which is why a local build signs
+      # and this did not. Proven on the runner: the same xcodebuild command
+      # fails with the UUID and succeeds with the name.
+      #
+      # altool wants the key under a name it chooses, in a directory it is told
+      # about, and the Tauri CLI wants the path — one file serves both.
+      - name: Write the App Store Connect key
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          KEYS="$RUNNER_TEMP/private_keys"
+          mkdir -p "$KEYS"
+          echo "$APPLE_API_KEY_P8" | base64 -d > "$KEYS/AuthKey_$APPLE_API_KEY.p8"
+          echo "API_PRIVATE_KEYS_DIR=$KEYS" >> "$GITHUB_ENV"
+          echo "APPLE_API_KEY_PATH=$KEYS/AuthKey_$APPLE_API_KEY.p8" >> "$GITHUB_ENV"
+
       - name: Build and sign
         env:
           IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
           IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
           IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: npm run tauri ios build -- --export-method app-store-connect --build-number ${{ github.run_number }}
 
       # `tauri ios build` stops at the IPA; it has no upload of its own. altool
@@ -71,12 +103,7 @@ jobs:
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
-          KEYS="$RUNNER_TEMP/private_keys"
-          mkdir -p "$KEYS"
-          echo "$APPLE_API_KEY_P8" | base64 -d > "$KEYS/AuthKey_$APPLE_API_KEY.p8"
-          export API_PRIVATE_KEYS_DIR="$KEYS"
           xcrun altool --upload-app -t ios \
             -f src-tauri/gen/apple/build/arm64/microduck.ipa \
             --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
