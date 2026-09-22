@@ -136,13 +136,17 @@ export default function Teleop() {
       onStream: (stream) => {
         if (video.current) video.current.srcObject = stream;
       },
-      onNotification: (value) => {
+      onLine: (value) => {
         // Three kinds of line arrive here. `robot.state` streams once
         // subscribed; `media.video` arrives either as `mediad`'s courtesy push
         // or as the answer to the question above, which has an id and a
         // `result` rather than a method — both say the same thing, and a peer
         // that handled only one of them would show a sideways picture whenever
         // the push lost its race.
+        //
+        // Which is what happened: the session used to hand over id-less lines
+        // only, so the answer was dropped and the push was the sole source of
+        // a number `mediad` itself calls best-effort.
         const line = value as {
           method?: string;
           params?: unknown;

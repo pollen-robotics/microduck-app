@@ -36,8 +36,12 @@ export type Events = {
   onPhase: (phase: Phase, detail?: string) => void;
   /** The robot's video, ready to attach to a `<video>`. */
   onStream: (stream: MediaStream) => void;
-  /** An id-less line from the robot — `robot.state` is the one that streams. */
-  onNotification: (value: unknown) => void;
+  /** **Every** line the robot sends down the control channel, answers
+   *  included. Not just the id-less ones: `media.video` is asked as a call
+   *  because its push is best-effort, and its answer is a `result` under an
+   *  id — dropping those left the mount rotation unknown and the picture
+   *  sideways whenever the push lost its race with the channel opening. */
+  onLine: (value: unknown) => void;
 };
 
 /**
@@ -227,9 +231,12 @@ export class Session {
       this.control.onmessage = (e) => {
         try {
           const line = JSON.parse(String(e.data));
-          // Replies are correlated by the caller; an id-less line is a
-          // notification, which is what `robot.state` streams.
-          if (line && line.id === undefined) this.events.onNotification(line);
+          // Handed over whole, id or not. There is no pending-call table on
+          // this side — the two questions this app asks are sent once and
+          // their answers read by shape — and an answer filtered out here is
+          // an answer nothing can recover: `media.video` is a call, and
+          // `mediad` replies to it under the id it was asked with.
+          if (line) this.events.onLine(line);
         } catch {
           // A line this client cannot read is the robot's business, not a
           // reason to tear the session down.
