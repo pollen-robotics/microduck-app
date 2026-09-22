@@ -64,14 +64,14 @@ jobs:
       #   let skip_signing = options.no_sign || credentials.is_some();
       #
       # Build and archive then skip codesigning, and the export signs with
-      # `-allowProvisioningUpdates` and those credentials. That matters here
-      # because the other path does not work on this runner: Tauri sets
-      # `PROVISIONING_PROFILE_SPECIFIER` to the profile's **UUID**, and Xcode
-      # 26.6 resolves that setting by **name** only, so the build fails with
-      # `"microduck-app_iOS" requires a provisioning profile` while every input
-      # is correct. Xcode 27 accepts either, which is why a local build signs
-      # and this did not. Proven on the runner: the same xcodebuild command
-      # fails with the UUID and succeeds with the name.
+      # `-allowProvisioningUpdates` and those credentials.
+      #
+      # That matters because the other path — manual signing from the
+      # certificate and profile alone — does not work with this CLI anywhere.
+      # Tauri writes `PROVISIONING_PROFILE_SPECIFIER` *outside* the target's
+      # `buildSettings`, past its closing brace, so Xcode never reads it and
+      # the build stops with `"microduck-app_iOS" requires a provisioning
+      # profile` while every input is correct. tauri-apps/tauri#14462.
       #
       # altool wants the key under a name it chooses, in a directory it is told
       # about, and the Tauri CLI wants the path — one file serves both.
