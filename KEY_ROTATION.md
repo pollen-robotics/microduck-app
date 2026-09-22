@@ -192,6 +192,18 @@ base64 -i ~/Downloads/AuthKey_XXXXXXXXXX.p8 | gh secret set APPLE_API_KEY_P8
 `AuthKey_<KeyID>.p8`, which is why the id is a separate secret rather than
 something read out of the key.
 
+**This key signs as well as uploads, so revoking it stops the build and not
+just the delivery.** `tauri ios build` reads the same three variables, and
+finding them changes what it does: build and archive skip codesigning, and the
+export signs with `-allowProvisioningUpdates` and these credentials. The other
+path does not work on the runner at all — Tauri sets
+`PROVISIONING_PROFILE_SPECIFIER` to the profile's UUID and Xcode 26.6 resolves
+that setting by name only, so every input is correct and the build still fails
+with `"microduck-app_iOS" requires a provisioning profile`. Xcode 27 accepts
+either form, so a Mac that signs happily proves nothing about CI. If a rotation
+ever leaves the API key out, that error is what you will see, and the
+certificate will not be the thing that is wrong.
+
 Revoke the old key only once a run has succeeded on the new one.
 
 ## After any rotation
