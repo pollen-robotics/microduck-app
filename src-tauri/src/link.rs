@@ -133,6 +133,7 @@ pub async fn scan_for(handler: &'static Handler, address: &str) -> Result<Vec<Ad
 
 async fn sweep(handler: &'static Handler, until: Option<&str>) -> Result<Vec<Advertised>, String> {
     let _one_at_a_time = SWEEPING.lock().await;
+    permission_ready().await?;
     radio_ready(handler).await?;
 
     let (tx, mut rx) = mpsc::channel::<Vec<BleDevice>>(16);
@@ -167,6 +168,43 @@ async fn sweep(handler: &'static Handler, until: Option<&str>) -> Result<Vec<Adv
         )
     });
     Ok(seen)
+}
+
+/// Ask for the radio, on the platform that makes you ask at runtime.
+///
+/// Android 12 moved scanning and connecting behind `BLUETOOTH_SCAN` and
+/// `BLUETOOTH_CONNECT`, which are runtime grants: the manifest entries
+/// `tauri-plugin-blec` merges into the app only make them *askable*. Nothing
+/// asks on its own, and until something does the plugin's Kotlin side refuses
+/// every sweep with `start_scan: Missing bluetooth permission!` — which is what
+/// a first run on a phone reported, with the radio on and the robot in the room.
+///
+/// This is the app's one place to ask, and `sweep` is where it belongs because
+/// every path here that touches the radio begins with a sweep: the picker
+/// scans, and a resume scans for its remembered address before connecting to
+/// it. `Handler::connect` would otherwise be a second place to ask, on a
+/// peripheral no scan could have found.
+///
+/// `check_permissions` is `Ok(true)` off Android, so iOS and desktop pay a
+/// function call for this. `true` is `ask_if_denied`: on a refusal the plugin
+/// opens the app's own settings page behind a toast, which is worth having
+/// because android shows the dialog once and silently denies afterwards —
+/// settings is the only place that decision can be undone.
+async fn permission_ready() -> Result<(), String> {
+    // The call blocks until the dialog is answered, which is as long as the
+    // user takes to notice it. `spawn_blocking` so that is not a runtime
+    // worker, and a sweep on a phone is already a four-second affair.
+    let granted = tokio::task::spawn_blocking(|| tauri_plugin_blec::check_permissions(true))
+        .await
+        .map_err(|e| format!("could not ask for Bluetooth permission: {e}"))?
+        .map_err(|e| format!("could not ask for Bluetooth permission: {e}"))?;
+    if granted {
+        Ok(())
+    } else {
+        Err("microduck needs the Nearby devices permission to find your robot. \
+             Its settings page is open — grant it there, then scan again."
+            .into())
+    }
 }
 
 /// Wait for the radio, and say so when it is off rather than reporting silence.

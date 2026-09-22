@@ -92,7 +92,12 @@ uuid = "1"
 # `timeout` around a reply that may never arrive, and an mpsc to carry
 # notification chunks out of the subscription callback. Tauri brings its own
 # runtime, so this is the API surface rather than a second executor.
-tokio = { version = "1", features = ["time", "sync", "macros"] }
+#
+# `rt` is here for `spawn_blocking` alone: android's permission prompt is a
+# blocking JNI call that lasts as long as the user takes to answer it, and that
+# wait belongs on a blocking thread rather than a runtime worker. Tauri already
+# turns the feature on, so this only stops the build from depending on that.
+tokio = { version = "1", features = ["time", "sync", "macros", "rt"] }
 
 [dev-dependencies]
 # `CharPropFlags`, to declare what the mock robot's characteristic does. The
