@@ -201,77 +201,69 @@ export const onLinkState = (fn: (state: LinkState) => void) =>
   listen<LinkState>('link', (e) => fn(e.payload));
 
 /**
- * Id-less lines from the robot — subscription notifications, `update.progress`
- * being the one that will matter. Not replies, and never mistaken for one:
- * correlation is by JSON-RPC id on the Rust side.
+ * Id-less lines from the robot — subscription notifications. Not replies, and
+ * never mistaken for one: correlation is by JSON-RPC id on the Rust side.
  */
 export const onNotification = (fn: (value: unknown) => void) =>
   listen<unknown>('robot-notification', (e) => fn(e.payload));
 
-// ── updates ──────────────────────────────────────────────────────────────────
+// ── the OS ───────────────────────────────────────────────────────────────────
 
-/** Mirrors `duck_ipc_proto::Phase`. */
-export type Phase =
-  | 'idle' | 'preflight' | 'checking' | 'downloading' | 'verifying' | 'extracting'
-  | 'running_pre_hook' | 'swapping' | 'running_post_hook' | 'applying'
-  | 'health_gate' | 'committing' | 'rolling_back';
-
-/** Mirrors `duck_ipc_proto::Progress`, the payload of a progress notification. */
-export type Progress = {
-  component: string;
-  phase: Phase;
-  /** 0-100 for downloads, `null` for phases with nothing to measure. */
-  percent: number | null;
-  detail: string | null;
-};
-
-/** Mirrors `duck_ipc_proto::ComponentStatus`. */
-export type ComponentStatus = {
-  component: string;
-  installed: string | null;
-  phase: Phase;
-  /** `null` when no health probe is configured.
-   *
-   * **`false` must not be shown to anybody on its own**, and the daemon says
-   * so: four different verdicts answer it, and one of them is `degraded` —
-   * which the health gate deliberately *commits* a release onto. Read it with
-   * `degraded` and `reason`. */
-  healthy: boolean | null;
-  /** The fault belongs to the board rather than to the installed release.
-   *
-   * Sent because it was needed and missing: `robotctl update status` printed
-   * UNHEALTHY for a bench board with its servo supply off, which made a
-   * release that had rolled back for an unrelated reason look as though it
-   * were the cause. This screen had the same bug for the same reason.
-   *
-   * Only meaningful when `healthy` is `false`. Absent from a robot below API
-   * v33, which reads as the strict verdict it meant. */
-  degraded?: boolean;
-  /** The verdict in words: the reason `robotd` gave, or what went wrong in the
-   *  asking. Absent for a healthy robot and for a component with no probe.
-   *
-   *  Also where the two verdicts the booleans cannot tell apart go — a
-   *  `robotd` that did not answer at all, and one that answered in a shape
-   *  `updaterd` cannot parse, which is a robot that is very likely fine. Both
-   *  fail the gate; only this string says which happened. */
-  reason?: string | null;
-  pinned: string | null;
-};
-
-/** Mirrors `duck_ipc_proto::CheckResult`, which is a tagged union on `state`. */
-export type CheckResult =
-  | { state: 'up_to_date'; installed: string }
-  | { state: 'available'; installed: string | null; candidate: string; mandatory: boolean; changelog: string | null }
-  | { state: 'incompatible'; candidate: string; reason: string }
-  | { state: string; [k: string]: unknown };
-
-/** Mirrors `duck_ipc_proto::InstalledRelease`. */
-export type InstalledRelease = {
+/** Mirrors `duck_ipc_proto::OsAvailable`: the channel's newest build. */
+export type OsAvailable = {
   version: string;
-  active: boolean;
-  golden: boolean;
-  source_revision: string | null;
+  /** The 14-digit build time, which is what identifies it. */
+  build: string;
+  /** Bytes to download. */
+  size: number;
 };
+
+/** Mirrors `duck_ipc_proto::OsSlot`: the slot that is not booted. */
+export type OsSlot = {
+  slot: string | null;
+  /** `null` when the slot was flashed, or has never been written. */
+  build: string | null;
+  /** Whether RAUC last saw it boot healthy. Only a good slot can be switched to. */
+  good: boolean;
+  installed: string | null;
+};
+
+/** Mirrors `duck_ipc_proto::OsBuild`: one published build. */
+export type OsBuild = {
+  channel: string;
+  build: string;
+  version: string;
+};
+
+/** `OsStatus::phase`, a string on the wire: the image's script names these. */
+export type OsPhase = 'idle' | 'checking' | 'downloading' | 'installing' | 'rebooting';
+
+/** Mirrors `duck_ipc_proto::OsStatus`, the answer to every `os.*` call.
+ *  `null` is always "not known", never zero. */
+export type OsStatus = {
+  machine: string | null;
+  channel: string | null;
+  /** `A` or `B`. */
+  slot: string | null;
+  /** `null` on a slot written by flashing a card rather than by an update. */
+  installed_build: string | null;
+  available: OsAvailable | null;
+  other: OsSlot | null;
+  /** Oldest first. */
+  builds: OsBuild[];
+  phase: OsPhase | string;
+  /** Percent downloaded, while `phase` is `downloading`. */
+  progress: number;
+  message: string | null;
+  /** How the last update ended, written on the boot after it. */
+  last_result: string | null;
+};
+
+export const osStatus = () => invoke<OsStatus>('os_status');
+export const osCheck = () => invoke<OsStatus>('os_check');
+/** The channel's newest, or the named build — older ones included. */
+export const osApply = (build?: string) => invoke<OsStatus>('os_apply', { build: build ?? null });
+export const osSwitch = () => invoke<OsStatus>('os_switch');
 
 /** Mirrors `commands::Greeting`. Shown, not weighed: the session refuses a
  *  robot below the floor before any screen can ask, so anything that answers
@@ -282,47 +274,7 @@ export type Greeting = {
   revision: string | null;
 };
 
-/** Mirrors `duck_ipc_proto::Outcome`. */
-export type Outcome = 'success' | { rolled_back: { reason: string } } | { aborted: { reason: string } };
-
-/** Mirrors `duck_ipc_proto::LogEntry`. */
-export type LogEntry = {
-  /** Unix seconds. */
-  at: number;
-  component: string;
-  from: string | null;
-  to: string | null;
-  outcome: Outcome;
-  run: number | null;
-};
-
-/** Mirrors `duck_ipc_proto::RunTranscript`. */
-export type RunTranscript = {
-  run: number;
-  component: string;
-  events: unknown[];
-  available: number[];
-};
-
 export const robotGreeting = () => invoke<Greeting | null>('robot_greeting');
-export const updateSelect = (version: string) => invoke<unknown>('update_select', { version });
-export const updateLog = (limit: number) => invoke<LogEntry[]>('update_log', { limit });
-export const updateShow = (run?: number) => invoke<RunTranscript>('update_show', { run: run ?? null });
-
-export const updateStatus = () => invoke<ComponentStatus[]>('update_status');
-export const updateCheck = () => invoke<CheckResult>('update_check');
-export const updateApply = () => invoke<unknown>('update_apply');
-export const updateWatch = () => invoke<void>('update_watch');
-export const updateUnwatch = () => invoke<void>('update_unwatch');
-export const updateInstalled = () => invoke<InstalledRelease[]>('update_installed');
-export const updateRollback = () => invoke<unknown>('update_rollback');
-
-/** An `update.progress` notification, picked out of the id-less stream. */
-export const onProgress = (fn: (p: Progress) => void) =>
-  onNotification((value) => {
-    const line = value as { method?: string; params?: Progress };
-    if (line?.method === 'update.progress' && line.params) fn(line.params);
-  });
 
 // ── logs ─────────────────────────────────────────────────────────────────────
 

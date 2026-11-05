@@ -19,13 +19,13 @@ import Daemons from './Daemons';
 import Gaits from './Gaits';
 import LogsScreen from './Logs';
 import Name from './Name';
-import Update from './Update';
+import Software, { versionOf } from './Software';
 import Wifi from './Wifi';
 import {
   accountStatus,
   netStatus,
+  osStatus,
   systemInfo,
-  updateStatus,
 } from '../robot/api';
 
 /** The pages behind the rows. `null` is the menu itself. */
@@ -57,8 +57,8 @@ export default function Setup() {
         setOwner(null);
       }
       try {
-        const all = await updateStatus();
-        setRelease((all.find((c) => c.component === 'daemon') ?? all[0])?.installed ?? null);
+        const os = await osStatus();
+        setRelease(versionOf(os, os.installed_build));
       } catch {
         setRelease(null);
       }
@@ -78,7 +78,7 @@ export default function Setup() {
         </button>
         {page === 'wifi' && <Wifi />}
         {page === 'account' && <Account />}
-        {page === 'software' && <Update />}
+        {page === 'software' && <Software />}
         {page === 'gaits' && <Gaits />}
         {page === 'name' && <Name />}
         {page === 'daemons' && <Daemons />}

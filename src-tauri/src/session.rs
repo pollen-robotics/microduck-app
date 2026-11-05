@@ -15,13 +15,13 @@
 //! so [`Session::call`] does it.
 //!
 //! **A drop is expected, not a fault.** iOS tears the GATT link down when the
-//! app is backgrounded, and an update restarts `btd` about five seconds after
-//! its reply goes out (`restart-order.md` §1). Both look identical from here
-//! and both are recovered the same way.
+//! app is backgrounded, and restarting a daemon or updating the OS takes `btd`
+//! down with it. Both look identical from here and both are recovered the same
+//! way.
 //!
 //! **Calls are correlated by id, and notifications are not calls.** `btd`
-//! forwards whatever a socket emits without parsing it (§3), so an
-//! `update.progress` line arrives with no id while a reply to something else is
+//! forwards whatever a socket emits without parsing it (§3), so a
+//! subscription's line arrives with no id while a reply to something else is
 //! outstanding. Matching on arrival order would mix them up; matching on id
 //! cannot. This is also why none of the Reachy Mini transport's stale-backlog
 //! machinery is reachable here — theirs has no ids to match on.
@@ -53,24 +53,24 @@ const PIN: &str = "000000";
 
 /// The oldest robot this app will talk to.
 ///
-/// **v31 is robot 0.14**, and supporting nothing before it is a decision about
+/// **v49 is robot 0.18.5**, and supporting nothing before it is a decision about
 /// how much this app has to hedge. Every screen can then treat a field as
 /// present, a method as routed and a reply as the shape the daemon defines,
 /// rather than each one carrying its own guess about what an older robot might
-/// have sent. One user, one robot, and the robot is updated from this app.
+/// have sent. `os.*`, which is how the phone updates a robot, is v46.
 ///
 /// The cost is stated rather than hidden: a robot below this **cannot be
-/// updated from the phone**, because the phone will not talk to it. `duckctl
-/// update apply` reaches it over the same radio, and that is the way out.
-const MIN_API_VERSION: u32 = 31;
+/// updated from the phone**, because the phone will not talk to it. `duckctl os
+/// apply` reaches it over the same radio, and that is the way out.
+const MIN_API_VERSION: u32 = 49;
 
 /// What to say when a robot cannot introduce itself at all.
 ///
 /// A robot too old to answer `hello` is far below the floor, so the version it
 /// would have reported is not worth chasing.
 const TOO_OLD: &str =
-    "This robot is too old for this app, which needs robot 0.14 or newer. Update it with \
-     `duckctl update apply` and try again.";
+    "This robot is too old for this app, which needs robot 0.18.5 or newer. Update it with \
+     `duckctl os apply` and try again.";
 
 /// How long a call may take, **decided by the daemon's own lane table**.
 ///
@@ -95,7 +95,7 @@ fn budget(call: &Call) -> Duration {
         // Changes the robot, and the budget has to outlast the robot's own
         // deadline rather than guess at it: `configd` polls NetworkManager for
         // up to 45s before it calls a join failed, so a client that gives up
-        // sooner gives up before the robot has decided. An update is minutes.
+        // sooner gives up before the robot has decided.
         Some(Lane::Operation) => Duration::from_secs(180),
         // Never answers by design — it writes notifications until the peer goes
         // away. Nothing here calls one yet, and a budget is the wrong shape for
@@ -175,19 +175,6 @@ pub struct Session {
     /// newline and has no way to tell whose bytes are whose.
     writing: AsyncMutex<()>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
-    /// Calls that never answer and have to be re-made after every reconnect.
-    ///
-    /// **This is the update screen's whole problem.** An apply restarts `btd`
-    /// about five seconds after its reply goes out (`restart-order.md` §1), so
-    /// the link drops *during the operation the user is watching*. The session
-    /// reconnects and re-authenticates by itself, but a subscription is state
-    /// on the robot's side of a connection that no longer exists, and nothing
-    /// would ever tell the screen that its progress had stopped arriving.
-    ///
-    /// `updaterd` keeps the latest progress per component and replays it to a
-    /// new subscriber, so re-making the call is genuinely all that is needed —
-    /// the screen picks up where it left off rather than from nothing.
-    watching: Mutex<Vec<Call>>,
     next_id: AtomicU64,
     /// Set by the disconnect callback, read by the next call. A flag rather
     /// than a channel because there is exactly one consumer and it only ever
@@ -206,7 +193,6 @@ impl Session {
             link: AsyncMutex::new(None),
             writing: AsyncMutex::new(()),
             pending: Arc::new(Mutex::new(HashMap::new())),
-            watching: Mutex::new(Vec::new()),
             next_id: AtomicU64::new(1),
             dropped: Arc::new(AtomicBool::new(false)),
         }
@@ -254,40 +240,6 @@ impl Session {
     /// The ATT MTU of the live link, for the diagnostics panel.
     pub async fn mtu(&self) -> Option<u16> {
         self.link.lock().await.as_ref().map(|l| l.mtu)
-    }
-
-    /// Start a subscription: write it, and expect no reply, ever.
-    ///
-    /// A `Stream` call holds its connection open and answers nothing
-    /// (`app-path-design.md` §3.5), so waiting for one by id would time out
-    /// against a robot doing exactly what it should. Notifications arrive on
-    /// [`NOTIFY_EVENT`] like any other id-less line.
-    ///
-    /// Remembered, so a reconnect re-makes it. Idempotent: subscribing twice
-    /// leaves one subscription, because the screen that wants one does not want
-    /// to reason about how many times it has been mounted.
-    pub async fn watch(&self, call: &Call) -> Result<(), String> {
-        // **Connect first, then remember it.** The other order sends it twice
-        // whenever this is the call that opens the link: `ensure_ready` replays
-        // everything in `watching`, so a subscription registered a line earlier
-        // goes out in the replay and again in the write below.
-        self.ensure_ready().await.map_err(CallError::into_string)?;
-        {
-            let mut watching = self.watching.lock().unwrap();
-            if !watching.contains(call) {
-                watching.push(call.clone());
-            }
-        }
-        self.write(call).await.map_err(CallError::into_string)
-    }
-
-    /// Stop re-making a subscription after reconnects.
-    ///
-    /// The robot's side ends with the connection; this is only about not
-    /// resurrecting it. There is no `unsubscribe` to send and none is wanted —
-    /// `btd` would have to parse replies to know what to send it on.
-    pub fn unwatch(&self, call: &Call) {
-        self.watching.lock().unwrap().retain(|c| c != call);
     }
 
     /// Make a call, connecting and authenticating if that is what it takes.
@@ -357,7 +309,7 @@ impl Session {
 
         // **Introduce ourselves, and require an answer.**
         //
-        // This app supports robots from 0.14 onwards and nothing before, which
+        // This app supports robots from 0.18.5 onwards and nothing before, which
         // is what lets every screen above treat the protocol as a fixed thing
         // rather than a range. So the greeting is not optional: a robot that
         // will not answer it is a robot this build cannot make promises about,
@@ -387,25 +339,11 @@ impl Session {
         if spoken < MIN_API_VERSION {
             return Err(CallError::Other(format!(
                 "This robot speaks API v{spoken}, and this app needs v{MIN_API_VERSION} \
-                 (robot 0.14) or newer. Update the robot and try again."
+                 (robot 0.18.5) or newer. Update it with `duckctl os apply` and try again."
             )));
         }
 
         self.emit_state(LinkState::Up);
-
-        // Re-made *after* authentication and before the caller's own request,
-        // so a screen watching an update sees progress resume without having
-        // noticed it stopped.
-        let watching = self.watching.lock().unwrap().clone();
-        for call in &watching {
-            if let Err(e) = self.write(call).await {
-                tracing_warn(&format!(
-                    "could not restore {}: {}",
-                    call.method(),
-                    e.into_string()
-                ));
-            }
-        }
 
         Ok(())
     }
@@ -445,14 +383,6 @@ impl Session {
             dropped.store(true, Ordering::Release);
         })
         .await
-    }
-
-    /// Write a request and do not wait for anything.
-    async fn write(&self, call: &Call) -> Result<(), CallError> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let line = serde_json::to_string(&Request::call(Id::Number(id), call))
-            .map_err(|e| CallError::Other(e.to_string()))?;
-        self.write_line(&line).await
     }
 
     /// Write one request and wait for the reply carrying its id.
@@ -551,8 +481,8 @@ fn spawn_pump(
                     // mistaken for the next call's answer — which is the whole
                     // reason for correlating on ids (§3).
                 }
-                // Id-less: a subscription notification, `update.progress` being
-                // the one that matters. Not a reply, so no waiter is resolved.
+                // Id-less: a subscription notification. Not a reply, so no
+                // waiter is resolved.
                 None => {
                     events.emit(NOTIFY_EVENT, value);
                 }
@@ -600,12 +530,3 @@ pub async fn scan_for(
 #[cfg(all(test, feature = "mock"))]
 #[path = "session/tests.rs"]
 mod tests;
-
-/// A warning the app has nowhere better to put yet.
-///
-/// The Rust side has no logging set up — a phone has no terminal to read it in,
-/// and wiring one is its own decision. Until then this is honest about being a
-/// placeholder rather than pretending a dropped error was handled.
-fn tracing_warn(message: &str) {
-    eprintln!("microduck: {message}");
-}

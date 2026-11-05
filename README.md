@@ -217,14 +217,25 @@ something touched once.
 | `robot` | Is it well: health, battery, servo *and* board temperatures, whether the heat has clocked the board down, uptime, the network it is on, who it belongs to. Facts, with no knobs on them |
 | `set up` | A menu of the things done once, each opening its own screen: wifi, account, software, gaits (what it walks with, and the official set), its name, daemons and restarting, logs |
 
-**This app needs a robot on 0.14 or newer** (`API_VERSION` 31). It says so and
-stops rather than degrading: every screen can then treat a field as present, a
-method as routed and a reply as the shape the daemon defines, instead of each
-one carrying its own guess about what an older robot might have sent.
+**This app needs a robot on 0.18.5 or newer** (`API_VERSION` 49). It says so
+and stops rather than degrading: every screen can then treat a field as
+present, a method as routed and a reply as the shape the daemon defines,
+instead of each one carrying its own guess about what an older robot might
+have sent.
 
 The cost, stated rather than hidden: a robot below that **cannot be updated
-from the phone**, because the phone will not talk to it. `duckctl update apply`
+from the phone**, because the phone will not talk to it. `duckctl os apply`
 reaches it over the same radio, and the refusal says so.
+
+**Every robot runs the `microduck_yocto` image, and software means the OS.**
+The image has two root filesystem slots; an update (`os.apply`) downloads a
+signed bundle into the one not booted and reboots into it, and the bootloader
+falls back by itself if it does not come up. Going back is `os.switch`, a
+reboot into the other slot, or installing an older build by name. The daemon
+ships inside the image, so the app has no daemon-only update: that path
+(`update.*`) is for dev boards, from `robotctl`. Nothing streams, so the
+software screen polls `os.status` through the reboot and reads `last_result`
+when the robot is back (`updater-design.md` §11 in the daemon repo).
 
 **Two transports, and they are not rivals.** Everything except `drive` goes
 over BLE, which is the one that works when the robot has no network — the case

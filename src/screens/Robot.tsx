@@ -85,9 +85,10 @@ export default function Robot() {
    *
    * This is the screen where that matters most and the only one where it is
    * safe to do bluntly: these four reads are cheap and change nothing. The
-   * others deliberately survive a reconnect instead — the update screen keeps
-   * a progress subscription the session re-issues for it, and the drive screen
-   * holds a WebRTC session that a re-read would have no reason to disturb.
+   * others deliberately survive a reconnect instead — the software screen is
+   * following an update through the reboot that drops the link, and the drive
+   * screen holds a WebRTC session that a re-read would have no reason to
+   * disturb.
    */
   useEffect(() => {
     const stop = onLinkState((state) => {

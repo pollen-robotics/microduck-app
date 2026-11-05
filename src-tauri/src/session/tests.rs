@@ -226,7 +226,7 @@ async fn with_robot<T>(
 /// that did not mean to.
 fn supported(method: &str) -> Option<Value> {
     Some(if method == "hello" {
-        json!({ "api_version": super::MIN_API_VERSION, "daemon_version": "0.14.0" })
+        json!({ "api_version": super::MIN_API_VERSION, "daemon_version": "0.18.5" })
     } else {
         json!({})
     })
@@ -372,8 +372,8 @@ async fn a_dropped_link_reconnects_and_authenticates_again() {
     let first = with_robot(&mut robot, anything, session.call(&Call::NetStatus)).await;
     assert!(first.is_ok());
 
-    // iOS tears the GATT link down when the app is backgrounded, and an update
-    // restarts `btd` five seconds after its reply (§4). This is both.
+    // iOS tears the GATT link down when the app is backgrounded, and an OS
+    // update reboots the robot under the screen that started it. This is both.
     assert!(robot.device.drop_link(), "the link should have been up");
 
     let second = with_robot(&mut robot, anything, session.call(&Call::NetStatus)).await;
@@ -457,7 +457,7 @@ async fn an_id_less_line_is_a_notification_and_never_a_reply() {
     let call = session.call(&Call::NetStatus);
     tokio::pin!(call);
 
-    // An `update.progress` arriving while a call is outstanding. `btd` forwards
+    // A `robot.state` line arriving while a call is outstanding. `btd` forwards
     // whatever a socket emits without parsing it (§3), so this is ordinary
     // rather than exotic.
     // Injected only once the session has subscribed — before that there is
@@ -470,7 +470,7 @@ async fn an_id_less_line_is_a_notification_and_never_a_reply() {
             injected = true;
             robot.reply(json!({
                 "jsonrpc": "2.0",
-                "method": "update.progress",
+                "method": "robot.state",
                 "params": { "pct": 10 },
             }));
         }
@@ -495,98 +495,6 @@ async fn an_id_less_line_is_a_notification_and_never_a_reply() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_subscription_is_remade_after_the_reconnect_it_causes() {
-    let _guard = serial().await;
-    let world = MockWorld::global();
-    reset(world).await;
-    let mut robot = FakeRobot::new(a_robot(world));
-    let methods = robot.methods();
-
-    let session = Session::new(handler(), Arc::new(Recorder::default()));
-    session.bind(&discover().await).await;
-
-    // `update.subscribe` holds its connection and answers nothing — the Stream
-    // lane (`app-path-design.md` §3.5). Waiting for a reply by id would time
-    // out against a robot behaving correctly.
-    let answer = |method: &str| -> Option<Value> {
-        (method != "update.subscribe")
-            .then(|| supported(method))
-            .flatten()
-    };
-
-    let watched = with_robot(&mut robot, answer, session.watch(&Call::Subscribe)).await;
-    assert!(watched.is_ok(), "subscribe failed: {watched:?}");
-
-    // **This is what an update does to its own connection.** `btd` restarts
-    // about five seconds after the apply's reply goes out, so the link dies
-    // under the screen that is watching the progress.
-    assert!(robot.device.drop_link(), "the link should have been up");
-
-    let after = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
-    assert!(after.is_ok(), "the session did not recover: {after:?}");
-
-    // Asked for again without the screen knowing. `updaterd` replays the latest
-    // progress to a new subscriber, so this is genuinely all it takes for the
-    // progress bar to resume rather than stop silently at whatever it reached.
-    let asked = methods.lock().unwrap().clone();
-    assert_eq!(asked.iter().filter(|m| *m == "update.subscribe").count(), 2);
-
-    // And re-made *after* the PIN, not before: §3.2 discards the session with
-    // the peer, so a subscription sent first would be refused.
-    let second_auth = asked
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| *m == "system.authenticate")
-        .nth(1)
-        .map(|(i, _)| i)
-        .expect("expected a second authentication");
-    let second_watch = asked
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| *m == "update.subscribe")
-        .nth(1)
-        .map(|(i, _)| i)
-        .expect("expected a second subscribe");
-    assert!(second_watch > second_auth);
-}
-
-#[tokio::test(start_paused = true)]
-async fn unwatching_stops_it_coming_back() {
-    let _guard = serial().await;
-    let world = MockWorld::global();
-    reset(world).await;
-    let mut robot = FakeRobot::new(a_robot(world));
-    let methods = robot.methods();
-
-    let session = Session::new(handler(), Arc::new(Recorder::default()));
-    session.bind(&discover().await).await;
-
-    let answer = |method: &str| -> Option<Value> {
-        (method != "update.subscribe")
-            .then(|| supported(method))
-            .flatten()
-    };
-    let _ = with_robot(&mut robot, answer, session.watch(&Call::Subscribe)).await;
-    session.unwatch(&Call::Subscribe);
-
-    assert!(robot.device.drop_link());
-    let after = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
-    assert!(after.is_ok());
-
-    // A screen that has gone away does not get its subscription resurrected on
-    // its behalf — the robot would send progress nobody is rendering.
-    assert_eq!(
-        methods
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|m| *m == "update.subscribe")
-            .count(),
-        1
-    );
-}
-
-#[tokio::test(start_paused = true)]
 async fn a_robot_that_will_not_say_hello_is_refused() {
     let _guard = serial().await;
     let world = MockWorld::global();
@@ -604,7 +512,7 @@ async fn a_robot_that_will_not_say_hello_is_refused() {
     let out = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
 
     let refusal = out.expect_err("a robot that cannot introduce itself must not be served");
-    assert!(refusal.contains("0.14"), "{refusal}");
+    assert!(refusal.contains("0.18.5"), "{refusal}");
     assert!(
         refusal.contains("duckctl"),
         "the way out has to be in the message: {refusal}"
@@ -635,7 +543,7 @@ async fn a_robot_below_the_floor_is_refused_by_its_own_version() {
     // somebody can act on; "it did not work" is not.
     let refusal = out.expect_err("v28 is below the floor");
     assert!(refusal.contains("v28"), "{refusal}");
-    assert!(refusal.contains("0.14"), "{refusal}");
+    assert!(refusal.contains("0.18.5"), "{refusal}");
 
     // And the greeting is kept even though the robot was turned away, which is
     // what lets a screen show what it found rather than only that it stopped.

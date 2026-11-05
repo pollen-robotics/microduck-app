@@ -9,14 +9,13 @@
 //! carry is `btd/src/route.rs` and nothing here widens it.
 
 use duck_ipc_proto::{
-    AccountLoginParams, AccountStatusResult, ApplyOptions, ApplyParams, Call, CheckResult,
-    ComponentId, ComponentParams, ComponentStatus, DoParams, EnableParams, HealthResult,
-    InstalledRelease, IntentResult, LoadPolicyParams, LogEntry, LogParams, LogsParams, LogsResult,
-    NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, PoliciesResult,
+    AccountLoginParams, AccountStatusResult, Call, DoParams, EnableParams, HealthResult,
+    IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams, NetForgetParams,
+    NetScanResult, NetStatusResult, OsApplyParams, OsStatus, OsSwitchParams, PoliciesResult,
     PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
-    PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, RunTranscript,
-    SelectParams, ServiceUnit, SetNameParams, SetNameResult, ShowParams, SkillNameParams,
-    SkillParams, SkillsResult, SystemInfoResult, Target, MAX_LOG_LINES,
+    PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
+    SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SystemInfoResult,
+    MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -293,152 +292,66 @@ pub async fn net_forget(ssid: String, session: State<'_, Session>) -> Result<Val
     )
 }
 
-// ── updates, which is what the app is for ────────────────────────────────────
+// ── updating the OS, which is how a robot gets a new release ─────────────────
 //
-// `docs/project/roadmap.md` M6 is "a non-developer updates the robot from the
-// phone", and `docs/project/update-over-ble.md` is what driving this path
-// turned up when `duckctl` did it first. Everything below is one of the calls
-// that page names.
+// Every robot runs the `microduck_yocto` image: two root filesystem slots, A
+// and B, written by RAUC. A release is a whole image, installed into the slot
+// that is not booted and rebooted into; the bootloader falls back to the old
+// slot if the new one does not come up. `updaterd` only triggers the image's
+// own `microduck-osupdate` (`updater-design.md` §11 in the daemon repo).
+//
+// That is why there is no `update.*` here any more. Updating the daemon on its
+// own is for dev boards, done by whoever is holding one with `robotctl`; a
+// robot somebody owns gets its daemon inside the image.
+//
+// All four answer the same thing, [`OsStatus`], and none of them streams: the
+// screen polls `os.status`, expects the link to drop at `rebooting`, and reads
+// `last_result` once the robot is back.
 
-/// The component every one of these is about.
+/// Which slot is booted, what the channel offers, and where an update is.
+#[tauri::command]
+pub async fn os_status(session: State<'_, Session>) -> Result<OsStatus, String> {
+    typed(session.call(&Call::OsStatus).await?)
+}
+
+/// Ask the channel what is newest. Reaches the network, so it is on the slow
+/// lane. Answers `BUSY` while an update runs.
+#[tauri::command]
+pub async fn os_check(session: State<'_, Session>) -> Result<OsStatus, String> {
+    typed(session.call(&Call::OsCheck).await?)
+}
+
+/// Install a build: the channel's newest when `build` is `None`, or the one
+/// named — an older one included, which is how a robot goes back to a given
+/// OS when the other slot does not hold it.
 ///
-/// One string, in one place. `daemon` is the only component an app has any
-/// business updating — the policies and the detector have their own paths and
-/// their own screens to come.
-fn daemon() -> ComponentId {
-    ComponentId::new("daemon")
-}
-
-/// Where the robot is now: version, phase, whether its health probe passes.
+/// **The reply comes back once the download is under way**, not when it is
+/// done; a refusal the image makes at once (already running it, no manifest)
+/// is an error here rather than a phase that turns idle a second later. The
+/// robot then reboots, and the link drops for as long as that takes.
 #[tauri::command]
-pub async fn update_status(session: State<'_, Session>) -> Result<Vec<ComponentStatus>, String> {
-    typed(session.call(&Call::Status).await?)
-}
-
-/// Is there something newer? Reaches the network, so it is on the slow lane and
-/// gets a slow budget.
-#[tauri::command]
-pub async fn update_check(session: State<'_, Session>) -> Result<CheckResult, String> {
+pub async fn os_apply(
+    build: Option<String>,
+    session: State<'_, Session>,
+) -> Result<OsStatus, String> {
     typed(
         session
-            .call(&Call::Check(ComponentParams {
-                component: daemon(),
+            .call(&Call::OsApply(OsApplyParams {
+                build,
+                interrupt_sessions: false,
             }))
             .await?,
     )
 }
 
-/// Install the newest release.
-///
-/// **The reply comes back before the robot is done**, and then `btd` restarts
-/// about five seconds later (`restart-order.md` §1) — so the link drops
-/// underneath whoever tapped this. That is expected, and the session
-/// re-subscribes on its own; see `Session::watching`.
+/// Reboot into the other slot, downloading nothing — the undo of an update.
+/// The image refuses a slot RAUC has not seen boot healthy.
 #[tauri::command]
-pub async fn update_apply(session: State<'_, Session>) -> Result<Value, String> {
-    result_of(
-        session
-            .call(&Call::Apply(ApplyParams {
-                component: daemon(),
-                target: Target::Latest,
-                options: ApplyOptions::default(),
-            }))
-            .await?,
-    )
-}
-
-/// Ask for progress notifications, and keep asking after every reconnect.
-///
-/// Answers nothing by design, so this returns as soon as the request is on the
-/// wire. Progress arrives on the `robot-notification` event.
-#[tauri::command]
-pub async fn update_watch(session: State<'_, Session>) -> Result<(), String> {
-    session.watch(&Call::Subscribe).await
-}
-
-/// Stop restoring the subscription after reconnects, when a screen goes away.
-#[tauri::command]
-pub async fn update_unwatch(session: State<'_, Session>) -> Result<(), String> {
-    session.unwatch(&Call::Subscribe);
-    Ok(())
-}
-
-/// Releases already on the board — what `rollback` and `select` can reach
-/// without downloading anything.
-#[tauri::command]
-pub async fn update_installed(
-    session: State<'_, Session>,
-) -> Result<Vec<InstalledRelease>, String> {
+pub async fn os_switch(session: State<'_, Session>) -> Result<OsStatus, String> {
     typed(
         session
-            .call(&Call::ListInstalled(ComponentParams {
-                component: daemon(),
-            }))
-            .await?,
-    )
-}
-
-/// Move to a specific installed release.
-///
-/// Routed alongside `rollback` and for the same reason — both go to a release
-/// that has already run on this board, download nothing, and are gated and
-/// auto-reverted like any other transition. `route.rs` puts it plainly: a list
-/// of installed releases is what `select` is *for*, and being able to show them
-/// without being able to choose one would be the odd half.
-#[tauri::command]
-pub async fn update_select(version: String, session: State<'_, Session>) -> Result<Value, String> {
-    let version = version
-        .parse()
-        .map_err(|e| format!("{version} is not a version this app can read: {e}"))?;
-    result_of(
-        session
-            .call(&Call::Select(SelectParams {
-                component: daemon(),
-                version,
-            }))
-            .await?,
-    )
-}
-
-/// What this robot's updates have done, newest last.
-///
-/// **The record that survives a wiped journal**, which is why a phone being
-/// able to read it is worth having: an update that went wrong three boots ago
-/// is not in `journalctl -b`, and this is where support starts.
-#[tauri::command]
-pub async fn update_log(
-    limit: usize,
-    session: State<'_, Session>,
-) -> Result<Vec<LogEntry>, String> {
-    typed(session.call(&Call::Log(LogParams { limit })).await?)
-}
-
-/// The detail behind one of those lines.
-///
-/// `None` is the latest run, which is almost always the question — making
-/// somebody look a number up first would put a step between them and the
-/// answer at the moment they are least patient. Bigger than every other reply
-/// here, so it belongs on a tap rather than on a refresh.
-#[tauri::command]
-pub async fn update_show(
-    run: Option<u64>,
-    session: State<'_, Session>,
-) -> Result<RunTranscript, String> {
-    typed(session.call(&Call::Show(ShowParams { run })).await?)
-}
-
-/// Back to the release that ran before this one.
-///
-/// Routed over BLE deliberately (`btd/src/route.rs`): the engine reverts a
-/// release that fails its health gate on its own, but a release that installs,
-/// passes, and then behaves *worse* is reverted by a person — and the person is
-/// holding a phone and has no ssh.
-#[tauri::command]
-pub async fn update_rollback(session: State<'_, Session>) -> Result<Value, String> {
-    result_of(
-        session
-            .call(&Call::Rollback(ComponentParams {
-                component: daemon(),
+            .call(&Call::OsSwitch(OsSwitchParams {
+                interrupt_sessions: false,
             }))
             .await?,
     )
@@ -700,8 +613,8 @@ pub async fn robot_policies(session: State<'_, Session>) -> Result<PoliciesResul
     typed(session.call(&Call::RobotPolicies).await?)
 }
 
-/// Is there a newer *official* policy set? The counterpart of `update.check`
-/// for gaits, and the same kind of question: it reaches the network and changes
+/// Is there a newer *official* policy set? The counterpart of `os.check` for
+/// gaits, and the same kind of question: it reaches the network and changes
 /// nothing.
 #[tauri::command]
 pub async fn policy_check(session: State<'_, Session>) -> Result<PolicyCheckResult, String> {
