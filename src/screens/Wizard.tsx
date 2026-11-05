@@ -1,0 +1,573 @@
+/**
+ * Setting up a new duck, one question per screen.
+ *
+ * **Find it, check it is yours, put it on wifi, name it, optionally sign it
+ * in.** Each step reads the robot before asking anything of it, so a robot
+ * that is already on a network is told so rather than asked again — which is
+ * also what makes running this on a half-set-up robot safe, and what makes
+ * every step after the first skippable without a special case.
+ *
+ * **All of it is Bluetooth**, because a robot out of a box has no network to
+ * be reached over: `app-path-design.md` §2.2, and the reason this app is a
+ * radio app at all.
+ *
+ * The robot becomes a known one the moment it first says who it is, not at the
+ * end. A setup abandoned halfway leaves a duck on the list that says "no wifi",
+ * which is true, and setting it up again picks up where it left off.
+ */
+
+import { useEffect, useState } from 'react';
+import Account from './Account';
+import {
+  forgetRobot,
+  lookAround,
+  netConnect,
+  netScan,
+  netStatus,
+  robotChirp,
+  selectRobot,
+  setName,
+  systemInfo,
+  type Advertised,
+  type NetStatus,
+  type Network,
+  type SystemInfo,
+} from '../robot/api';
+import { settle } from '../robot/settle';
+
+type Step = 'find' | 'hello' | 'wifi' | 'name' | 'account' | 'done';
+
+/** The steps the dots count. `done` is where they lead, not one of them. */
+const STEPS: Step[] = ['find', 'hello', 'wifi', 'name', 'account'];
+
+type Props = {
+  /** The robot to set up, when the user already picked one on My ducks. */
+  preselect?: Advertised;
+  /** Leave without finishing. Absent when there is nowhere to go back to —
+   *  a phone that knows no robot has only this screen. */
+  onCancel?: () => void;
+  /** Set up. The robot is connected and known. */
+  onDone: (robot: { name: string; address: string }) => void;
+};
+
+export default function Wizard({ preselect, onCancel, onDone }: Props) {
+  const [step, setStep] = useState<Step>('find');
+  /** Used once: coming back to the first step means choosing again. */
+  const [pre, setPre] = useState(preselect);
+  const [robot, setRobot] = useState<{ seen: Advertised; info: SystemInfo } | null>(null);
+
+  const at = STEPS.indexOf(step);
+
+  function back() {
+    if (step === 'find' || step === 'hello') {
+      setStep('find');
+      setRobot(null);
+      setPre(undefined);
+      if (step === 'find') onCancel?.();
+    } else {
+      setStep(STEPS[at - 1]);
+    }
+  }
+
+  return (
+    <div className="wizard">
+      <div className="wizard-top">
+        {(step !== 'find' || onCancel) && step !== 'done' ? (
+          <button className="quiet back" onClick={back}>
+            ← {step === 'find' ? 'my ducks' : 'back'}
+          </button>
+        ) : (
+          <span />
+        )}
+        {step !== 'done' && (
+          <ol className="dots" aria-label={`step ${at + 1} of ${STEPS.length}`}>
+            {STEPS.map((s, i) => (
+              <li key={s} className={i < at ? 'past' : i === at ? 'now' : ''} />
+            ))}
+          </ol>
+        )}
+      </div>
+
+      {step === 'find' && (
+        <Find
+          preselect={pre}
+          onFound={(seen, info) => {
+            setRobot({ seen, info });
+            setStep('hello');
+          }}
+        />
+      )}
+      {step === 'hello' && robot && (
+        <Hello
+          name={robot.info.name}
+          onYes={() => setStep('wifi')}
+          onNo={async () => {
+            // It said who it was, so it was remembered. It is not this
+            // person's, so it should not stay on their list.
+            await forgetRobot({
+              serial: robot.info.serial,
+              address: robot.seen.address,
+              name: robot.info.name,
+              ipv4: null,
+              last_used: 0,
+            });
+            setRobot(null);
+            setPre(undefined);
+            setStep('find');
+          }}
+        />
+      )}
+      {step === 'wifi' && <Wifi onDone={() => setStep('name')} />}
+      {step === 'name' && robot && (
+        <Name
+          current={robot.info.name}
+          onDone={(name) => {
+            setRobot({ ...robot, info: { ...robot.info, name } });
+            setStep('account');
+          }}
+        />
+      )}
+      {step === 'account' && <SignIn onDone={() => setStep('done')} />}
+      {step === 'done' && robot && (
+        <>
+          <div className="hero">
+            <span className="duck big" aria-hidden>
+              🦆
+            </span>
+            <h1>{robot.info.name} is ready</h1>
+            <p className="sub">
+              Next time, it is one tap from My ducks whenever it is switched on nearby.
+            </p>
+          </div>
+          <button
+            className="primary"
+            onClick={() => onDone({ name: robot.info.name, address: robot.seen.address })}
+          >
+            Start playing
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ── 1. find it ───────────────────────────────────────────────────────────────
+
+/** How long to keep sweeping on its own before asking for a tap. A robot's
+ *  radio is up about a minute after power-on, so this covers somebody who
+ *  switched it on and opened the app straight away. */
+const AUTO_SWEEPS = 20;
+
+function Find({
+  preselect,
+  onFound,
+}: {
+  preselect?: Advertised;
+  onFound: (seen: Advertised, info: SystemInfo) => void;
+}) {
+  const [fresh, setFresh] = useState<Advertised[] | null>(null);
+  const [sweeps, setSweeps] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState<string | null>(null);
+  /** Sweeping on its own. Off while a robot chosen on My ducks is connecting,
+   *  and back on if that fails. */
+  const [auto, setAuto] = useState(!preselect);
+
+  async function connect(seen: Advertised) {
+    setConnecting(seen.address);
+    setError(null);
+    try {
+      await selectRobot(seen.address);
+      // The connect, the PIN and the robot saying who it is — which is also
+      // what makes it a known robot.
+      onFound(seen, await systemInfo());
+    } catch (e) {
+      setError(String(e));
+      setConnecting(null);
+      setAuto(true);
+    }
+  }
+
+  useEffect(() => {
+    if (preselect) void connect(preselect);
+  }, []);
+
+  // Keep looking while there is nothing to show, so switching the duck on is
+  // the only thing anybody has to do.
+  useEffect(() => {
+    if (!auto) return;
+    if (connecting || (fresh && fresh.length > 0) || sweeps >= AUTO_SWEEPS) return;
+    let gone = false;
+    void lookAround()
+      .then((nearby) => !gone && setFresh(nearby.new))
+      .catch((e) => !gone && setError(String(e)))
+      .finally(() => !gone && setSweeps((n) => n + 1));
+    return () => {
+      gone = true;
+    };
+  }, [sweeps, connecting, auto]);
+
+  const searching = auto && !connecting && (!fresh || fresh.length === 0) && sweeps < AUTO_SWEEPS;
+
+  return (
+    <>
+      <h1>Switch on your duck</h1>
+      <p className="sub">
+        Keep it close to this phone. Its Bluetooth comes up about a minute after it is
+        switched on.
+      </p>
+
+      {searching && !error && <p className="pulse">Looking for ducks…</p>}
+      {error && <p className="error">{error}</p>}
+
+      {fresh && fresh.length > 0 && (
+        <>
+          <h2>{fresh.length === 1 ? 'Found one' : 'Which one is yours?'}</h2>
+          <ul className="duck-cards">
+            {fresh.map((seen) => (
+              <li key={seen.address}>
+                <div className={`duck-card ${connecting === seen.address ? 'connecting' : 'here'}`}>
+                  <button
+                    className="duck-card-main"
+                    disabled={connecting !== null}
+                    onClick={() => void connect(seen)}
+                  >
+                    <span className="duck" aria-hidden>
+                      🦆
+                    </span>
+                    <span className="duck-card-text">
+                      <span className="row-main">{seen.name}</span>
+                      <span className="row-sub">
+                        {connecting === seen.address
+                          ? 'connecting…'
+                          : seen.ipv4
+                            ? 'already on a network'
+                            : 'ready to set up'}
+                      </span>
+                    </span>
+                    <span className="chev">›</span>
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {!searching && !connecting && (
+        <button
+          className="quiet"
+          onClick={() => {
+            setFresh(null);
+            setError(null);
+            setSweeps(0);
+            setAuto(true);
+          }}
+        >
+          {fresh && fresh.length > 0 ? 'Look again' : 'Keep looking'}
+        </button>
+      )}
+      {fresh?.length === 0 && !searching && (
+        <p className="sub">
+          Still nothing. Check it is switched on, and that it is not already in My ducks.
+        </p>
+      )}
+    </>
+  );
+}
+
+// ── 2. is it yours? ──────────────────────────────────────────────────────────
+
+function Hello({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: () => void }) {
+  const [quacked, setQuacked] = useState<'yes' | 'no' | null>(null);
+
+  async function quack() {
+    try {
+      await robotChirp();
+      setQuacked('yes');
+    } catch {
+      // A robot whose motor daemon is not up yet cannot make a sound. That is
+      // not a reason to stop the setup — the name is the other way to tell.
+      setQuacked('no');
+    }
+  }
+
+  useEffect(() => {
+    void quack();
+  }, []);
+
+  return (
+    <>
+      <div className="hero">
+        <span className="duck big" aria-hidden>
+          🦆
+        </span>
+        <h1>Did it quack?</h1>
+        <p className="sub">
+          {quacked === 'no'
+            ? `${name} could not quack just now. If it is the only duck switched on, it is yours.`
+            : `${name} just quacked, so you can tell it from any other duck nearby.`}
+        </p>
+      </div>
+      <button className="primary" onClick={onYes}>
+        Yes, that is my duck
+      </button>
+      <button className="quiet" onClick={() => void quack()}>
+        Quack again
+      </button>
+      <button className="quiet" onClick={onNo}>
+        No, it is a different one
+      </button>
+    </>
+  );
+}
+
+// ── 3. wifi ──────────────────────────────────────────────────────────────────
+
+function Wifi({ onDone }: { onDone: () => void }) {
+  const [status, setStatus] = useState<NetStatus | null>(null);
+  const [networks, setNetworks] = useState<Network[] | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [joining, setJoining] = useState<Network | null>(null);
+  const [passphrase, setPassphrase] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function sweep() {
+    setBusy('sweeping');
+    setError(null);
+    try {
+      setNetworks((await netScan()).networks);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const now = await netStatus();
+        setStatus(now);
+        if (!now.ip4) {
+          setChoosing(true);
+          await sweep();
+        }
+      } catch (e) {
+        setError(String(e));
+      }
+    })();
+  }, []);
+
+  async function join(network: Network, secret: string) {
+    setBusy('joining');
+    setError(null);
+    try {
+      await netConnect(network.ssid, secret);
+      // Joined is not the same as reachable: wait for the address, which is
+      // what everything after this needs.
+      await settle(
+        netStatus,
+        (now) => {
+          setStatus(now);
+          return !!now.ip4;
+        },
+        { tries: 15, gap: 1000 },
+      );
+      setJoining(null);
+      setPassphrase('');
+      setChoosing(false);
+    } catch (e) {
+      // `BadKey` is the most common failure there is here, and the robot says
+      // so in words.
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const online = !!status?.ip4 && !choosing;
+
+  return (
+    <>
+      <h1>Connect it to wifi</h1>
+      <p className="sub">
+        So it can get updates and new moves, and you can drive it with video.
+      </p>
+
+      {online && status && (
+        <div className="duck-card here static">
+          <span className="duck-card-text">
+            <span className="row-main">{status.ssid}</span>
+            <span className="row-sub">
+              <span className="dot here" />
+              connected
+            </span>
+          </span>
+        </div>
+      )}
+
+      {choosing && !joining && (
+        <>
+          {busy === 'sweeping' && <p className="pulse">Looking for networks…</p>}
+          <ul className="rows">
+            {networks?.map((n) => {
+              const unsupported = n.security === 'enterprise' || n.security === 'wep';
+              return (
+                <li key={n.ssid}>
+                  <button
+                    className="row"
+                    disabled={!!busy || unsupported}
+                    onClick={() =>
+                      n.saved || n.security === 'open' ? void join(n, '') : setJoining(n)
+                    }
+                  >
+                    <span className="row-main">{n.ssid}</span>
+                    <span className="row-sub">
+                      {bars(n.signal)}
+                      {n.saved && ' · saved'}
+                      {n.security === 'open' && ' · open'}
+                      {unsupported && ' · not supported'}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {networks && (
+            <button className="quiet" onClick={() => void sweep()} disabled={!!busy}>
+              Look again
+            </button>
+          )}
+        </>
+      )}
+
+      {joining && (
+        <div className="ask">
+          <p className="row-main">Password for {joining.ssid}</p>
+          <input
+            type="password"
+            value={passphrase}
+            autoFocus
+            autoComplete="off"
+            onChange={(e) => setPassphrase(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void join(joining, passphrase)}
+          />
+          <button
+            className="primary"
+            disabled={!!busy || passphrase.length === 0}
+            onClick={() => void join(joining, passphrase)}
+          >
+            {busy === 'joining' ? 'Joining…' : 'Join'}
+          </button>
+          <button
+            className="quiet"
+            onClick={() => {
+              setJoining(null);
+              setPassphrase('');
+              setError(null);
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {busy === 'joining' && !joining && <p className="pulse">Joining…</p>}
+      {error && <p className="error">{error}</p>}
+
+      {online ? (
+        <>
+          <button className="primary" onClick={onDone}>
+            Continue
+          </button>
+          <button
+            className="quiet"
+            onClick={() => {
+              setChoosing(true);
+              if (!networks) void sweep();
+            }}
+          >
+            Use another network
+          </button>
+        </>
+      ) : (
+        !joining && (
+          <button className="quiet" onClick={onDone}>
+            Skip for now
+          </button>
+        )
+      )}
+    </>
+  );
+}
+
+/** Signal as something a person reads at a glance. */
+function bars(signal: number): string {
+  if (signal >= 70) return 'strong signal';
+  if (signal >= 40) return 'good signal';
+  return 'weak signal';
+}
+
+// ── 4. name ──────────────────────────────────────────────────────────────────
+
+function Name({ current, onDone }: { current: string; onDone: (name: string) => void }) {
+  const [naming, setNaming] = useState(current.startsWith('duck-') ? '' : current);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    const wanted = naming.trim();
+    if (!wanted || wanted === current) return onDone(current);
+    setBusy(true);
+    setError(null);
+    try {
+      // The robot stores a trimmed version and says so; that is the name.
+      onDone((await setName(wanted)).name);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <h1>Give it a name</h1>
+      <p className="sub">It is how you will find it in My ducks. You can change it later.</p>
+      <input
+        value={naming}
+        maxLength={40}
+        placeholder={current}
+        autoFocus
+        onChange={(e) => setNaming(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && void save()}
+      />
+      {error && <p className="error">{error}</p>}
+      <button className="primary" disabled={busy} onClick={() => void save()}>
+        {busy ? 'Saving…' : naming.trim() ? 'Continue' : `Keep "${current}"`}
+      </button>
+    </>
+  );
+}
+
+// ── 5. account ───────────────────────────────────────────────────────────────
+
+function SignIn({ onDone }: { onDone: () => void }) {
+  return (
+    <>
+      <h1>Sign it in</h1>
+      <p className="sub">
+        With a Hugging Face account, you can reach your duck from anywhere and share it.
+        This is optional, and you can do it later.
+      </p>
+      <div className="embedded">
+        <Account />
+      </div>
+      <button className="quiet" onClick={onDone}>
+        Continue
+      </button>
+    </>
+  );
+}

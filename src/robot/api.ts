@@ -29,7 +29,6 @@ export type Advertised = {
 /** What the session says about the link underneath every screen. */
 export type LinkState = 'down' | 'connecting' | 'up';
 
-export const scan = () => invoke<Advertised[]>('scan');
 export const selectRobot = (address: string) => invoke<void>('select_robot', { address });
 export const linkMtu = () => invoke<number | null>('link_mtu');
 
@@ -300,23 +299,34 @@ export const systemLogs = (unit: string, lines: number, boot: number) =>
 // ── which robot this phone opens on ──────────────────────────────────────────
 
 /** Mirrors `crate::remembered::Remembered`. The serial is the identity; the
- *  address is a cache that dies when the adapter's address moves. */
+ *  address and the IPv4 are caches, checked against it before being trusted. */
 export type Remembered = {
   serial: string | null;
   address: string;
   name: string;
+  ipv4: string | null;
+  /** Unix seconds. */
+  last_used: number;
 };
 
-export const rememberedRobot = () => invoke<Remembered | null>('remembered_robot');
+/** Mirrors `crate::remembered::Sighting`: a known robot, and whether this
+ *  sweep heard it. */
+export type Sighting = { robot: Remembered; seen: Advertised | null };
 
-/** Mirrors `commands::Resume`. `absent` means the remembered robot did not
- *  answer the radio — it is off, out of range, or its address has moved — and
- *  carries the sweep that established it, so the picker needs no scan of its
- *  own. The robot stays remembered either way. */
-export type Resume = { state: 'opened' } | { state: 'absent'; seen: Advertised[] };
+/** Mirrors `crate::remembered::Nearby`. `new` is every robot heard that
+ *  matches no known one, those without a network first. */
+export type Nearby = { known: Sighting[]; new: Advertised[] };
 
-export const resumeRobot = () => invoke<Resume>('resume_robot');
-export const forgetRobot = () => invoke<void>('forget_robot');
+export const knownRobots = () => invoke<Remembered[]>('known_robots');
+export const lookAround = () => invoke<Nearby>('look_around');
+/** Point the session at a known robot heard at `address`, insisting on its
+ *  serial: the first call refuses any other robot answering there. */
+export const openKnown = (address: string, serial: string | null) =>
+  invoke<void>('open_known', { address, serial });
+export const forgetRobot = (robot: Remembered) =>
+  invoke<void>('forget_robot', { serial: robot.serial, address: robot.address });
+/** Make it quack, so it can be told from the others. */
+export const robotChirp = () => invoke<unknown>('robot_chirp');
 
 // ── gaits ────────────────────────────────────────────────────────────────────
 

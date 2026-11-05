@@ -16,7 +16,7 @@
 //! | [`link`] | bytes: scan, connect, chunk, reassemble |
 //! | [`session`] | the app's core: reconnect, re-authenticate, correlate by id |
 //! | [`commands`] | the short list the webview may call |
-//! | [`remembered`] | which robot this phone opens on, and how it is checked |
+//! | [`remembered`] | which robots this phone knows, and how each is checked |
 //! | [`teleop`] | the lines the webview sends over WebRTC's datachannel |
 
 use tauri::Manager;
@@ -50,7 +50,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::scan,
             commands::select_robot,
             commands::link_mtu,
             commands::system_info,
@@ -67,9 +66,11 @@ pub fn run() {
             commands::account_status,
             commands::account_login,
             commands::account_logout,
-            commands::remembered_robot,
-            commands::resume_robot,
+            commands::known_robots,
+            commands::look_around,
+            commands::open_known,
             commands::forget_robot,
+            commands::robot_chirp,
             commands::system_logs,
             commands::set_name,
             commands::system_reboot,

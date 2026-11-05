@@ -14,14 +14,13 @@ use duck_ipc_proto::{
     NetScanResult, NetStatusResult, OsApplyParams, OsStatus, OsSwitchParams, PoliciesResult,
     PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
-    SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SystemInfoResult,
-    MAX_LOG_LINES,
+    SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
+    SoundTag, SystemInfoResult, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
 
-use crate::link::Advertised;
-use crate::remembered::{self, Remembered};
+use crate::remembered::{self, Nearby, Remembered};
 use crate::session::Session;
 
 /// Unwrap a JSON-RPC envelope into its result, or the error's message.
@@ -59,13 +58,6 @@ fn result_of(envelope: Value) -> Result<Value, String> {
 fn typed<T: serde::de::DeserializeOwned>(envelope: Value) -> Result<T, String> {
     serde_json::from_value(result_of(envelope)?)
         .map_err(|e| format!("the robot's reply was not the shape this app expects: {e}"))
-}
-
-/// Everything the radio heard, robots first.
-#[tauri::command]
-pub async fn scan(session: State<'_, Session>) -> Result<Vec<Advertised>, String> {
-    let _ = &session;
-    crate::session::scan(tauri_plugin_blec::get_handler().map_err(|e| e.to_string())?).await
 }
 
 /// Choose a robot. Connecting is deferred to the first call that needs it,
@@ -106,12 +98,14 @@ pub async fn system_info(
     session.serial_confirmed();
 
     if let Some(address) = session.bound_to() {
-        remembered::save(
+        remembered::upsert(
             &app,
-            &Remembered {
+            Remembered {
                 serial: info.serial.clone(),
                 address,
                 name: info.name.clone(),
+                ipv4: None,
+                last_used: remembered::now(),
             },
         );
     }
@@ -166,68 +160,67 @@ pub struct Greeting {
     pub revision: Option<String>,
 }
 
-/// The robot this app opens on, if it has been told one.
+/// The robots this phone knows, most recently used first.
 ///
-/// Read before anything connects, so the first screen can name the robot rather
-/// than showing a scan to somebody who has only one.
+/// Read before anything connects, so the first screen can name them rather than
+/// show a scan — and so it knows whether there are any, which decides between
+/// the list and setting one up.
 #[tauri::command]
-pub fn remembered_robot(app: AppHandle) -> Option<Remembered> {
+pub fn known_robots(app: AppHandle) -> Vec<Remembered> {
     remembered::load(&app)
 }
 
-/// Go back to the remembered robot — **if it is actually in the room**.
+/// One sweep, sorted into the known robots (heard or not) and new ones.
 ///
-/// Answers whether it is, because opening on a robot that is not there is a
-/// screen full of a robot's name with nothing behind it: every tab fails, and
-/// the only true thing on it is a line saying the next action will connect.
-/// `app-path-design.md` §8.2 wants the app to open on the robot rather than on
-/// a scan — it does not want it to *claim* one.
-///
-/// The check is one sweep that stops the moment the address answers, so a robot
-/// that is there costs a fraction of a second. It also warms the stack's
-/// discovery cache, which a connect needs anyway: a central will only connect
-/// to something it has recently heard, so this is not a scan spent on the
-/// question — it is the scan the first call was going to pay for regardless.
-///
-/// A `false` **does not forget the robot**. It is off, or out of range, or its
-/// Bluetooth address has moved (§8.6) — none of which is somebody saying they
-/// no longer own it. The next launch tries again, and the picker is the way
-/// back in the meantime.
+/// What was heard about a known robot — where its radio is, which IPv4 it
+/// carries — is written back, as a cache. Neither is trusted until the robot
+/// has said its serial.
 #[tauri::command]
-pub async fn resume_robot(app: AppHandle, session: State<'_, Session>) -> Result<Resume, String> {
-    let Some(robot) = remembered::load(&app) else {
-        return Ok(Resume::Absent { seen: Vec::new() });
-    };
+pub async fn look_around(app: AppHandle) -> Result<Nearby, String> {
     let handler = tauri_plugin_blec::get_handler().map_err(|e| e.to_string())?;
-    let seen = crate::session::scan_for(handler, &robot.address).await?;
-    if !seen.iter().any(|d| d.address == robot.address) {
-        // Everything the sweep heard on the way, so the picker this sends the
-        // user to opens on a list rather than on a second four-second wait for
-        // the answer this scan already has.
-        return Ok(Resume::Absent { seen });
-    }
-
-    // Its address is how we try; its serial is how we check. The check happens
-    // when the robot first says who it is, in `system_info` — an advertisement
-    // at a remembered address is not evidence of *which* robot is answering.
-    session.resume(&robot.address, robot.serial).await;
-    Ok(Resume::Opened)
+    let seen = crate::session::scan(handler).await?;
+    let nearby = remembered::sort(remembered::load(&app), seen);
+    remembered::note(&app, &nearby);
+    Ok(nearby)
 }
 
-/// What [`resume_robot`] found: the robot, or everything that was there instead.
-#[derive(serde::Serialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum Resume {
-    /// The remembered robot answered, and the session is pointed at it.
-    Opened,
-    /// It did not. `seen` is the sweep that established that.
-    Absent { seen: Vec<Advertised> },
-}
-
-/// Stop opening on this robot. Does not touch the robot itself.
+/// Point the session at a known robot, heard at `address`, **insisting on its
+/// serial**.
+///
+/// The address may not be the one remembered — a sighting matched by name is
+/// a robot whose Bluetooth address moved (§8.6) — and that is exactly why the
+/// serial is held out for: `system_info`, the first call, refuses anything
+/// else. Connecting is deferred to that call.
 #[tauri::command]
-pub fn forget_robot(app: AppHandle) {
-    remembered::forget(&app);
+pub async fn open_known(
+    address: String,
+    serial: Option<String>,
+    session: State<'_, Session>,
+) -> Result<(), String> {
+    session.resume(&address, serial).await;
+    Ok(())
+}
+
+/// Stop knowing a robot. Does not touch the robot itself.
+#[tauri::command]
+pub fn forget_robot(app: AppHandle, serial: Option<String>, address: String) {
+    remembered::forget(&app, serial.as_deref(), &address);
+}
+
+/// Make it quack, so whoever is setting it up can tell it from the others.
+///
+/// §8.2's `identify` is still a physical signal nobody has built; a sound is one
+/// every robot already makes, and `btd` routes it.
+#[tauri::command]
+pub async fn robot_chirp(session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::RobotSound(SoundParams {
+                tag: SoundTag::Chirp,
+                hold: None,
+            }))
+            .await?,
+    )
 }
 
 /// Is the robot alright? The one `robot.*` call a settings screen wants.

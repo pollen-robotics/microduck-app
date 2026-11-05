@@ -678,3 +678,257 @@ nav button[aria-current='true'] {
 .stick:not(.held) .knob {
   transition: transform 0.12s ease-out;
 }
+
+/* ── My ducks and the setup wizard ──────────────────────────────────────────
+   Cards rather than rows, because each is a robot you tap to reach rather than
+   a fact to read: the tap target is the whole card, and its one line of state
+   (the dot and the words beside it) is what decides whether to tap. */
+
+.title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+button.link {
+  width: auto;
+  padding: 4px 0;
+  background: none;
+  color: #60a5fa;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+button.link.danger-text {
+  padding: 0 16px;
+  color: var(--bad);
+  font-size: 14px;
+}
+
+.duck-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.duck-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #1a1d23;
+}
+
+.duck-card.ask {
+  display: block;
+  margin-top: 0;
+}
+
+.duck-card.static {
+  display: flex;
+  margin-bottom: 16px;
+  padding: 14px;
+}
+
+.duck-card.away {
+  opacity: 0.55;
+}
+
+.duck-card.connecting {
+  border-color: #3b82f6;
+}
+
+.duck-card-main {
+  display: flex;
+  flex: 1;
+  width: auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  background: none;
+  color: var(--fg);
+  font-weight: 400;
+  text-align: left;
+}
+
+.duck-card-main:disabled {
+  background: none;
+  color: var(--fg);
+}
+
+.duck-card-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.duck-card-text .row-main {
+  overflow: hidden;
+  font-size: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duck-card .row-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.duck-card .error {
+  width: 100%;
+  margin: 0;
+  padding: 0 14px 12px;
+}
+
+.duck {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #262b34;
+  font-size: 24px;
+}
+
+.duck.big {
+  width: 88px;
+  height: 88px;
+  margin: 0 auto 16px;
+  font-size: 48px;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.dot.here {
+  background: var(--ok);
+}
+
+.dot.connecting,
+.dot.looking {
+  background: #60a5fa;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.banner {
+  margin: 0 0 16px;
+  padding: 14px;
+  border: 1px solid #3b82f6;
+  border-radius: 14px;
+  background: #172033;
+}
+
+.banner .row-main {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.actions {
+  display: flex;
+  justify-content: space-between;
+}
+
+button.primary {
+  margin-top: 8px;
+  padding: 16px;
+  border-radius: 14px;
+  font-size: 17px;
+}
+
+.wizard button.quiet {
+  display: block;
+  width: 100%;
+  padding: 12px 0;
+  font-size: 15px;
+  text-align: center;
+}
+
+.wizard button.quiet.back {
+  width: auto;
+  padding: 0;
+  text-align: left;
+}
+
+.wizard .sub {
+  font-size: 15px;
+}
+
+.wizard h1 {
+  margin-top: 8px;
+}
+
+.wizard-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  margin-bottom: 12px;
+}
+
+.dots {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dots li {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.dots li.past {
+  background: #3b82f6;
+}
+
+.dots li.now {
+  width: 22px;
+  border-radius: 4px;
+  background: #3b82f6;
+}
+
+.hero {
+  margin: 24px 0;
+  text-align: center;
+}
+
+.pulse {
+  color: var(--dim);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse,
+  .dot.connecting,
+  .dot.looking {
+    animation: none;
+  }
+}
+
+/* A screen shown inside the wizard, which has its own heading already. */
+.embedded > h2:first-child {
+  display: none;
+}

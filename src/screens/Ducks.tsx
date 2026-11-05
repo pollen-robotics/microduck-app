@@ -1,0 +1,200 @@
+/**
+ * My ducks: the robots this phone knows, and one tap to any that is here.
+ *
+ * **One sweep answers both questions this screen asks** — which known robots
+ * are in range, and whether a robot nobody has set up is. `look_around` sorts
+ * it in Rust, matching a sighting to a known robot by its Bluetooth address
+ * or, when that has moved (§8.6), by its name.
+ *
+ * **Neither match is proof, and the tap is where the proof is taken.** Opening
+ * a card points the session at the sighting's address *insisting on the
+ * serial*, then asks the robot who it is. Only a robot that answers with the
+ * remembered serial opens; anything else is refused on the card, by name. So
+ * the one tap is also the one wait: connect, PIN and identity happen under a
+ * "connecting…" on the card that was pressed, and the robot screen opens on a
+ * robot that has already answered.
+ *
+ * No robot is opened without a tap, even when there is only one. Opening by
+ * itself is fine for somebody with one duck and wrong for anybody with two.
+ */
+
+import { useEffect, useState } from 'react';
+import {
+  forgetRobot,
+  knownRobots,
+  lookAround,
+  openKnown,
+  systemInfo,
+  type Advertised,
+  type Nearby,
+  type Remembered,
+  type Sighting,
+} from '../robot/api';
+
+type Props = {
+  /** A known robot has answered with its serial; open it. */
+  onOpened: (robot: Remembered) => void;
+  /** Set up a new robot — the one tapped in the banner, if any. */
+  onSetUp: (robot?: Advertised) => void;
+};
+
+/** A stable key for a robot that may have no serial. */
+const keyOf = (r: Remembered) => r.serial ?? r.address;
+
+export default function Ducks({ onOpened, onSetUp }: Props) {
+  const [known, setKnown] = useState<Remembered[]>([]);
+  const [nearby, setNearby] = useState<Nearby | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** Which card is connecting, and what went wrong on which. */
+  const [opening, setOpening] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ key: string; why: string } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [forgetting, setForgetting] = useState<string | null>(null);
+
+  async function look() {
+    setLooking(true);
+    setError(null);
+    try {
+      setNearby(await lookAround());
+    } catch (e) {
+      // Bluetooth off, or permission refused: the radio's own sentence.
+      setError(String(e));
+    } finally {
+      setLooking(false);
+    }
+  }
+
+  useEffect(() => {
+    void knownRobots().then(setKnown);
+    void look();
+  }, []);
+
+  async function open(sighting: Sighting) {
+    if (!sighting.seen || opening) return;
+    const key = keyOf(sighting.robot);
+    setOpening(key);
+    setFailed(null);
+    try {
+      await openKnown(sighting.seen.address, sighting.robot.serial);
+      // Connects, sends the PIN, and refuses a robot whose serial is not this
+      // one's. Its answer is also what keeps the stored name current.
+      const info = await systemInfo();
+      onOpened({ ...sighting.robot, name: info.name, address: sighting.seen.address });
+    } catch (e) {
+      setFailed({ key, why: String(e) });
+    } finally {
+      setOpening(null);
+    }
+  }
+
+  async function forget(robot: Remembered) {
+    await forgetRobot(robot);
+    setForgetting(null);
+    const left = await knownRobots();
+    setKnown(left);
+    setNearby((was) =>
+      was ? { ...was, known: was.known.filter((s) => keyOf(s.robot) !== keyOf(robot)) } : was,
+    );
+    if (left.length === 0) onSetUp();
+  }
+
+  /** Every known robot, with what the last sweep heard of it — or, before the
+   *  first sweep is back, nothing yet, which reads as "looking". */
+  const cards: { sighting: Sighting; swept: boolean }[] = nearby
+    ? nearby.known.map((sighting) => ({ sighting, swept: true }))
+    : known.map((robot) => ({ sighting: { robot, seen: null }, swept: false }));
+  const fresh = nearby?.new ?? [];
+
+  return (
+    <>
+      <div className="title-row">
+        <h1>My ducks</h1>
+        <button className="link" onClick={() => setEditing(!editing)}>
+          {editing ? 'Done' : 'Edit'}
+        </button>
+      </div>
+      <p className="sub">{looking ? 'Looking around…' : 'Tap a duck to connect.'}</p>
+
+      {error && <p className="error">{error}</p>}
+
+      <ul className="duck-cards">
+        {cards.map(({ sighting, swept }) => {
+          const key = keyOf(sighting.robot);
+          const here = sighting.seen !== null;
+          const state = opening === key ? 'connecting' : here ? 'here' : swept ? 'away' : 'looking';
+          return (
+            <li key={key}>
+              {forgetting === key ? (
+                <div className="duck-card ask">
+                  <p className="row-main">Forget {sighting.robot.name}?</p>
+                  <p className="row-sub">
+                    The duck itself is not changed. Set it up again to get it back.
+                  </p>
+                  <button className="danger" onClick={() => void forget(sighting.robot)}>
+                    Forget it
+                  </button>
+                  <button className="quiet" onClick={() => setForgetting(null)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div className={`duck-card ${state}`}>
+                  <button
+                    className="duck-card-main"
+                    disabled={editing || !here || opening !== null}
+                    onClick={() => void open(sighting)}
+                  >
+                    <span className="duck" aria-hidden>
+                      🦆
+                    </span>
+                    <span className="duck-card-text">
+                      <span className="row-main">{sighting.robot.name || 'a duck'}</span>
+                      <span className="row-sub">
+                        <span className={`dot ${state}`} />
+                        {state === 'connecting' && 'connecting…'}
+                        {state === 'here' &&
+                          (sighting.seen?.ipv4 ? 'nearby · on wifi' : 'nearby · no wifi')}
+                        {state === 'away' && 'not found — off, or out of range'}
+                        {state === 'looking' && 'looking…'}
+                      </span>
+                    </span>
+                    {state === 'here' && !editing && <span className="chev">›</span>}
+                  </button>
+                  {editing && (
+                    <button className="link danger-text" onClick={() => setForgetting(key)}>
+                      Forget
+                    </button>
+                  )}
+                  {failed?.key === key && <p className="error">{failed.why}</p>}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {fresh.length > 0 && !editing && (
+        <div className="banner">
+          <p className="row-main">
+            {fresh.length === 1
+              ? `A new duck is nearby: ${fresh[0].name}`
+              : `${fresh.length} new ducks are nearby`}
+          </p>
+          <button onClick={() => onSetUp(fresh.length === 1 ? fresh[0] : undefined)}>
+            Set it up
+          </button>
+        </div>
+      )}
+
+      <div className="actions">
+        <button className="quiet" onClick={() => void look()} disabled={looking}>
+          {looking ? 'Looking…' : 'Look again'}
+        </button>
+        <button className="quiet" onClick={() => onSetUp()}>
+          ＋ Set up a new duck
+        </button>
+      </div>
+    </>
+  );
+}

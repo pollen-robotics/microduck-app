@@ -202,6 +202,7 @@ refuses rather than silently accepts.
 | `src-tauri/src/session.rs` | The core: reconnect, re-authenticate, correlate by id |
 | `src-tauri/src/commands.rs` | The short list the webview may call |
 | `src/screens/` | The screens, which render results and parse nothing |
+| `src-tauri/src/remembered.rs` | The robots this phone knows, and how a sighting is matched to one |
 | `src/robot/hub.ts` | The one exception, and it is not a robot reply: the Hub's catalogue, read from the phone. A port of the policy playground's `hub.ts` |
 
 **Three tabs, filed by what somebody is doing rather than by which daemon
@@ -261,12 +262,26 @@ rebooting a latched servo recovers one that stopped holding itself some time
 ago. A robot whose `btd` predates the route refuses by name, "not available
 over Bluetooth", which is what the screen shows.
 
-The app opens on the robot it was last used with. The **serial** is the
-identity — it is the only handle that survives both a rename and a change of
-Bluetooth address — and the address is a cache that makes the reconnect fast.
-So the address is how it tries and the serial is how it checks: a remembered
-address that has been reused by another board is refused by name rather than
-silently adopted.
+**Where the app opens depends on what the phone knows.** With no known robot it
+opens on the setup wizard (`Wizard.tsx`): find a robot that is switched on,
+hear it quack to be sure it is the right one, put it on wifi, name it, and
+optionally sign it in. Each step reads the robot first, so a robot that is
+already on a network is not asked again, and a half-set-up robot can go
+through it again safely.
+
+With known robots it opens on **My ducks** (`Ducks.tsx`): one card per robot,
+saying whether it is nearby, and a banner when a robot nobody has set up is in
+range. A robot is never opened without a tap, even when there is only one:
+opening by itself suits somebody with one duck and gets in the way of anybody
+with two.
+
+The **serial** is the identity — it is the only handle that survives both a
+rename and a change of Bluetooth address — and the address is a cache
+(`remembered.rs`). A sighting is matched to a known robot by its address, or
+by its name when the address has moved; the tap then connects insisting on
+the serial, so a board that answers at a remembered address and is not that
+robot is refused by name rather than silently adopted. The IPv4 each robot
+advertises is kept beside it, for reaching a known robot over wifi later.
 
 Tests come in two kinds. The session's run against `blec`'s in-process mock, so
 a dropped link is an ordinary test rather than something only a board can show

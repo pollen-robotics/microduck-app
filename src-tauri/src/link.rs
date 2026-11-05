@@ -117,21 +117,6 @@ impl Advertised {
 /// lookup by identifier can then match nothing else. The Reachy Mini app's scan
 /// core arrived at the same rule independently.
 pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> {
-    sweep(handler, None).await
-}
-
-/// The same sweep, **stopped as soon as `address` answers**.
-///
-/// For the one question asked at launch: is the remembered robot in the room?
-/// A robot that is there advertises every 100-150 ms (§3.4) and is found in
-/// well under a second, so this is the difference between opening on a name and
-/// opening on four seconds of nothing. A robot that is *not* there costs the
-/// full budget, which is the honest price of the answer being "no".
-pub async fn scan_for(handler: &'static Handler, address: &str) -> Result<Vec<Advertised>, String> {
-    sweep(handler, Some(address)).await
-}
-
-async fn sweep(handler: &'static Handler, until: Option<&str>) -> Result<Vec<Advertised>, String> {
     let _one_at_a_time = SWEEPING.lock().await;
     permission_ready().await?;
     radio_ready(handler).await?;
@@ -147,15 +132,6 @@ async fn sweep(handler: &'static Handler, until: Option<&str>) -> Result<Vec<Adv
     let mut devices: Vec<BleDevice> = Vec::new();
     while let Some(batch) = rx.recv().await {
         devices = batch;
-        if until.is_some_and(|address| devices.iter().any(|d| d.address == address)) {
-            // **Stop the scan before this receiver goes away.** The plugin's
-            // scan task panics rather than returns if it cannot deliver a
-            // snapshot, so leaving early means stopping it and draining
-            // whatever it queued in the meantime.
-            let _ = handler.stop_scan().await;
-            while rx.recv().await.is_some() {}
-            break;
-        }
     }
 
     let mut seen: Vec<Advertised> = devices.iter().map(Advertised::from).collect();
