@@ -29,6 +29,12 @@ mod teleop;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Logs from the Bluetooth stack, only when asked for: `RUST_LOG=debug`, or
+    // narrower — `RUST_LOG=tauri_plugin_blec=debug,microduck_app_lib=debug`.
+    // Without it nothing is printed, which is what a release wants.
+    if let Ok(filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
+        let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+    }
     // `try_init` rather than `init`: a phone with Bluetooth switched off should
     // open to a screen that says so, not fail to launch.
     let mut builder = tauri::Builder::default();

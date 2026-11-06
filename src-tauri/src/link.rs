@@ -75,6 +75,7 @@ fn without_echoes(mut seen: Vec<Advertised>) -> Vec<Advertised> {
                 && !robot.name.is_empty()
                 && !echoes.contains(&echo.address)
             {
+                tracing::info!(address = %echo.address, name = %echo.name, "a busy echo; ignored from now on");
                 echoes.push(echo.address.clone());
             }
         }
@@ -175,6 +176,12 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
     }
 
     let mut seen = without_echoes(devices.iter().map(Advertised::from).collect());
+    for d in seen.iter().filter(|d| d.plausible()) {
+        tracing::debug!(
+            address = %d.address, name = %d.name, connected = d.connected,
+            ipv4 = ?d.ipv4, rssi = ?d.rssi, "heard"
+        );
+    }
     // RSSI is a sort key and never identity — signal through a body or a table
     // reorders robots freely (§8.2). Sorting by it is exactly what it is for.
     seen.sort_by_key(|d| {

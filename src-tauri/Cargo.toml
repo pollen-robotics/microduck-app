@@ -98,6 +98,8 @@ uuid = "1"
 # wait belongs on a blocking thread rather than a runtime worker. Tauri already
 # turns the feature on, so this only stops the build from depending on that.
 tokio = { version = "1", features = ["time", "sync", "macros", "rt"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing = "0.1"
 
 [dev-dependencies]
 # `CharPropFlags`, to declare what the mock robot's characteristic does. The

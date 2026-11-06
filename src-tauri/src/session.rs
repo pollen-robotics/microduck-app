@@ -243,6 +243,7 @@ impl Session {
             *held = pin;
             new
         };
+        tracing::info!(%address, new_pin, "bound");
         let previous = self.target.lock().unwrap().replace(address.to_string());
         if previous.as_deref() != Some(address) || new_pin {
             // A different robot is a different session in every sense `btd`
@@ -255,6 +256,7 @@ impl Session {
     /// serial. For a robot being forgotten — a connection kept open to it
     /// would also keep it advertising as busy.
     pub async fn unbind(&self) {
+        tracing::info!(address = ?self.bound_to(), "letting go");
         *self.target.lock().unwrap() = None;
         *self.pin.lock().unwrap() = None;
         *self.expect_serial.lock().unwrap() = None;
@@ -327,9 +329,14 @@ impl Session {
         *guard = None;
         self.emit_state(LinkState::Connecting);
 
+        tracing::info!(%address, "connecting");
         let (link, lines) = match tokio::time::timeout(CONNECT_BUDGET, self.open(&address)).await {
-            Ok(opened) => opened?,
+            Ok(opened) => opened.inspect_err(|e| {
+                let (CallError::Link(e) | CallError::Other(e)) = e;
+                tracing::warn!(%address, error = %e, "could not connect");
+            })?,
             Err(_) => {
+                tracing::warn!(%address, "connect budget spent");
                 // Cancel whatever connect `blec` still has pending.
                 let _ = self.handler.disconnect().await;
                 return Err(CallError::Other(

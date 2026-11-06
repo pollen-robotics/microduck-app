@@ -41,12 +41,23 @@ type Props = {
   onSetUp: (robot?: Advertised) => void;
 };
 
+/** The last sweep, kept across visits so coming back to this screen shows
+ *  where things were a moment ago instead of every card "looking…" for the
+ *  four seconds a new sweep takes. Refreshed on every visit. */
+let lastSweep: Nearby | null = null;
+
 /** A stable key for a robot that may have no serial. */
 const keyOf = (r: Remembered) => r.serial ?? r.address;
 
 export default function Ducks({ onOpened, onSetUp }: Props) {
-  const [known, setKnown] = useState<Remembered[]>([]);
-  const [nearby, setNearby] = useState<Nearby | null>(null);
+  const [known, setKnown] = useState<Remembered[]>(lastSweep?.known.map((s) => s.robot) ?? []);
+  const [nearby, setNearbyState] = useState<Nearby | null>(lastSweep);
+  const setNearby = (next: Nearby | null | ((was: Nearby | null) => Nearby | null)) =>
+    setNearbyState((was) => {
+      const value = typeof next === 'function' ? next(was) : next;
+      lastSweep = value;
+      return value;
+    });
   const [looking, setLooking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Which card is connecting, and what went wrong on which. */
@@ -115,11 +126,15 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
     if (left.length === 0) onSetUp();
   }
 
-  /** Every known robot, with what the last sweep heard of it — or, before the
-   *  first sweep is back, nothing yet, which reads as "looking". */
-  const cards: { sighting: Sighting; swept: boolean }[] = nearby
-    ? nearby.known.map((sighting) => ({ sighting, swept: true }))
-    : known.map((robot) => ({ sighting: { robot, seen: null }, swept: false }));
+  /** Every known robot, with what the last sweep heard of it — or, for one
+   *  that sweep predates (just set up), nothing yet, which reads as
+   *  "looking". */
+  const cards: { sighting: Sighting; swept: boolean }[] = known.map((robot) => {
+    const sighting = nearby?.known.find((s) => keyOf(s.robot) === keyOf(robot));
+    return sighting
+      ? { sighting: { ...sighting, robot }, swept: true }
+      : { sighting: { robot, seen: null }, swept: false };
+  });
   const fresh = nearby?.new ?? [];
 
   return (
