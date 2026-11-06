@@ -29,11 +29,15 @@
 	     every launch since October. `tao` already implements it — its app
 	     delegate answers `configurationForConnectingSceneSession` with its
 	     own `TaoSceneDelegate` — but iOS only asks when this manifest is
-	     present. One scene: the app has one window. -->
+	     present, and **tao only registers that method when it says
+	     multiple scenes** (`multiple_scenes_enabled()` in tao's
+	     platform_impl/ios/view.rs, 0.35). `false` here was measured to crash
+	     exactly as no manifest did. On an iPhone it changes nothing visible;
+	     an iPad may open a second window. -->
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
-		<false/>
+		<true/>
 	</dict>
 
 	<key>NSAppTransportSecurity</key>
