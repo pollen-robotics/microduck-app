@@ -175,7 +175,15 @@ export default function Software() {
       ? status.available
       : null;
   const other = status.other;
-  const canGoBack = !!other?.build && other.good;
+  // `good` alone, as the robot's own 8090 page decides it. A slot written by
+  // flashing a card has no build id (`""`) and is still bootable once it has
+  // started healthy — which is the usual state of the slot the robot was
+  // flashed into before its first update.
+  const canGoBack = !!other?.slot && other.good;
+  /** The other slot by what it holds: a version, or the flashed image. */
+  const otherName = other?.build
+    ? versionOf(status, other.build)
+    : `the flashed image in slot ${other?.slot ?? '?'}`;
   /** Every published build but the one running, newest first. */
   const builds = status.builds.filter((b) => b.build !== status.installed_build).reverse();
 
@@ -252,7 +260,8 @@ export default function Software() {
             ask?.kind === 'switch' ? (
               <div className="ask">
                 <p className="row-main">
-                  Reboot into {versionOf(status, other!.build)}, in slot {other!.slot}?
+                  Reboot into {otherName}
+                  {other?.build ? `, in slot ${other.slot}` : ''}?
                 </p>
                 <p className="row-sub">Nothing is downloaded. The duck is gone for a minute.</p>
                 <button onClick={() => void act('switching', osSwitch)} disabled={locked}>
@@ -268,12 +277,12 @@ export default function Software() {
                 onClick={() => setAsk({ kind: 'switch' })}
                 disabled={locked}
               >
-                Go back to {versionOf(status, other!.build)}
+                Go back to {otherName}
               </button>
             )
           ) : (
-            // A flashed slot, an empty one, or one that never booted healthy:
-            // the image refuses to switch to any of them.
+            // A slot that never started healthy — empty, or an install that
+            // failed: the image refuses to switch to it.
             <p className="sub">The other slot holds nothing this duck can go back to.</p>
           )}
 
