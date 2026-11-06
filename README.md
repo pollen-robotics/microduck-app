@@ -61,6 +61,12 @@ files and is gitignored. Delete it and re-run `ios init` whenever the config
 changes: the team and the framework are baked into the Xcode project at
 generation time, so an already-generated project will not pick them up.
 
+**iOS 27 needs the scene manifest in `Info.ios.plist`.** Built with the iOS 27
+SDK, an app that has not adopted the scene lifecycle is stopped by UIKit as it
+launches. `tao` implements scenes but only registers its delegate when the
+manifest says `UIApplicationSupportsMultipleScenes` — `false` crashes exactly
+like no manifest at all.
+
 To check the toolchain without a phone:
 
 ```bash
@@ -205,18 +211,19 @@ refuses rather than silently accepts.
 | `src-tauri/src/remembered.rs` | The robots this phone knows, and how a sighting is matched to one |
 | `src/robot/hub.ts` | The one exception, and it is not a robot reply: the Hub's catalogue, read from the phone. A port of the policy playground's `hub.ts` |
 
-**Three tabs, filed by what somebody is doing rather than by which daemon
-answers.** There were seven, which is seven truncated labels at phone width,
-and they were the wrong seven: the two buttons that get the robot going lived
-under "robot" beside a list of daemon versions, two tabs from the moves they
-are a precondition for, while wifi, logs and the account each held a tab for
-something touched once.
+**An open robot is two things: is it well, and drive it.** For the first
+release the robot view is what somebody opening a duck came for, and nothing
+else is reachable from it:
 
-| tab | what it is |
+| page | what it is |
 |---|---|
-| `play` | Stand it up, start it driving, then a tile per move — the running one is the stop. Rebooting the servos is under those two, for the robot where standing up keeps failing. `＋` is the Hub's catalogue, with a clip of each move being done; `drive it` opens the video and the stick |
-| `robot` | Is it well: health, battery, servo *and* board temperatures, whether the heat has clocked the board down, uptime, the network it is on, who it belongs to. Facts, with no knobs on them |
-| `set up` | A menu of the things done once, each opening its own screen: wifi, account, software, gaits (what it walks with, and the official set), its name, daemons and restarting, logs |
+| status (`Status.tsx`) | `robot.health`'s verdict and reason, then the readings behind it as tiles — battery, servo and board temperatures and throttling, the control loop, servos, IMU, wifi, software — read live over BLE every 3 s. The verdict is the robot's; no thresholds are invented here. A banner when a newer OS is published |
+| drive (`Drive.tsx`) | The video and a thumb stick over WebRTC, and one button labelled from `robot.state`: *Stand up*, *Start walking*, *Sit down* (`sit_toggle`, as the pad does when it goes away), *Stand up* again |
+| software (`Software.tsx`) | Reached from the status page: checks on arrival, installs a newer build, shows both slots the way the robot's 8090 page does, and boots the other one |
+
+The older screens — moves and the Hub (`Play.tsx`), the set-up menu
+(`Setup.tsx`), the robot page (`Robot.tsx`), logs, gaits, daemons — are still in
+`src/screens/` and unreachable until they get the same treatment.
 
 **This app needs a robot on 0.18.5 or newer** (`API_VERSION` 49). It says so
 and stops rather than degrading: every screen can then treat a field as
@@ -246,26 +253,15 @@ on both: even the twists sent down WebRTC's datachannel are built in
 `src-tauri/src/teleop.rs` from `duck-ipc-proto`, so the webview moves bytes it
 did not compose.
 
-**Rebooting the servos is on `play`, under the button it exists to unblock.**
-A servo that has latched an overload, an overheat or an electrical shock holds
-its own torque off until it is power-cycled, so the duck stands up on the
-joints that still work and "stand it up" fails the same way every time it is
-pressed. `robot.health` names the joint on the `robot` tab; until `btd` routed
-`robot.rebootMotors`, naming it was all the app could do and the way out was
-ssh or the battery. It is small, recessed, and asks before it acts, because the
-hazard is real for the robot that *is* standing: torque comes off every joint
-before the bus is cycled.
-
-`robot.relax` stays refused over the radio and the asymmetry is the point —
-relaxing a robot that is holding itself up *produces* that fall, while
-rebooting a latched servo recovers one that stopped holding itself some time
-ago. A robot whose `btd` predates the route refuses by name, "not available
-over Bluetooth", which is what the screen shows.
-
 **Where the app opens depends on what the phone knows.** With no known robot it
 opens on the setup wizard (`Wizard.tsx`): find a robot that is switched on,
-hear it quack to be sure it is the right one, put it on wifi, name it, and
-optionally sign it in. Each step reads the robot first, so a robot that is
+type its **PIN** — the last six digits of the serial on its label, since
+daemon 0.18.8 — hear it quack to be sure it is the right one, put it on wifi,
+name it, and optionally sign it in. The PIN is remembered with the robot, so
+opening it again is one tap; a card asks again only if the robot refuses it.
+Signing in copies the device code and opens Hugging Face's page over the app
+(`tauri-plugin-auth-session`: ASWebAuthenticationSession, Chrome Custom Tabs),
+while the robot does the waiting. Each step reads the robot first, so a robot that is
 already on a network is not asked again, and a half-set-up robot can go
 through it again safely.
 
