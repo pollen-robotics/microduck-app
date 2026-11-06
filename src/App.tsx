@@ -15,34 +15,24 @@
 
 import { useEffect, useState } from 'react';
 import Ducks from './screens/Ducks';
-import Play from './screens/Play';
-import Robot from './screens/Robot';
-import Setup from './screens/Setup';
+import Drive from './screens/Drive';
+import Status from './screens/Status';
 import Wizard from './screens/Wizard';
 import {
   knownRobots,
-  linkMtu,
   onLinkState,
-  robotGreeting,
   type Advertised,
-  type Greeting,
   type LinkState,
 } from './robot/api';
 import './App.css';
 
-/** **Three, and each of them answers to one person.**
+/** **Two pages for a robot that is open: how it is, and driving it.**
  *
- * There were seven, which at phone width is seven buttons in a row with
- * truncated labels, and they were filed by which daemon answers rather than by
- * what somebody is doing: the two buttons that get the robot going sat under
- * "robot" beside a list of daemon versions, two tabs away from the moves they
- * are a precondition for, while "wifi", "logs" and "account" each held a tab
- * for something touched once.
- *
- * So: what you do with the duck, whether the duck is alright, and what you set
- * up once. `play` is first because it is why the app exists. */
-const TABS = ['play', 'robot', 'set up'] as const;
-type Tab = (typeof TABS)[number];
+ * For a first release the robot view is what somebody opening a duck wants:
+ * is it alright, and drive it. Moves, the Hub, wifi, logs and the rest of the
+ * machinery are still in `screens/` (`Play`, `Setup`, `Robot`), unreachable
+ * from here until they are given the same treatment. */
+type Page = 'status' | 'drive';
 
 /** Whichever robot the app is pointed at, however it got there. */
 type Chosen = { name: string; address: string };
@@ -55,10 +45,8 @@ type View =
 
 export default function App() {
   const [view, setView] = useState<View>({ at: 'starting' });
-  const [tab, setTab] = useState<Tab>('play');
+  const [page, setPage] = useState<Page>('status');
   const [link, setLink] = useState<LinkState>('down');
-  const [mtu, setMtu] = useState<number | null>(null);
-  const [greeting, setGreeting] = useState<Greeting | null>(null);
 
   useEffect(() => {
     const stop = onLinkState(setLink);
@@ -75,15 +63,8 @@ export default function App() {
       .catch(() => setView({ at: 'setup', canLeave: false }));
   }, []);
 
-  useEffect(() => {
-    if (link === 'up') {
-      void linkMtu().then(setMtu);
-      void robotGreeting().then(setGreeting);
-    }
-  }, [link]);
-
   function opened(robot: Chosen) {
-    setTab('play');
+    setPage('status');
     setView({ at: 'robot', robot });
   }
 
@@ -111,30 +92,28 @@ export default function App() {
     );
 
   const { robot } = view;
+
+  if (page === 'drive')
+    return (
+      <main className="wide">
+        <Drive onBack={() => setPage('status')} />
+      </main>
+    );
+
   return (
     <main>
-      <button className="quiet back" onClick={() => setView({ at: 'ducks' })}>
-        ← my ducks
-      </button>
+      <div className="robot-top">
+        <button className="quiet back" onClick={() => setView({ at: 'ducks' })}>
+          ← my ducks
+        </button>
+        {/* Bluetooth, which everything on this page is read over. Reconnects
+            on its own; this only says it is doing so. */}
+        <span className={`link-pill ${link}`}>
+          {link === 'up' ? 'connected' : link === 'connecting' ? 'connecting…' : 'reconnecting…'}
+        </span>
+      </div>
       <h1>{robot.name || robot.address}</h1>
-      <p className={`sub link-${link}`}>
-        {link === 'up' &&
-          `connected${greeting?.daemon_version ? ` · ${greeting.daemon_version}` : ''}${
-            mtu ? ` · mtu ${mtu}` : ''
-          }`}
-        {link === 'connecting' && 'connecting…'}
-        {link === 'down' && 'not connected — the next action will connect'}
-      </p>
-      <nav>
-        {TABS.map((name) => (
-          <button key={name} aria-current={tab === name} onClick={() => setTab(name)}>
-            {name}
-          </button>
-        ))}
-      </nav>
-      {tab === 'play' && <Play />}
-      {tab === 'robot' && <Robot />}
-      {tab === 'set up' && <Setup />}
+      <Status onDrive={() => setPage('drive')} />
     </main>
   );
 }

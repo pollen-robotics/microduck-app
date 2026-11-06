@@ -87,6 +87,37 @@ export type Health = {
   /** **What the heat is costing**, which the temperature alone does not say.
    *  Absent from a robot below API v33, and on a kernel with no `cpufreq`. */
   cpu_throttle?: CpuThrottle | null;
+  /** The control loop's own account of itself. Absent until it has run. */
+  control_loop?: LoopHealth | null;
+  /** The servo bus. Always there. */
+  bus?: BusHealth;
+  /** The IMU board on the servo bus. Absent from a robot too old to say. */
+  imu?: ImuHealth | null;
+};
+
+/** Mirrors `duck_ipc_proto::LoopHealth`. `achieved_hz` is `null` for the
+ *  first second: not measured yet, which is not 0 Hz. */
+export type LoopHealth = {
+  target_hz: number;
+  achieved_hz: number | null;
+  ticks: number;
+  missed: number;
+  last_tick_age_ms: number;
+};
+
+/** Mirrors `duck_ipc_proto::BusHealth`. `missing` lists servo ids. */
+export type BusHealth = {
+  consecutive_errors: number;
+  startup_failures: number;
+  missing: number[];
+};
+
+/** Mirrors `duck_ipc_proto::ImuHealth`. */
+export type ImuHealth = {
+  ready: boolean;
+  stale_blocks: number;
+  consecutive_stale_blocks: number;
+  missing: boolean;
 };
 
 /** Mirrors `duck_ipc_proto::CpuThrottle` — how hard the board is being clocked

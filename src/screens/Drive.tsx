@@ -1,0 +1,247 @@
+/**
+ * Driving: the robot's camera, a stick, and one button.
+ *
+ * The video and the stick are `Teleop`'s, over WebRTC to `mediad` — see that
+ * screen for why every twist is a notification that is never awaited and why
+ * the deadman is what makes it safe. What is new here is the button.
+ *
+ * **One button, labelled by what the robot is doing.** Driving needs the
+ * robot standing and its policy running, which on the Play screen was two
+ * buttons whose effect you had to guess at ("Start / stop driving" is a
+ * toggle). `robot.state` already says which state it is in, five times a
+ * second, so the button can say the next step instead:
+ *
+ * - **fallen or limp** → *Stand up* (`robot.init`, or the `sit_toggle` latch
+ *   for a duck in its seat — `robot.policies` says which).
+ * - **held** — up, nothing driving → *Start walking* (`robot.enable`).
+ * - **walk / stand** — the policy is driving → the stick is live, and the
+ *   button is *Stop* (`robot.stop`, which only ever stops).
+ *
+ * The button's calls go over Bluetooth, like everything but the video and the
+ * stick, so it works even while WebRTC is still connecting.
+ */
+
+import { useEffect, useRef, useState } from 'react';
+import {
+  moveLine,
+  netStatus,
+  robotDo,
+  robotEnable,
+  robotInit,
+  robotPolicies,
+  stopDriving,
+  stopLine,
+  subscribeLine,
+  videoLine,
+  type RobotState,
+  type VideoInfo,
+} from '../robot/api';
+import { Session, type Phase } from '../robot/webrtc';
+import Joystick, { type Vector } from './Joystick';
+
+/** How often a held stick repeats its twist, ms. Well inside the deadman. */
+const REPEAT_MS = 100;
+
+/** Full deflection, in the robot's units — `padd`'s defaults, so the stick
+ *  asks for what the gamepad asks for. */
+const MAX_LINEAR = 0.3;
+const MAX_LINEAR_BACKWARD = 0.3;
+const MAX_ANGULAR = 1.5;
+
+type Twist = { vx: number; vy: number; vyaw: number };
+const STILL: Twist = { vx: 0, vy: 0, vyaw: 0 };
+
+/** What the robot is doing, as far as the button is concerned. */
+type Mode = 'unknown' | 'down' | 'up' | 'driving';
+
+function modeOf(state: RobotState | null): Mode {
+  if (!state) return 'unknown';
+  if (state.safety.fallen || state.safety.limp) return 'down';
+  if (state.policy === 'held') return 'up';
+  return 'driving';
+}
+
+export default function Drive({ onBack }: { onBack: () => void }) {
+  const video = useRef<HTMLVideoElement | null>(null);
+  const session = useRef<Session | null>(null);
+  const twist = useRef<Twist>(STILL);
+
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [address, setAddress] = useState<string | null>(null);
+  const [state, setState] = useState<RobotState | null>(null);
+  const [info, setInfo] = useState<VideoInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Where to reach it, asked over the radio that always works.
+  useEffect(() => {
+    void netStatus()
+      .then((s) =>
+        s.ip4 ? setAddress(s.ip4) : setError('This duck is not on a network, so there is no video.'),
+      )
+      .catch((e) => setError(String(e)));
+    return () => {
+      void stopLine().then((line) => session.current?.send(line));
+      session.current?.close();
+      session.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (address) connect();
+  }, [address]);
+
+  useEffect(() => {
+    if (phase !== 'connected') return;
+    void subscribeLine(5).then((line) => session.current?.send(line));
+    void videoLine().then((line) => session.current?.send(line));
+    const timer = setInterval(() => {
+      const { vx, vy, vyaw } = twist.current;
+      void moveLine(vx, vy, vyaw).then((line) => session.current?.send(line));
+    }, REPEAT_MS);
+    return () => clearInterval(timer);
+  }, [phase]);
+
+  function connect() {
+    if (!address) return;
+    session.current?.close();
+    const s = new Session(address, {
+      onPhase: (p) => setPhase(p),
+      onStream: (stream) => {
+        if (video.current) video.current.srcObject = stream;
+      },
+      onLine: (value) => {
+        const line = value as { method?: string; params?: unknown; result?: unknown };
+        if (line?.method === 'robot.state' && line.params) {
+          setState(line.params as RobotState);
+        } else if (line?.method === 'media.video' && line.params) {
+          setInfo(line.params as VideoInfo);
+        } else if (line?.result && (line.result as VideoInfo).rotate !== undefined) {
+          setInfo(line.result as VideoInfo);
+        }
+      },
+    });
+    session.current = s;
+    s.connect();
+  }
+
+  /** Up is forward, right turns right — `vyaw` negated, since positive yaw
+   *  turns left in the protocol. No strafing: one stick, two axes. */
+  function steer(v: Vector) {
+    const forward = v.y >= 0 ? MAX_LINEAR : MAX_LINEAR_BACKWARD;
+    twist.current = { vx: v.y * forward, vy: 0, vyaw: -v.x * MAX_ANGULAR };
+  }
+
+  const mode = modeOf(state);
+  const live = phase === 'connected';
+
+  async function act() {
+    setBusy(true);
+    setError(null);
+    setSaid(null);
+    try {
+      if (mode === 'driving') {
+        twist.current = STILL;
+        const reply = await stopDriving();
+        if (!reply.accepted) setSaid(reply.reason ?? 'it would not stop driving');
+      } else if (mode === 'up') {
+        const reply = await robotEnable();
+        if (!reply.accepted) setSaid(reply.reason ?? 'it would not start');
+      } else {
+        // A duck in its seat is held by a latch `init` argues with.
+        const policies = await robotPolicies();
+        if (policies.sitting === true) await robotDo('sit_toggle');
+        else await robotInit();
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const label =
+    mode === 'driving'
+      ? 'Stop'
+      : mode === 'up'
+        ? 'Start walking'
+        : mode === 'down'
+          ? 'Stand up'
+          : 'Waiting for the robot…';
+
+  // The picture the right way up, as the robot says it is mounted.
+  const mount = info ? ((info.rotate % 360) + 360) % 360 : 0;
+  const quarter = mount === 90 || mount === 270;
+  const [w, h] = info ? (quarter ? [info.height, info.width] : [info.width, info.height]) : [16, 9];
+
+  const chip = !live
+    ? phase === 'failed'
+      ? { tone: 'bad', text: 'no video' }
+      : { tone: 'quiet', text: 'connecting…' }
+    : state?.safety.fallen
+      ? { tone: 'bad', text: 'fallen over' }
+      : mode === 'down'
+        ? { tone: 'quiet', text: 'resting' }
+        : mode === 'up'
+          ? { tone: 'quiet', text: 'standing' }
+          : mode === 'driving'
+            ? { tone: 'ok', text: 'ready to drive' }
+            : { tone: 'quiet', text: 'live' };
+
+  return (
+    <div className="drive-screen">
+      <div className="drive-top">
+        <button className="quiet back" onClick={onBack}>
+          ← status
+        </button>
+        <span className={`chip ${chip.tone}`}>
+          <span className={`dot ${live ? 'live' : 'stale'}`} />
+          {chip.text}
+        </span>
+      </div>
+
+      <div
+        className="viewport"
+        style={{
+          aspectRatio: `${w} / ${h}`,
+          width: h > w ? `calc(min(64vh, 80vw) * ${w} / ${h})` : '100%',
+        }}
+      >
+        <video
+          ref={video}
+          className={`stream${mount ? ` turn${mount}` : ''}`}
+          autoPlay
+          playsInline
+          muted
+          controls={false}
+        />
+        <Joystick onChange={steer} disabled={!live || mode !== 'driving'} />
+      </div>
+
+      <button
+        className={`drive-action ${mode === 'driving' ? 'stop' : 'go'}`}
+        onClick={() => void act()}
+        disabled={busy || mode === 'unknown'}
+      >
+        {busy ? '…' : label}
+      </button>
+
+      {said && <p className="sub center">{said}</p>}
+      {error && <p className="error">{error}</p>}
+      {phase === 'failed' && (
+        <button className="quiet" onClick={connect}>
+          Try the video again
+        </button>
+      )}
+      {mode === 'driving' && (
+        <p className="sub center">
+          It walks while you hold the stick and stops when you let go — or when the link drops.
+        </p>
+      )}
+      {state?.move.limited_by && state.move.limited_by.length > 0 && (
+        <p className="sub center">limited by {state.move.limited_by.join(', ')}</p>
+      )}
+    </div>
+  );
+}
