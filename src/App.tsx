@@ -16,6 +16,7 @@
 import { useEffect, useState } from 'react';
 import Ducks from './screens/Ducks';
 import Drive from './screens/Drive';
+import Fallback from './screens/Fallback';
 import Status from './screens/Status';
 import Wizard from './screens/Wizard';
 import {
@@ -96,7 +97,9 @@ export default function App() {
   if (page === 'drive')
     return (
       <main className="wide">
-        <Drive onBack={() => setPage('status')} />
+        <Fallback onBack={() => setPage('status')}>
+          <Drive onBack={() => setPage('status')} />
+        </Fallback>
       </main>
     );
 
@@ -113,7 +116,9 @@ export default function App() {
         </span>
       </div>
       <h1>{robot.name || robot.address}</h1>
-      <Status onDrive={() => setPage('drive')} />
+      <Fallback onBack={() => setView({ at: 'ducks' })}>
+        <Status onDrive={() => setPage('drive')} />
+      </Fallback>
     </main>
   );
 }

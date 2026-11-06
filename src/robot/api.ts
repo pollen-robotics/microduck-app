@@ -105,11 +105,12 @@ export type LoopHealth = {
   last_tick_age_ms: number;
 };
 
-/** Mirrors `duck_ipc_proto::BusHealth`. `missing` lists servo ids. */
+/** Mirrors `duck_ipc_proto::BusHealth`. `missing` lists servo ids, and is
+ *  **left out when empty** — every servo answering is the usual case. */
 export type BusHealth = {
   consecutive_errors: number;
   startup_failures: number;
-  missing: number[];
+  missing?: number[];
 };
 
 /** Mirrors `duck_ipc_proto::ImuHealth`. */
@@ -117,7 +118,8 @@ export type ImuHealth = {
   ready: boolean;
   stale_blocks: number;
   consecutive_stale_blocks: number;
-  missing: boolean;
+  /** Left out when false. */
+  missing?: boolean;
 };
 
 /** Mirrors `duck_ipc_proto::CpuThrottle` — how hard the board is being clocked

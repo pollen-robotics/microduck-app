@@ -161,6 +161,8 @@ export default function Status({ onDrive }: { onDrive: () => void }) {
   const loop = health?.control_loop;
   const imu = health?.imu;
   const bus = health?.bus;
+  // Absent when every servo answers, which is the usual case.
+  const silent = bus?.missing ?? [];
   const throttle = health?.cpu_throttle && throttled(health.cpu_throttle) ? health.cpu_throttle : null;
   const onWifi = !!net?.ip4;
 
@@ -240,22 +242,22 @@ export default function Status({ onDrive }: { onDrive: () => void }) {
           value={
             !bus
               ? '—'
-              : bus.missing.length > 0
-                ? `${bus.missing.length} silent`
+              : silent.length > 0
+                ? `${silent.length} silent`
                 : bus.consecutive_errors > 0
                   ? 'errors'
                   : 'OK'
           }
           sub={
-            bus && bus.missing.length > 0
-              ? `ids ${bus.missing.join(', ')}`
+            bus && silent.length > 0
+              ? `ids ${silent.join(', ')}`
               : bus && bus.consecutive_errors > 0
                 ? `${bus.consecutive_errors} failed reads`
                 : bus
                   ? 'all answering'
                   : undefined
           }
-          tone={bus && (bus.missing.length > 0 || bus.consecutive_errors > 0) ? 'bad' : 'quiet'}
+          tone={bus && (silent.length > 0 || bus.consecutive_errors > 0) ? 'bad' : 'quiet'}
         />
         <Stat
           label="IMU"
