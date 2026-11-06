@@ -601,12 +601,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
         With a Hugging Face account, you can reach your duck from anywhere and share it.
         This is optional, and you can do it later.
       </p>
-      <div className="embedded">
-        <Account />
-      </div>
-      <button className="quiet" onClick={onDone}>
-        Continue
-      </button>
+      <Account onDone={onDone} />
     </>
   );
 }

@@ -37,7 +37,7 @@ import {
  *  Face itself; this is only how quickly the screen notices it succeeded. */
 const POLL_MS = 4000;
 
-export default function Account() {
+export default function Account({ onDone }: { onDone?: () => void } = {}) {
   const [status, setStatus] = useState<AccountStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -127,76 +127,89 @@ export default function Account() {
     }
   }
 
+  const account = status?.account ?? null;
+  const expired =
+    !!account && typeof account.expires_in === 'number' && account.expires_in < 0;
+
   return (
     <>
-      <h2>account</h2>
-
-      {status?.account ? (
-        <p className="robot">
-          <strong>{status.account.username}</strong>
-          <br />
-          This robot can be reached from outside its network.
-          {typeof status.account.expires_in === 'number' && status.account.expires_in < 0 && (
-            <>
-              <br />
-              Its sign-in has expired — it has not been online in a while.
-            </>
-          )}
-        </p>
-      ) : (
-        <p className="sub">
-          This robot belongs to nobody, so it can only be reached from its own
-          network.
-        </p>
+      {account && !pending && (
+        <div className="card-block">
+          <span className="stat-label">Signed in as</span>
+          <span className="big-version">{account.username}</span>
+          <span className="stat-sub">
+            {expired
+              ? 'Its sign-in has expired — it has not been online in a while.'
+              : 'Your duck can be reached from anywhere.'}
+          </span>
+        </div>
       )}
 
       {pending && (
-        <div className="ask">
-          <p className="row-sub">Type this code at {pending.verification_uri}</p>
-          {/* The code, as large as the screen will allow. Everything about this
-              flow is arranged so it is read before anything else. */}
+        <div className="card-block accent">
+          <span className="stat-label">Your code</span>
+          {/* The code, as large as the screen will allow: everything here is
+              arranged so it is read before anything else. */}
           <p className="code" onClick={() => void copy(pending.user_code)}>
             {pending.user_code}
           </p>
           <button className="primary" onClick={() => void copyAndOpen(pending)}>
             Copy code &amp; open Hugging Face
           </button>
+          <span className="stat-sub">
+            Paste it on the page and approve. The duck does the waiting, so you can come
+            back here whenever.
+            {typeof pending.expires_in === 'number' &&
+              ` The code is good for about ${Math.max(0, Math.round(pending.expires_in / 60))} min.`}
+          </span>
           <button className="quiet" onClick={() => void copy(pending.user_code)}>
-            {copied ? 'Copied' : 'Copy the code only'}
+            {copied ? 'Copied' : `Copy only — to type it at ${pending.verification_uri}`}
           </button>
-          <p className="row-sub">
-            The button copies the code and opens the page: paste it there and
-            approve. Or open the page on any other device. The robot does the
-            waiting, so you can leave this app and come back.
-          </p>
-          {typeof pending.expires_in === 'number' && (
-            <p className="row-sub">
-              The code is good for about {Math.max(0, Math.round(pending.expires_in / 60))} min.
-            </p>
-          )}
         </div>
       )}
 
       {started && status?.last_error && !pending && (
-        <p className="error">The last attempt failed: {status.last_error}</p>
+        <p className="error">That did not work: {status.last_error}</p>
       )}
       {error && <p className="error">{error}</p>}
 
-      {!pending && (
-        <button onClick={() => void signIn(!!status?.account)} disabled={!!busy}>
-          {busy === 'starting'
-            ? 'starting…'
-            : status?.account
-              ? 'Sign in as somebody else'
-              : 'Sign this robot in'}
-        </button>
-      )}
+      {/* **One obvious next step for each state.** Signed in: carry on. Not
+          signed in: sign in. Taking the duck over for another account is
+          possible but never the big button — it replaces the owner. */}
+      {!pending &&
+        (account ? (
+          onDone && (
+            <button className="primary" onClick={onDone}>
+              Continue
+            </button>
+          )
+        ) : (
+          <button
+            className="primary"
+            onClick={() => void signIn(false)}
+            disabled={!!busy || status === null}
+          >
+            {busy === 'starting' ? 'Starting…' : 'Sign in with Hugging Face'}
+          </button>
+        ))}
 
-      {status?.account && !pending && (
-        <button className="quiet" onClick={signOut} disabled={!!busy}>
-          {busy === 'signing out' ? 'signing out…' : 'Forget this account'}
-        </button>
-      )}
+      <div className="actions">
+        {account && !pending && (
+          <button className="quiet" onClick={() => void signIn(true)} disabled={!!busy}>
+            Use another account
+          </button>
+        )}
+        {account && !pending && (
+          <button className="quiet" onClick={signOut} disabled={!!busy}>
+            {busy === 'signing out' ? 'Signing out…' : 'Sign out'}
+          </button>
+        )}
+        {!account && onDone && (
+          <button className="quiet" onClick={onDone}>
+            Skip for now
+          </button>
+        )}
+      </div>
     </>
   );
 }
