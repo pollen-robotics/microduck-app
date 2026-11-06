@@ -22,11 +22,11 @@ import { osApply, osCheck, osStatus, osSwitch, type OsBuild, type OsStatus } fro
 
 /** Phases, in words rather than in the script's vocabulary. */
 const PHASE: Record<string, string> = {
-  idle: 'idle',
-  checking: 'asking for the newest build',
-  downloading: 'downloading',
-  installing: 'installing into the other slot',
-  rebooting: 'rebooting into it',
+  idle: 'Idle',
+  checking: 'Asking for the newest version',
+  downloading: 'Downloading',
+  installing: 'Installing',
+  rebooting: 'Rebooting into it',
 };
 
 /** How often to read while an update runs. The robot does the work; this only
@@ -73,11 +73,21 @@ export default function Software() {
     }
   }
 
+  // Read, then ask the server straight away: somebody who opened this page
+  // wants to know whether there is something newer, and a button to find out
+  // is a press for something already asked. Not while an update is running —
+  // the robot answers a check then with a refusal, not news.
   useEffect(() => {
     void (async () => {
       setBusy('reading');
       try {
-        take(await osStatus());
+        const now = await osStatus();
+        take(now);
+        if (now.phase === 'idle') {
+          setBusy('checking');
+          take(await osCheck());
+          setChecked(true);
+        }
       } catch (e) {
         setError(String(e));
       } finally {
@@ -150,11 +160,11 @@ export default function Software() {
 
   if (!status) {
     return (
-      <>
-        <h2>software</h2>
-        {busy && <p className="sub">reading…</p>}
+      <div className="software">
+        <h1>Software</h1>
+        {busy && <p className="sub">Reading…</p>}
         {error && <p className="error">{error}</p>}
-      </>
+      </div>
     );
   }
 
@@ -170,124 +180,152 @@ export default function Software() {
   const builds = status.builds.filter((b) => b.build !== status.installed_build).reverse();
 
   return (
-    <>
-      <h2>software</h2>
-      <p className="robot">
-        <strong>{versionOf(status, status.installed_build)}</strong>
-        <br />
-        {status.slot && `slot ${status.slot}`}
-        {status.channel && ` · ${status.channel} channel`}
-        {status.installed_build && ` · build ${status.installed_build}`}
-      </p>
-      {status.last_result && <p className="sub">Last update: {status.last_result}</p>}
+    <div className="software">
+      <h1>Software</h1>
 
-      {running && (
-        <div className="ask">
-          <p className="row-main">{PHASE[status.phase] ?? status.phase}</p>
+      <section className="card-block">
+        <span className="stat-label">Running</span>
+        <span className="big-version">{versionOf(status, status.installed_build)}</span>
+        <span className="stat-sub">
+          {[
+            status.slot && `slot ${status.slot}`,
+            status.channel && `${status.channel} channel`,
+            status.installed_build && `build ${status.installed_build}`,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+        {status.last_result && (
+          <span className="stat-sub">Last update: {status.last_result}</span>
+        )}
+      </section>
+
+      {running ? (
+        <section className="card-block accent">
+          <span className="row-main">{PHASE[status.phase] ?? status.phase}…</span>
           {status.phase === 'downloading' && (
-            <div className="bar">
+            <span className="gauge">
               <span style={{ width: `${status.progress}%` }} />
-            </div>
+            </span>
           )}
-          {status.message && <p className="row-sub">{status.message}</p>}
-          <p className="row-sub">
-            The robot reboots at the end, and the link drops until it is back. If
-            the new image does not come up, it boots the old one by itself.
-          </p>
-        </div>
-      )}
-
-      <button onClick={check} disabled={locked}>
-        {busy === 'checking' ? 'looking…' : 'Check for an update'}
-      </button>
-
-      {error && <p className="error">{error}</p>}
-
-      {checked && !running && !newer && status.available && (
-        <p className="sub">Up to date, on {versionOf(status, status.installed_build)}.</p>
-      )}
-
-      {newer && !running && (
-        <div className="ask">
-          <h2>{newer.version}</h2>
-          <p className="row-sub">
-            {megabytes(newer.size)} to download, then the robot reboots into it.
-          </p>
-          <button onClick={() => void act('installing', () => osApply())} disabled={locked}>
-            {busy === 'installing' ? 'starting…' : `Install ${newer.version}`}
+          {status.message && <span className="stat-sub">{status.message}</span>}
+          <span className="stat-sub">
+            The duck reboots at the end and the connection drops until it is back — a
+            minute or two. If the new version does not start, it goes back to this one by
+            itself.
+          </span>
+        </section>
+      ) : newer ? (
+        <section className="card-block accent">
+          <span className="stat-label">Update available</span>
+          <span className="big-version">{newer.version}</span>
+          <span className="stat-sub">
+            {megabytes(newer.size)} to download, then the duck reboots into it.
+          </span>
+          <button
+            className="primary"
+            onClick={() => void act('installing', () => osApply())}
+            disabled={locked}
+          >
+            {busy === 'installing' ? 'Starting…' : `Install ${newer.version}`}
           </button>
-        </div>
-      )}
-
-      <h2>going back</h2>
-      {canGoBack ? (
-        ask?.kind === 'switch' ? (
-          <div className="ask">
-            <p className="row-main">
-              Reboot into {versionOf(status, other!.build)}, in slot {other!.slot}?
-            </p>
-            <p className="row-sub">Nothing is downloaded. The robot is gone for a minute.</p>
-            <button onClick={() => void act('switching', osSwitch)} disabled={locked}>
-              Reboot into it
-            </button>
-            <button className="quiet" onClick={() => setAsk(null)}>
-              cancel
-            </button>
-          </div>
-        ) : (
-          <button className="quiet" onClick={() => setAsk({ kind: 'switch' })} disabled={locked}>
-            Go back to {versionOf(status, other!.build)}
-          </button>
-        )
+        </section>
       ) : (
-        // A flashed slot, an empty one, or one that never booted healthy: the
-        // image refuses to switch to any of them, so the button is not offered.
-        <p className="sub">The other slot holds nothing this robot can go back to.</p>
-      )}
-
-      {builds.length > 0 && (
         <>
-          <button className="quiet" onClick={() => setShowBuilds(!showBuilds)} disabled={locked}>
-            {showBuilds ? 'Hide other builds' : 'Install a different build'}
+          <button className="primary" onClick={check} disabled={locked}>
+            {busy === 'checking' ? 'Checking…' : 'Check for updates'}
           </button>
-          {showBuilds && (
-            <ul className="rows">
-              {builds.map((b) => (
-                <li key={b.build}>
-                  {ask?.kind === 'build' && ask.build.build === b.build ? (
-                    <div className="ask">
-                      <p className="row-main">Download {b.version} and reboot into it?</p>
-                      <button
-                        onClick={() => void act('installing', () => osApply(b.build))}
-                        disabled={locked}
-                      >
-                        Install {b.version}
-                      </button>
-                      <button className="quiet" onClick={() => setAsk(null)}>
-                        cancel
-                      </button>
-                    </div>
-                  ) : (
-                    // Older builds are allowed on purpose: naming one is how a
-                    // robot goes back further than the other slot reaches.
-                    <button
-                      className="row"
-                      disabled={locked}
-                      onClick={() => setAsk({ kind: 'build', build: b })}
-                    >
-                      <span className="row-main">{b.version}</span>
-                      <span className="row-sub">
-                        build {b.build}
-                        {b.build === other?.build && ' · in the other slot'}
-                      </span>
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+          {checked && (
+            <p className="sub center">
+              Up to date — {versionOf(status, status.installed_build)} is the newest.
+            </p>
           )}
         </>
       )}
-    </>
+
+      {error && <p className="error">{error}</p>}
+
+      {!running && (
+        <>
+          <h2>Going back</h2>
+          {canGoBack ? (
+            ask?.kind === 'switch' ? (
+              <div className="ask">
+                <p className="row-main">
+                  Reboot into {versionOf(status, other!.build)}, in slot {other!.slot}?
+                </p>
+                <p className="row-sub">Nothing is downloaded. The duck is gone for a minute.</p>
+                <button onClick={() => void act('switching', osSwitch)} disabled={locked}>
+                  Reboot into it
+                </button>
+                <button className="quiet" onClick={() => setAsk(null)}>
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                className="secondary"
+                onClick={() => setAsk({ kind: 'switch' })}
+                disabled={locked}
+              >
+                Go back to {versionOf(status, other!.build)}
+              </button>
+            )
+          ) : (
+            // A flashed slot, an empty one, or one that never booted healthy:
+            // the image refuses to switch to any of them.
+            <p className="sub">The other slot holds nothing this duck can go back to.</p>
+          )}
+
+          {builds.length > 0 && (
+            <>
+              <button
+                className="quiet"
+                onClick={() => setShowBuilds(!showBuilds)}
+                disabled={locked}
+              >
+                {showBuilds ? 'Hide other versions' : 'Install a different version'}
+              </button>
+              {showBuilds && (
+                <ul className="rows">
+                  {builds.map((b) => (
+                    <li key={b.build}>
+                      {ask?.kind === 'build' && ask.build.build === b.build ? (
+                        <div className="ask">
+                          <p className="row-main">Download {b.version} and reboot into it?</p>
+                          <button
+                            onClick={() => void act('installing', () => osApply(b.build))}
+                            disabled={locked}
+                          >
+                            Install {b.version}
+                          </button>
+                          <button className="quiet" onClick={() => setAsk(null)}>
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        // Older versions are allowed on purpose: naming one is
+                        // how a duck goes back further than the other slot.
+                        <button
+                          className="row"
+                          disabled={locked}
+                          onClick={() => setAsk({ kind: 'build', build: b })}
+                        >
+                          <span className="row-main">{b.version}</span>
+                          <span className="row-sub">
+                            build {b.build}
+                            {b.build === other?.build && ' · in the other slot'}
+                          </span>
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
   );
 }

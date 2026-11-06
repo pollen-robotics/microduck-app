@@ -24,6 +24,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   netStatus,
   onLinkState,
+  osCheck,
   osStatus,
   robotHealth,
   systemInfo,
@@ -59,6 +60,7 @@ function Stat({
   sub,
   tone = 'quiet',
   gauge,
+  onClick,
 }: {
   label: string;
   value: string;
@@ -67,9 +69,17 @@ function Stat({
   tone?: Tone;
   /** 0–100, for a bar under the value. */
   gauge?: number;
+  /** Makes the tile a button, with a chevron saying so. */
+  onClick?: () => void;
 }) {
+  const Tag = onClick ? 'button' : 'div';
   return (
-    <div className={`stat ${tone}`}>
+    <Tag className={`stat ${tone}${onClick ? ' tappable' : ''}`} onClick={onClick}>
+      {onClick && (
+        <span className="chev" aria-hidden>
+          ›
+        </span>
+      )}
       <span className="stat-label">{label}</span>
       <span className="stat-value">
         {value}
@@ -81,11 +91,17 @@ function Stat({
         </span>
       )}
       {sub && <span className="stat-sub">{sub}</span>}
-    </div>
+    </Tag>
   );
 }
 
-export default function Status({ onDrive }: { onDrive: () => void }) {
+export default function Status({
+  onDrive,
+  onSoftware,
+}: {
+  onDrive: () => void;
+  onSoftware: () => void;
+}) {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [net, setNet] = useState<NetStatus | null>(null);
@@ -115,6 +131,18 @@ export default function Status({ onDrive }: { onDrive: () => void }) {
       setOs(null);
     }
   }
+
+  // Ask the update server once per visit, after everything else has been
+  // read: it is the slowest call here and the least urgent. A failure is
+  // silent — no network for the robot means no banner, which is right.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void osCheck()
+        .then(setOs)
+        .catch(() => {});
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     void readAll();
@@ -165,6 +193,9 @@ export default function Status({ onDrive }: { onDrive: () => void }) {
   const silent = bus?.missing ?? [];
   const throttle = health?.cpu_throttle && throttled(health.cpu_throttle) ? health.cpu_throttle : null;
   const onWifi = !!net?.ip4;
+  const update =
+    os?.available && os.available.build !== os.installed_build ? os.available : null;
+  const updating = !!os && os.phase !== 'idle';
 
   return (
     <div className="status">
@@ -193,6 +224,17 @@ export default function Status({ onDrive }: { onDrive: () => void }) {
         <p className="sub center">
           Driving streams video over wifi, and this duck is not on a network.
         </p>
+      )}
+
+      {(update || updating) && (
+        <button className="banner update" onClick={onSoftware}>
+          <span className="row-main">
+            {updating ? 'Updating…' : `Update available: ${update!.version}`}
+          </span>
+          <span className="chev" aria-hidden>
+            ›
+          </span>
+        </button>
       )}
 
       <div className="stats">
@@ -289,7 +331,15 @@ export default function Status({ onDrive }: { onDrive: () => void }) {
         <Stat
           label="Software"
           value={os ? versionOf(os, os.installed_build) : '—'}
-          sub={info ? `up ${uptime(info.uptime_seconds)}` : undefined}
+          sub={
+            update
+              ? `${update.version} available`
+              : info
+                ? `up ${uptime(info.uptime_seconds)}`
+                : undefined
+          }
+          tone={update ? 'warn' : 'quiet'}
+          onClick={onSoftware}
         />
       </div>
 

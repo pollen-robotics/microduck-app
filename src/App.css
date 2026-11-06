@@ -1219,3 +1219,72 @@ button.drive-action.stop:not(:disabled) {
 .sub.foot {
   margin-top: 18px;
 }
+
+/* ── robot: software ─────────────────────────────────────────────────────── */
+
+button.stat.tappable {
+  position: relative;
+  width: auto;
+  color: var(--fg);
+  font-weight: 400;
+  text-align: left;
+}
+
+button.stat.tappable .chev {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  color: var(--dim);
+  font-size: 18px;
+}
+
+button.banner.update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 14px 0 0;
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.08);
+  color: var(--warn);
+  font-weight: 600;
+  text-align: left;
+}
+
+button.banner.update .row-main {
+  margin: 0;
+}
+
+.software h1 {
+  margin-bottom: 16px;
+}
+
+.card-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.card-block.accent {
+  border-color: rgba(59, 130, 246, 0.55);
+  background: linear-gradient(160deg, #172033, var(--card));
+}
+
+.card-block button.primary {
+  margin-top: 10px;
+}
+
+.big-version {
+  font-size: 30px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+button.secondary {
+  background: #262b34;
+  color: var(--fg);
+}

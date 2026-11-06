@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react';
 import Ducks from './screens/Ducks';
 import Drive from './screens/Drive';
 import Fallback from './screens/Fallback';
+import Software from './screens/Software';
 import Status from './screens/Status';
 import Wizard from './screens/Wizard';
 import {
@@ -33,7 +34,7 @@ import './App.css';
  * is it alright, and drive it. Moves, the Hub, wifi, logs and the rest of the
  * machinery are still in `screens/` (`Play`, `Setup`, `Robot`), unreachable
  * from here until they are given the same treatment. */
-type Page = 'status' | 'drive';
+type Page = 'status' | 'drive' | 'software';
 
 /** Whichever robot the app is pointed at, however it got there. */
 type Chosen = { name: string; address: string };
@@ -103,6 +104,23 @@ export default function App() {
       </main>
     );
 
+  if (page === 'software')
+    return (
+      <main>
+        <div className="robot-top">
+          <button className="quiet back" onClick={() => setPage('status')}>
+            ← {robot.name || 'status'}
+          </button>
+          <span className={`link-pill ${link}`}>
+            {link === 'up' ? 'connected' : link === 'connecting' ? 'connecting…' : 'reconnecting…'}
+          </span>
+        </div>
+        <Fallback onBack={() => setPage('status')}>
+          <Software />
+        </Fallback>
+      </main>
+    );
+
   return (
     <main>
       <div className="robot-top">
@@ -117,7 +135,7 @@ export default function App() {
       </div>
       <h1>{robot.name || robot.address}</h1>
       <Fallback onBack={() => setView({ at: 'ducks' })}>
-        <Status onDrive={() => setPage('drive')} />
+        <Status onDrive={() => setPage('drive')} onSoftware={() => setPage('software')} />
       </Fallback>
     </main>
   );
