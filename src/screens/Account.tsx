@@ -42,6 +42,11 @@ export default function Account() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  /** Whether a sign-in was started from this screen. `last_error` is the
+   *  robot's memory of its *last* attempt, which may be days old and somebody
+   *  else's; shown on arrival it read as "this failed" before anything had
+   *  been tried. */
+  const [started, setStarted] = useState(false);
 
   async function refresh() {
     try {
@@ -68,6 +73,7 @@ export default function Account() {
   }, [pending?.user_code]);
 
   async function signIn(force: boolean) {
+    setStarted(true);
     setBusy('starting');
     setError(null);
     try {
@@ -171,7 +177,7 @@ export default function Account() {
         </div>
       )}
 
-      {status?.last_error && !pending && (
+      {started && status?.last_error && !pending && (
         <p className="error">The last attempt failed: {status.last_error}</p>
       )}
       {error && <p className="error">{error}</p>}
