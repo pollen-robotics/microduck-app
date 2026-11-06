@@ -48,6 +48,14 @@ pub struct Remembered {
     /// recent first, which is the robot somebody most likely wants.
     #[serde(default)]
     pub last_used: u64,
+    /// The PIN it last accepted, so opening it again is one tap. `None` for a
+    /// robot remembered before PINs were asked for, which is asked once more.
+    ///
+    /// Kept in the app's own data directory in the clear, like a saved wifi
+    /// password in a config file: what it protects is a robot in the same
+    /// room, and anyone who can read this file can already reach this phone.
+    #[serde(default)]
+    pub pin: Option<String>,
 }
 
 impl Remembered {
@@ -149,6 +157,22 @@ pub fn note(app: &AppHandle, nearby: &Nearby) {
     }
 }
 
+/// The PIN a known robot last accepted.
+pub fn pin_of(app: &AppHandle, serial: Option<&str>, address: &str) -> Option<String> {
+    let wanted = Remembered {
+        serial: serial.map(str::to_owned),
+        address: address.to_owned(),
+        name: String::new(),
+        ipv4: None,
+        last_used: 0,
+        pin: None,
+    };
+    load(app)
+        .into_iter()
+        .find(|r| r.same_robot(&wanted))
+        .and_then(|r| r.pin)
+}
+
 /// Stop knowing a robot. Does not touch the robot itself.
 pub fn forget(app: &AppHandle, serial: Option<&str>, address: &str) {
     let gone = Remembered {
@@ -157,6 +181,7 @@ pub fn forget(app: &AppHandle, serial: Option<&str>, address: &str) {
         name: String::new(),
         ipv4: None,
         last_used: 0,
+        pin: None,
     };
     let robots: Vec<Remembered> = load(app)
         .into_iter()
@@ -169,7 +194,8 @@ fn upserted(mut robots: Vec<Remembered>, robot: Remembered) -> Vec<Remembered> {
     match robots.iter_mut().find(|r| r.same_robot(&robot)) {
         Some(existing) => {
             let ipv4 = robot.ipv4.clone().or(existing.ipv4.take());
-            *existing = Remembered { ipv4, ..robot };
+            let pin = robot.pin.clone().or(existing.pin.take());
+            *existing = Remembered { ipv4, pin, ..robot };
         }
         None => robots.push(robot),
     }
@@ -251,6 +277,7 @@ mod tests {
             name: name.into(),
             ipv4: None,
             last_used: 0,
+            pin: None,
         }
     }
 

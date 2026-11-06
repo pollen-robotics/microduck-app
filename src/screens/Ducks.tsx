@@ -19,8 +19,10 @@
  */
 
 import { useEffect, useState } from 'react';
+import PinForm from './PinForm';
 import {
   forgetRobot,
+  isPinError,
   knownRobots,
   lookAround,
   openKnown,
@@ -51,6 +53,9 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
   const [failed, setFailed] = useState<{ key: string; why: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const [forgetting, setForgetting] = useState<string | null>(null);
+  /** The card asking for a PIN: a robot remembered without one, or whose
+   *  remembered one was refused — somebody ran `set-pin` on it. */
+  const [asking, setAsking] = useState<{ key: string; error: string | null } | null>(null);
 
   async function look() {
     setLooking(true);
@@ -70,19 +75,29 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
     void look();
   }, []);
 
-  async function open(sighting: Sighting) {
+  async function open(sighting: Sighting, pin?: string) {
     if (!sighting.seen || opening) return;
     const key = keyOf(sighting.robot);
     setOpening(key);
     setFailed(null);
     try {
-      await openKnown(sighting.seen.address, sighting.robot.serial);
+      await openKnown(sighting.seen.address, sighting.robot.serial, pin);
       // Connects, sends the PIN, and refuses a robot whose serial is not this
       // one's. Its answer is also what keeps the stored name current.
       const info = await systemInfo();
+      setAsking(null);
       onOpened({ ...sighting.robot, name: info.name, address: sighting.seen.address });
     } catch (e) {
-      setFailed({ key, why: String(e) });
+      if (isPinError(e)) {
+        // Asked for on the card itself. A typed PIN that worked is stored by
+        // the same `system_info` that just failed.
+        setAsking({
+          key,
+          error: pin ? "That PIN didn't work. Check the label and try again." : null,
+        });
+      } else {
+        setFailed({ key, why: String(e) });
+      }
     } finally {
       setOpening(null);
     }
@@ -167,6 +182,15 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
                     </button>
                   )}
                   {failed?.key === key && <p className="error">{failed.why}</p>}
+                  {asking?.key === key && !editing && (
+                    <PinForm
+                      name={sighting.robot.name || 'this duck'}
+                      error={asking.error}
+                      busy={opening === key}
+                      onSubmit={(pin) => void open(sighting, pin)}
+                      onCancel={() => setAsking(null)}
+                    />
+                  )}
                 </div>
               )}
             </li>

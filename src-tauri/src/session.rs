@@ -42,14 +42,12 @@ use tokio::sync::{oneshot, Mutex as AsyncMutex};
 
 use crate::link::{self, Link};
 
-/// The factory PIN, public in the daemon repository and shared by every board.
-///
-/// Sent silently rather than typed. `mobile-app.md` §8 has the argument and it
-/// turns on the PIN being worth nothing until there is a per-robot one to
-/// print: a screen asking for a secret that protects nothing is friction in the
-/// one flow where friction costs most. The moment there is a printed PIN, this
-/// constant becomes a parameter and a screen appears above it.
-const PIN: &str = "000000";
+/// What a call says when the session has no PIN for the robot it is bound
+/// to. The screens match on these two sentences to ask for one, so they are
+/// mirrored in `api.ts` and must change together.
+pub const PIN_NEEDED: &str = "This duck needs its PIN.";
+/// What a call says when the robot refused the PIN it was given.
+pub const PIN_WRONG: &str = "That PIN is not this duck's.";
 
 /// The oldest robot this app will talk to.
 ///
@@ -161,6 +159,14 @@ pub struct Session {
     /// cleared on a deliberate pick, and checked the first time the robot says
     /// who it is.
     expect_serial: Mutex<Option<String>>,
+    /// The PIN to authenticate with, every time the link comes up.
+    ///
+    /// The robot's own: since 0.18.8 it defaults to the last six digits of
+    /// the serial on the robot's label, so it is typed once at setup and then
+    /// remembered with the robot. Cleared when the robot refuses it, so a
+    /// wrong one is asked for again rather than retried into the three-attempt
+    /// limit `btd` closes the session at.
+    pin: Mutex<Option<String>>,
     /// What the robot said when it last introduced itself.
     ///
     /// Learned once per connection and kept, so a screen can show the release
@@ -189,6 +195,7 @@ impl Session {
             events,
             target: Mutex::new(None),
             expect_serial: Mutex::new(None),
+            pin: Mutex::new(None),
             greeting: Mutex::new(None),
             link: AsyncMutex::new(None),
             writing: AsyncMutex::new(()),
@@ -200,8 +207,8 @@ impl Session {
 
     /// Resume a remembered robot: the address to try, and the serial it must
     /// turn out to be.
-    pub async fn resume(&self, address: &str, serial: Option<String>) {
-        self.bind(address).await;
+    pub async fn resume(&self, address: &str, serial: Option<String>, pin: Option<String>) {
+        self.bind(address, pin).await;
         *self.expect_serial.lock().unwrap() = serial;
     }
 
@@ -215,17 +222,30 @@ impl Session {
         *self.expect_serial.lock().unwrap() = None;
     }
 
-    /// Point the session at a robot. Does not connect: the first call does.
-    pub async fn bind(&self, address: &str) {
+    /// Point the session at a robot, with the PIN to open it. Does not
+    /// connect: the first call does, and without a PIN it refuses with
+    /// [`PIN_NEEDED`] before touching the radio.
+    pub async fn bind(&self, address: &str, pin: Option<String>) {
         // A deliberate pick is consent to whatever answers there, so it clears
         // any expectation a resume had set.
         *self.expect_serial.lock().unwrap() = None;
+        let new_pin = {
+            let mut held = self.pin.lock().unwrap();
+            let new = *held != pin;
+            *held = pin;
+            new
+        };
         let previous = self.target.lock().unwrap().replace(address.to_string());
-        if previous.as_deref() != Some(address) {
+        if previous.as_deref() != Some(address) || new_pin {
             // A different robot is a different session in every sense `btd`
             // cares about, so nothing from the old one may be reused.
             self.tear_down().await;
         }
+    }
+
+    /// The PIN the live session authenticated with — what to remember.
+    pub fn pin(&self) -> Option<String> {
+        self.pin.lock().unwrap().clone()
     }
 
     pub fn bound_to(&self) -> Option<String> {
@@ -275,6 +295,11 @@ impl Session {
         let Some(address) = self.bound_to() else {
             return Err(CallError::Other("no robot selected".into()));
         };
+        // Asked for before connecting: a connect and a bond is seconds of
+        // radio to learn something already known here.
+        let Some(pin) = self.pin() else {
+            return Err(CallError::Other(PIN_NEEDED.into()));
+        };
 
         let mut guard = self.link.lock().await;
         // Another caller may have reconnected while we waited for the lock.
@@ -298,13 +323,32 @@ impl Session {
         // **Before anything else**, every time. §3.2 discards the session with
         // the peer, so a reconnecting phone is an unauthenticated one and a
         // caller that skipped this would get its own call refused instead.
+        //
+        // **A wrong PIN is a result, not an error**: `btd` answers
+        // `authenticated: false` with the attempts left. Either way the link is
+        // dropped — an unauthenticated one would refuse every call made on it —
+        // and a refused PIN is forgotten, so the next attempt asks for one.
         let auth = self
-            .request(&Call::SystemAuthenticate(AuthenticateParams {
-                pin: PIN.to_string(),
-            }))
+            .request(&Call::SystemAuthenticate(AuthenticateParams { pin }))
             .await?;
-        if auth.get("error").is_some() {
-            return Err(CallError::Other("the robot refused the PIN".into()));
+        let accepted = auth
+            .get("result")
+            .and_then(|r| r.get("authenticated"))
+            .and_then(Value::as_bool);
+        if accepted != Some(true) {
+            self.tear_down().await;
+            if accepted == Some(false) {
+                *self.pin.lock().unwrap() = None;
+                return Err(CallError::Other(PIN_WRONG.into()));
+            }
+            let why = auth
+                .get("error")
+                .and_then(|e| e.get("message"))
+                .and_then(Value::as_str)
+                .unwrap_or("no answer");
+            return Err(CallError::Other(format!(
+                "the robot could not check the PIN: {why}"
+            )));
         }
 
         // **Introduce ourselves, and require an answer.**

@@ -932,3 +932,36 @@ button.primary {
 .embedded > h2:first-child {
   display: none;
 }
+
+/* ── PIN ─────────────────────────────────────────────────────────────────── */
+
+.pin-form {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #1a1d23;
+}
+
+.pin-form .row-sub {
+  margin: 4px 0 12px;
+}
+
+input.pin {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 26px;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+.pin-form .error {
+  margin: 0 0 10px;
+}
+
+.duck-card .pin-form {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 14px 14px;
+}

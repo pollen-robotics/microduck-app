@@ -33,6 +33,9 @@ use super::{Events, LinkState, Session, LINK_EVENT, NOTIFY_EVENT};
 
 const ADDR: [u8; 6] = [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01];
 
+/// The PIN [`FakeRobot`] accepts.
+const PIN: &str = "424242";
+
 /// The world and the handler are process-global, so tests take turns.
 ///
 /// `tokio`'s mutex rather than `std`'s, because the guard is held across every
@@ -186,6 +189,16 @@ impl FakeRobot {
             let id = request.get("id").cloned().unwrap_or(Value::Null);
             self.seen.lock().unwrap().push(method.clone());
 
+            // The PIN is checked here rather than by `answer`, the way `btd`
+            // checks it before anything reaches the daemons behind it.
+            if method == "system.authenticate" {
+                let pin = request.pointer("/params/pin").and_then(Value::as_str);
+                let ok = pin == Some(PIN);
+                let left = if ok { 3 } else { 2 };
+                self.reply(json!({ "jsonrpc": "2.0", "id": id, "result":
+                    { "authenticated": ok, "attempts_remaining": left } }));
+                continue;
+            }
             if let Some(result) = answer(&method) {
                 self.reply(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
             }
@@ -289,7 +302,7 @@ async fn the_first_call_authenticates_before_it_asks_anything() {
 
     let events = Arc::new(Recorder::default());
     let session = Session::new(handler(), events.clone());
-    session.bind(&discover().await).await;
+    session.bind(&discover().await, Some(PIN.into())).await;
 
     let out = with_robot(&mut robot, anything, session.call(&Call::NetStatus)).await;
     assert!(out.is_ok(), "call failed: {out:?}");
@@ -313,7 +326,7 @@ async fn a_dropped_link_reconnects_and_authenticates_again() {
     let methods = robot.methods();
 
     let session = Session::new(handler(), Arc::new(Recorder::default()));
-    session.bind(&discover().await).await;
+    session.bind(&discover().await, Some(PIN.into())).await;
 
     let first = with_robot(&mut robot, anything, session.call(&Call::NetStatus)).await;
     assert!(first.is_ok());
@@ -351,7 +364,7 @@ async fn a_silent_call_times_out_and_is_not_retried() {
     let methods = robot.methods();
 
     let session = Session::new(handler(), Arc::new(Recorder::default()));
-    session.bind(&discover().await).await;
+    session.bind(&discover().await, Some(PIN.into())).await;
 
     // The robot authenticates and then says nothing, so the call times out
     // rather than failing at the link.
@@ -390,7 +403,7 @@ async fn an_id_less_line_is_a_notification_and_never_a_reply() {
 
     let events = Arc::new(Recorder::default());
     let session = Session::new(handler(), events.clone());
-    session.bind(&discover().await).await;
+    session.bind(&discover().await, Some(PIN.into())).await;
 
     let answer = |method: &str| -> Option<Value> {
         if method == "net.status" {
@@ -448,7 +461,7 @@ async fn a_robot_that_will_not_say_hello_is_refused() {
     let mut robot = FakeRobot::new(a_robot(world));
 
     let session = Session::new(handler(), Arc::new(Recorder::default()));
-    session.bind(&discover().await).await;
+    session.bind(&discover().await, Some(PIN.into())).await;
 
     // A robot too old to know `hello`. **This app does not serve those**, and
     // saying so here is the point: the alternative is every screen above
@@ -473,7 +486,7 @@ async fn a_robot_below_the_floor_is_refused_by_its_own_version() {
     let mut robot = FakeRobot::new(a_robot(world));
 
     let session = Session::new(handler(), Arc::new(Recorder::default()));
-    session.bind(&discover().await).await;
+    session.bind(&discover().await, Some(PIN.into())).await;
 
     // It answers, and what it answers is too old.
     let answer = |method: &str| -> Option<Value> {
@@ -504,7 +517,7 @@ async fn a_robot_at_or_above_the_floor_is_served() {
     let mut robot = FakeRobot::new(a_robot(world));
 
     let session = Session::new(handler(), Arc::new(Recorder::default()));
-    session.bind(&discover().await).await;
+    session.bind(&discover().await, Some(PIN.into())).await;
 
     // Newer than this build is fine and deliberately so: the protocol only
     // ever gains fields, and a client that refused what it did not recognise
@@ -518,4 +531,48 @@ async fn a_robot_at_or_above_the_floor_is_served() {
     };
     let out = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
     assert!(out.is_ok(), "a newer robot must still be served: {out:?}");
+}
+
+/// No PIN, no radio: the screen is asked to get one before anything connects.
+#[tokio::test(start_paused = true)]
+async fn without_a_pin_nothing_connects() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    let device = a_robot(world);
+    let mut robot = FakeRobot::new(device.clone());
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    session.bind(&discover().await, None).await;
+
+    let out = with_robot(&mut robot, anything, session.call(&Call::NetStatus)).await;
+    assert_eq!(out.expect_err("no PIN, no call"), super::PIN_NEEDED);
+    assert_eq!(device.count_ops(&Op::Connect), 0);
+}
+
+/// `btd` answers a wrong PIN with `authenticated: false`, not an error. That
+/// has to be a refusal — and the PIN forgotten, so the next try asks again
+/// rather than spending another of the three attempts on it.
+#[tokio::test(start_paused = true)]
+async fn a_wrong_pin_is_refused_and_forgotten() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    let mut robot = FakeRobot::new(a_robot(world));
+    let methods = robot.methods();
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    let address = discover().await;
+    session.bind(&address, Some("000000".into())).await;
+
+    let out = with_robot(&mut robot, anything, session.call(&Call::NetStatus)).await;
+    assert_eq!(out.expect_err("wrong PIN"), super::PIN_WRONG);
+    assert_eq!(session.pin(), None);
+    assert_eq!(*methods.lock().unwrap(), vec!["system.authenticate"]);
+
+    // The right one, on the same robot, gets through.
+    session.bind(&address, Some(PIN.into())).await;
+    let out = with_robot(&mut robot, anything, session.call(&Call::NetStatus)).await;
+    assert!(out.is_ok(), "the right PIN should open it: {out:?}");
+    assert_eq!(session.pin().as_deref(), Some(PIN));
 }

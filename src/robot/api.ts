@@ -29,7 +29,20 @@ export type Advertised = {
 /** What the session says about the link underneath every screen. */
 export type LinkState = 'down' | 'connecting' | 'up';
 
-export const selectRobot = (address: string) => invoke<void>('select_robot', { address });
+/** Point the session at a robot, with the PIN to open it. Connects on the
+ *  next call, which fails with `PIN_NEEDED` or `PIN_WRONG` if the PIN is
+ *  missing or refused. */
+export const selectRobot = (address: string, pin: string | null) =>
+  invoke<void>('select_robot', { address, pin });
+
+/** Mirrors `session::PIN_NEEDED` and `session::PIN_WRONG`, which is how a
+ *  screen knows to ask for the PIN rather than show an error. */
+export const PIN_NEEDED = 'This duck needs its PIN.';
+export const PIN_WRONG = "That PIN is not this duck's.";
+export const isPinError = (e: unknown) => {
+  const text = String(e);
+  return text === PIN_NEEDED || text === PIN_WRONG;
+};
 export const linkMtu = () => invoke<number | null>('link_mtu');
 
 /** Mirrors `duck_ipc_proto::SystemInfoResult`. */
@@ -307,6 +320,8 @@ export type Remembered = {
   ipv4: string | null;
   /** Unix seconds. */
   last_used: number;
+  /** The PIN it last accepted. */
+  pin?: string | null;
 };
 
 /** Mirrors `crate::remembered::Sighting`: a known robot, and whether this
@@ -321,8 +336,10 @@ export const knownRobots = () => invoke<Remembered[]>('known_robots');
 export const lookAround = () => invoke<Nearby>('look_around');
 /** Point the session at a known robot heard at `address`, insisting on its
  *  serial: the first call refuses any other robot answering there. */
-export const openKnown = (address: string, serial: string | null) =>
-  invoke<void>('open_known', { address, serial });
+/** Open a known robot with its remembered PIN, or with `pin` when the
+ *  remembered one is missing or was refused. */
+export const openKnown = (address: string, serial: string | null, pin?: string) =>
+  invoke<void>('open_known', { address, serial, pin: pin ?? null });
 export const forgetRobot = (robot: Remembered) =>
   invoke<void>('forget_robot', { serial: robot.serial, address: robot.address });
 /** Make it quack, so it can be told from the others. */

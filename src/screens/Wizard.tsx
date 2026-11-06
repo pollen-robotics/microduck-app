@@ -18,8 +18,10 @@
 
 import { useEffect, useState } from 'react';
 import Account from './Account';
+import PinForm from './PinForm';
 import {
   forgetRobot,
+  isPinError,
   lookAround,
   netConnect,
   netScan,
@@ -169,34 +171,42 @@ function Find({
   const [sweeps, setSweeps] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
-  /** Sweeping on its own. Off while a robot chosen on My ducks is connecting,
-   *  and back on if that fails. */
+  /** The robot whose PIN is being asked for: one tapped here, or the one
+   *  chosen on My ducks. */
+  const [asking, setAsking] = useState<Advertised | null>(preselect ?? null);
+  const [pinError, setPinError] = useState<string | null>(null);
+  /** Sweeping on its own. Off while a robot chosen on My ducks is being
+   *  opened, and back on if that is cancelled or fails. */
   const [auto, setAuto] = useState(!preselect);
 
-  async function connect(seen: Advertised) {
+  async function connect(seen: Advertised, pin: string) {
     setConnecting(seen.address);
     setError(null);
+    setPinError(null);
     try {
-      await selectRobot(seen.address);
+      await selectRobot(seen.address, pin);
       // The connect, the PIN and the robot saying who it is — which is also
-      // what makes it a known robot.
+      // what makes it a known robot, PIN included.
       onFound(seen, await systemInfo());
     } catch (e) {
-      setError(String(e));
       setConnecting(null);
+      if (isPinError(e)) {
+        // Stay on the PIN: a typo is the likely story, and the robot allows
+        // three tries per connection, which each new try starts afresh.
+        setPinError("That PIN didn't work. Check the label and try again.");
+        return;
+      }
+      setError(String(e));
+      setAsking(null);
       setAuto(true);
     }
   }
-
-  useEffect(() => {
-    if (preselect) void connect(preselect);
-  }, []);
 
   // Keep looking while there is nothing to show, so switching the duck on is
   // the only thing anybody has to do.
   useEffect(() => {
     if (!auto) return;
-    if (connecting || (fresh && fresh.length > 0) || sweeps >= AUTO_SWEEPS) return;
+    if (connecting || asking || (fresh && fresh.length > 0) || sweeps >= AUTO_SWEEPS) return;
     let gone = false;
     void lookAround()
       .then((nearby) => !gone && setFresh(nearby.new))
@@ -205,9 +215,37 @@ function Find({
     return () => {
       gone = true;
     };
-  }, [sweeps, connecting, auto]);
+  }, [sweeps, connecting, asking, auto]);
 
-  const searching = auto && !connecting && (!fresh || fresh.length === 0) && sweeps < AUTO_SWEEPS;
+  const searching = auto && !connecting && !asking && (!fresh || fresh.length === 0) && sweeps < AUTO_SWEEPS;
+
+  if (asking) {
+    return (
+      <>
+        <h1>Enter its PIN</h1>
+        <p className="sub">So only somebody with the duck in hand can set it up.</p>
+        <div className="duck-card static">
+          <span className="duck" aria-hidden>
+            🦆
+          </span>
+          <span className="duck-card-text">
+            <span className="row-main">{asking.name}</span>
+          </span>
+        </div>
+        <PinForm
+          name={asking.name}
+          error={pinError}
+          busy={connecting !== null}
+          onSubmit={(pin) => void connect(asking, pin)}
+          onCancel={() => {
+            setAsking(null);
+            setPinError(null);
+            setAuto(true);
+          }}
+        />
+      </>
+    );
+  }
 
   return (
     <>
@@ -230,7 +268,7 @@ function Find({
                   <button
                     className="duck-card-main"
                     disabled={connecting !== null}
-                    onClick={() => void connect(seen)}
+                    onClick={() => setAsking(seen)}
                   >
                     <span className="duck" aria-hidden>
                       🦆

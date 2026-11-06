@@ -63,8 +63,12 @@ fn typed<T: serde::de::DeserializeOwned>(envelope: Value) -> Result<T, String> {
 /// Choose a robot. Connecting is deferred to the first call that needs it,
 /// which keeps a mistap on a list row from costing a bond.
 #[tauri::command]
-pub async fn select_robot(address: String, session: State<'_, Session>) -> Result<(), String> {
-    session.bind(&address).await;
+pub async fn select_robot(
+    address: String,
+    pin: Option<String>,
+    session: State<'_, Session>,
+) -> Result<(), String> {
+    session.bind(&address, pin).await;
     Ok(())
 }
 
@@ -106,6 +110,9 @@ pub async fn system_info(
                 name: info.name.clone(),
                 ipv4: None,
                 last_used: remembered::now(),
+                // The one it just authenticated with, which is what makes
+                // opening it again a single tap.
+                pin: session.pin(),
             },
         );
     }
@@ -193,11 +200,17 @@ pub async fn look_around(app: AppHandle) -> Result<Nearby, String> {
 /// else. Connecting is deferred to that call.
 #[tauri::command]
 pub async fn open_known(
+    app: AppHandle,
     address: String,
     serial: Option<String>,
+    pin: Option<String>,
     session: State<'_, Session>,
 ) -> Result<(), String> {
-    session.resume(&address, serial).await;
+    // A PIN typed on the card wins over the stored one, which is the one that
+    // just failed. The remembered one is looked up by serial here rather than
+    // round-tripped through the webview.
+    let pin = pin.or_else(|| remembered::pin_of(&app, serial.as_deref(), &address));
+    session.resume(&address, serial, pin).await;
     Ok(())
 }
 
