@@ -71,6 +71,8 @@ export default function Gamepad() {
     null,
   );
   const [forgetting, setForgetting] = useState<string | null>(null);
+  /** The pads an `ambiguous` refusal listed, to choose between. */
+  const [choices, setChoices] = useState<Pad[]>([]);
   const [error, setError] = useState<string | null>(null);
   /** No polling while pairing: the robot is busy scanning for 30 s, and the
    *  answer to the pairing call is the news anyway. */
@@ -93,15 +95,24 @@ export default function Gamepad() {
     return () => clearInterval(timer);
   }, []);
 
-  async function pair() {
+  /** Pair whichever pad is in pairing mode, or — after the robot named
+   *  several — the one picked from them. */
+  async function pair(mac?: string) {
     busy.current = true;
     setPairing(true);
     setOutcome(null);
     setError(null);
+    setChoices([]);
     try {
-      const result = await padPair();
+      const result = await padPair(mac);
       if (result.outcome === "paired") {
         setOutcome({ ok: true, text: `Paired with ${label(result.pad)}.` });
+      } else if (
+        result.reason === "ambiguous" &&
+        (result.candidates?.length ?? 0) > 0
+      ) {
+        // The choice is the answer: no failure card above it.
+        setChoices(result.candidates!);
       } else {
         setOutcome({
           ok: false,
@@ -187,6 +198,36 @@ export default function Gamepad() {
             : "Pair the flashing gamepad"}
         </button>
       </section>
+
+      {choices.length > 0 && (
+        <section className="card-block">
+          <span className="row-main">
+            Several gamepads are in pairing mode. Which one is yours?
+          </span>
+          <span className="stat-sub">
+            Keep it flashing — tap it and the duck pairs that one only.
+          </span>
+          <ul className="rows">
+            {choices.map((pad) => (
+              <li key={pad.mac}>
+                <button
+                  className="row"
+                  onClick={() => void pair(pad.mac)}
+                  disabled={pairing}
+                >
+                  <span className="row-main">
+                    {pad.name || "Unnamed gamepad"}
+                  </span>
+                  <span className="row-sub">{pad.mac}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button className="quiet" onClick={() => setChoices([])}>
+            Cancel
+          </button>
+        </section>
+      )}
 
       {outcome && (
         <section className={`card-block ${outcome.ok ? "uptodate" : ""}`}>

@@ -337,7 +337,14 @@ export type PadPairFailure =
 
 export type PadPairResult =
   | { outcome: 'paired'; pad: Pad }
-  | { outcome: 'failed'; reason: PadPairFailure; detail?: string | null };
+  | {
+      outcome: 'failed';
+      reason: PadPairFailure;
+      detail?: string | null;
+      /** For `ambiguous`, the pads that were in pairing mode — pair one by
+       *  its `mac`. Absent from a robot older than API v51. */
+      candidates?: Pad[];
+    };
 
 export const padStatus = () => invoke<PadStatus>('pad_status');
 /** Takes whichever pad is in pairing mode; the robot looks for 30 s. */

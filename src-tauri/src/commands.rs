@@ -12,11 +12,11 @@ use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, Call, DoParams, EnableParams, HealthResult,
     IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams, NetForgetParams,
     NetScanResult, NetStatusResult, OsApplyParams, OsStatus, OsSwitchParams, PadForgetParams,
-    PadForgetResult, PadPairParams, PadPairResult, PadStatusResult, PoliciesResult,
-    PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
-    PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
-    SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
-    SoundTag, SystemInfoResult, MAX_LOG_LINES,
+    PadForgetResult, PadPairParams, PadStatusResult, PoliciesResult, PolicyCheckResult,
+    PolicyFetchParams, PolicyFetchResult, PolicyInstallParams, PolicyInstallResult,
+    PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit, SetNameParams,
+    SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams, SoundTag,
+    SystemInfoResult, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -401,14 +401,16 @@ pub(crate) const PAD_PAIR_SECONDS: u32 = 30;
 /// Pair whichever pad is in pairing mode now.
 ///
 /// **A refusal is an answer, not an error**: nothing found, two pads at once,
-/// BlueZ said no — each is a [`PadPairResult::Failed`] the screen explains.
-/// Only the machinery failing comes back as `Err`.
+/// BlueZ said no — each is a `PadPairResult::Failed` the screen explains.
+/// Only the machinery failing comes back as `Err`. With `mac`, only that pad.
+///
+/// **Passed through untyped**, unlike `pad_status`: an `ambiguous` refusal
+/// from API v51 on lists the pads it saw (`candidates`), and parsing it into
+/// this build's `PadPairResult` would drop the one field the screen needs to
+/// offer a choice. The screen reads it as optional.
 #[tauri::command]
-pub async fn pad_pair(
-    mac: Option<String>,
-    session: State<'_, Session>,
-) -> Result<PadPairResult, String> {
-    typed(
+pub async fn pad_pair(mac: Option<String>, session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
         session
             .call(&Call::PadPair(PadPairParams {
                 mac,
