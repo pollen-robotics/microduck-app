@@ -1288,3 +1288,21 @@ button.secondary {
   background: #262b34;
   color: var(--fg);
 }
+
+.slot-card.booted {
+  border: 2px solid var(--fg);
+}
+
+.slot-card.standby {
+  border: 2px dashed var(--line);
+}
+
+.slot-name {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.software .stats {
+  margin: 0 0 10px;
+}

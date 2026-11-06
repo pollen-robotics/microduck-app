@@ -41,6 +41,17 @@ export function versionOf(status: OsStatus, build: string | null): string {
   return status.builds.find((b) => b.build === build)?.version ?? build;
 }
 
+/** A slot's contents by name, **the robot's own 8090 page's rule**, so the
+ *  two say the same thing about the same slot: a slot written by flashing a
+ *  card has no build and is "the flashed image"; a published build is its
+ *  version, with the build id unless the version already carries it. */
+export function slotName(status: OsStatus, build: string | null): string {
+  if (!build) return 'the flashed image';
+  const b = status.builds.find((x) => x.build === build);
+  if (!b) return `Build ${build}`;
+  return b.version.includes(build) ? b.version : `${b.version} (${build})`;
+}
+
 function megabytes(bytes: number): string {
   return `${Math.round(bytes / 1e6)} MB`;
 }
@@ -180,10 +191,8 @@ export default function Software() {
   // started healthy — which is the usual state of the slot the robot was
   // flashed into before its first update.
   const canGoBack = !!other?.slot && other.good;
-  /** The other slot by what it holds: a version, or the flashed image. */
-  const otherName = other?.build
-    ? versionOf(status, other.build)
-    : `the flashed image in slot ${other?.slot ?? '?'}`;
+  /** The other slot by what it holds, as the 8090 page names it. */
+  const otherName = slotName(status, other?.build ?? null);
   /** Every published build but the one running, newest first. */
   const builds = status.builds.filter((b) => b.build !== status.installed_build).reverse();
 
@@ -255,17 +264,38 @@ export default function Software() {
 
       {!running && (
         <>
-          <h2>Going back</h2>
-          {canGoBack ? (
-            ask?.kind === 'switch' ? (
+          <h2>Slots</h2>
+          <div className="stats">
+            <div className="stat slot-card booted">
+              <span className="stat-label">
+                Slot {status.slot ?? '?'} · running
+              </span>
+              <span className="slot-name">{slotName(status, status.installed_build)}</span>
+            </div>
+            <div className="stat slot-card standby">
+              <span className="stat-label">
+                Slot {other?.slot || '?'} · standby
+              </span>
+              <span className="slot-name">
+                {other?.slot ? slotName(status, other.build) : 'Empty'}
+              </span>
+              <span className="stat-sub">
+                {other?.good ? 'Started healthy.' : 'Not marked healthy, so it cannot be booted.'}
+              </span>
+            </div>
+          </div>
+          {canGoBack &&
+            (ask?.kind === 'switch' ? (
               <div className="ask">
                 <p className="row-main">
-                  Reboot into {otherName}
-                  {other?.build ? `, in slot ${other.slot}` : ''}?
+                  Boot slot {other!.slot} — {otherName}?
                 </p>
-                <p className="row-sub">Nothing is downloaded. The duck is gone for a minute.</p>
+                <p className="row-sub">
+                  Nothing is downloaded: the duck restarts into what slot {other!.slot}{' '}
+                  already holds, and is gone for a minute.
+                </p>
                 <button onClick={() => void act('switching', osSwitch)} disabled={locked}>
-                  Reboot into it
+                  Boot slot {other!.slot}
                 </button>
                 <button className="quiet" onClick={() => setAsk(null)}>
                   Cancel
@@ -277,14 +307,9 @@ export default function Software() {
                 onClick={() => setAsk({ kind: 'switch' })}
                 disabled={locked}
               >
-                Go back to {otherName}
+                Boot slot {other!.slot}
               </button>
-            )
-          ) : (
-            // A slot that never started healthy — empty, or an install that
-            // failed: the image refuses to switch to it.
-            <p className="sub">The other slot holds nothing this duck can go back to.</p>
-          )}
+            ))}
 
           {builds.length > 0 && (
             <>
