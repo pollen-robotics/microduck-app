@@ -18,6 +18,7 @@ import Ducks from './screens/Ducks';
 import Drive from './screens/Drive';
 import Fallback from './screens/Fallback';
 import Software from './screens/Software';
+import Gamepad from './screens/Gamepad';
 import Status from './screens/Status';
 import Wizard from './screens/Wizard';
 import {
@@ -34,7 +35,7 @@ import './App.css';
  * is it alright, and drive it. Moves, the Hub, wifi, logs and the rest of the
  * machinery are still in `screens/` (`Play`, `Setup`, `Robot`), unreachable
  * from here until they are given the same treatment. */
-type Page = 'status' | 'drive' | 'software';
+type Page = 'status' | 'drive' | 'software' | 'gamepad';
 
 /** Whichever robot the app is pointed at, however it got there. */
 type Chosen = { name: string; address: string };
@@ -104,7 +105,7 @@ export default function App() {
       </main>
     );
 
-  if (page === 'software')
+  if (page === 'software' || page === 'gamepad')
     return (
       <main>
         <div className="robot-top">
@@ -116,7 +117,7 @@ export default function App() {
           </span>
         </div>
         <Fallback onBack={() => setPage('status')}>
-          <Software />
+          {page === 'software' ? <Software /> : <Gamepad />}
         </Fallback>
       </main>
     );
@@ -135,7 +136,11 @@ export default function App() {
       </div>
       <h1>{robot.name || robot.address}</h1>
       <Fallback onBack={() => setView({ at: 'ducks' })}>
-        <Status onDrive={() => setPage('drive')} onSoftware={() => setPage('software')} />
+        <Status
+          onDrive={() => setPage('drive')}
+          onSoftware={() => setPage('software')}
+          onGamepad={() => setPage('gamepad')}
+        />
       </Fallback>
     </main>
   );

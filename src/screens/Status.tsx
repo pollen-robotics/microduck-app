@@ -26,12 +26,14 @@ import {
   onLinkState,
   osCheck,
   osStatus,
+  padStatus,
   robotHealth,
   systemInfo,
   throttled,
   type Health,
   type NetStatus,
   type OsStatus,
+  type PadStatus,
   type SystemInfo,
 } from '../robot/api';
 import { versionOf } from './Software';
@@ -98,14 +100,17 @@ function Stat({
 export default function Status({
   onDrive,
   onSoftware,
+  onGamepad,
 }: {
   onDrive: () => void;
   onSoftware: () => void;
+  onGamepad: () => void;
 }) {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [net, setNet] = useState<NetStatus | null>(null);
   const [os, setOs] = useState<OsStatus | null>(null);
+  const [pads, setPads] = useState<PadStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** When `robot.health` last answered, for the "live" dot. */
   const [fresh, setFresh] = useState(false);
@@ -129,6 +134,16 @@ export default function Status({
       setOs(await osStatus());
     } catch {
       setOs(null);
+    }
+    await readPads();
+  }
+
+  /** The pads, likewise optional: a robot that cannot say still has a page. */
+  async function readPads() {
+    try {
+      setPads(await padStatus());
+    } catch {
+      setPads(null);
     }
   }
 
@@ -157,7 +172,12 @@ export default function Status({
 
   useEffect(() => {
     let gone = false;
+    let tick = 0;
     const timer = setInterval(() => {
+      // A pad being switched on is worth seeing within seconds, not on the
+      // next visit; every other health read is often enough for that.
+      tick += 1;
+      if (tick % 2 === 0) void readPads();
       void robotHealth()
         .then((h) => {
           if (gone) return;
@@ -193,6 +213,7 @@ export default function Status({
   const silent = bus?.missing ?? [];
   const throttle = health?.cpu_throttle && throttled(health.cpu_throttle) ? health.cpu_throttle : null;
   const onWifi = !!net?.ip4;
+  const pad = pads?.pads.find((p) => p.connected) ?? null;
   const update =
     os?.available && os.available.build !== os.installed_build ? os.available : null;
   // A check passes through `checking` for a second; that is not an update.
@@ -328,6 +349,21 @@ export default function Status({
                 ? 'not connected'
                 : undefined
           }
+        />
+        <Stat
+          label="Gamepad"
+          value={!pads ? '—' : pad ? 'Connected' : pads.pads.length > 0 ? 'Off' : 'None'}
+          sub={
+            !pads
+              ? undefined
+              : pad
+                ? pad.name || pad.mac
+                : pads.pads.length > 0
+                  ? 'paired · switch it on'
+                  : 'tap to pair one'
+          }
+          tone={pad ? 'ok' : 'quiet'}
+          onClick={onGamepad}
         />
         <Stat
           label="Software"

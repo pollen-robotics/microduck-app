@@ -11,7 +11,8 @@
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, Call, DoParams, EnableParams, HealthResult,
     IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams, NetForgetParams,
-    NetScanResult, NetStatusResult, OsApplyParams, OsStatus, OsSwitchParams, PoliciesResult,
+    NetScanResult, NetStatusResult, OsApplyParams, OsStatus, OsSwitchParams, PadForgetParams,
+    PadForgetResult, PadPairParams, PadPairResult, PadStatusResult, PoliciesResult,
     PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
     SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
@@ -373,6 +374,59 @@ pub async fn os_switch(session: State<'_, Session>) -> Result<OsStatus, String> 
             .call(&Call::OsSwitch(OsSwitchParams {
                 interrupt_sessions: false,
             }))
+            .await?,
+    )
+}
+
+// ── gamepads ────────────────────────────────────────────────────────────────
+//
+// A pad is paired to the **robot**, not to the phone: `padd` on the board reads
+// it and drives, and the phone only asks `configd` which pads it knows and to
+// take the one in pairing mode now. All three are routed over Bluetooth by
+// `btd` for that reason — pairing needs somebody standing next to the robot
+// holding a pad, which is the same physical-presence claim BLE already makes.
+
+/// The pads this robot is bonded to, connected first, and whether `padd` — the
+/// service that drives from one — is running.
+#[tauri::command]
+pub async fn pad_status(session: State<'_, Session>) -> Result<PadStatusResult, String> {
+    typed(session.call(&Call::PadStatus).await?)
+}
+
+/// How long the robot looks for a pad in pairing mode. The robot's own default
+/// is 15 s, sized for a script; a person reading the instructions on a phone
+/// and then finding the sync button needs longer. Below `configd`'s 120 s cap.
+pub(crate) const PAD_PAIR_SECONDS: u32 = 30;
+
+/// Pair whichever pad is in pairing mode now.
+///
+/// **A refusal is an answer, not an error**: nothing found, two pads at once,
+/// BlueZ said no — each is a [`PadPairResult::Failed`] the screen explains.
+/// Only the machinery failing comes back as `Err`.
+#[tauri::command]
+pub async fn pad_pair(
+    mac: Option<String>,
+    session: State<'_, Session>,
+) -> Result<PadPairResult, String> {
+    typed(
+        session
+            .call(&Call::PadPair(PadPairParams {
+                mac,
+                timeout_seconds: Some(PAD_PAIR_SECONDS),
+            }))
+            .await?,
+    )
+}
+
+/// Drop a pad's bond, so it stops reconnecting to this robot.
+#[tauri::command]
+pub async fn pad_forget(
+    mac: String,
+    session: State<'_, Session>,
+) -> Result<PadForgetResult, String> {
+    typed(
+        session
+            .call(&Call::PadForget(PadForgetParams { mac }))
             .await?,
     )
 }

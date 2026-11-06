@@ -649,3 +649,23 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<link::Advertised>, St
 #[cfg(all(test, feature = "mock"))]
 #[path = "session/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    use duck_ipc_proto::PadPairParams;
+
+    /// Pairing a pad holds the call for as long as the robot scans, and a
+    /// budget shorter than that would report a pad that paired as a failure.
+    /// The daemon files it in the long lane; this is the check that it still
+    /// does, with room for the bond to finish after the scan.
+    #[test]
+    fn pairing_a_pad_outlasts_the_robots_own_search() {
+        let scan = crate::commands::PAD_PAIR_SECONDS;
+        let call = Call::PadPair(PadPairParams {
+            mac: None,
+            timeout_seconds: Some(scan),
+        });
+        assert!(budget(&call) >= Duration::from_secs(u64::from(scan) * 2));
+    }
+}

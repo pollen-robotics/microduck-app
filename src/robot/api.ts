@@ -159,7 +159,7 @@ export function throttled(t: CpuThrottle): boolean {
 }
 
 /** Mirrors `duck_ipc_proto::UnitState`. */
-export type UnitState = 'active' | 'restarting' | 'failed' | 'inactive';
+export type UnitState = 'active' | 'restarting' | 'failed' | 'inactive' | 'absent' | 'unknown';
 
 /** Mirrors `duck_ipc_proto::ServiceUnit`. */
 export type ServiceUnit = {
@@ -312,6 +312,37 @@ export const osCheck = () => invoke<OsStatus>('os_check');
 /** The channel's newest, or the named build — older ones included. */
 export const osApply = (build?: string) => invoke<OsStatus>('os_apply', { build: build ?? null });
 export const osSwitch = () => invoke<OsStatus>('os_switch');
+
+/** A gamepad the robot is bonded to — `proto::Pad`. */
+export type Pad = {
+  mac: string;
+  /** Empty when BlueZ has no name for it yet. */
+  name: string;
+  paired: boolean;
+  /** Reconnects on its own after a reboot. Paired but untrusted does not. */
+  trusted: boolean;
+  connected: boolean;
+};
+
+/** `driver` is `padd`, the service that drives from a pad. */
+export type PadStatus = { pads: Pad[]; driver: UnitState };
+
+export type PadPairFailure =
+  | 'not_found'
+  | 'ambiguous'
+  | 'timeout'
+  | 'no_adapter'
+  | 'rejected'
+  | 'other';
+
+export type PadPairResult =
+  | { outcome: 'paired'; pad: Pad }
+  | { outcome: 'failed'; reason: PadPairFailure; detail?: string | null };
+
+export const padStatus = () => invoke<PadStatus>('pad_status');
+/** Takes whichever pad is in pairing mode; the robot looks for 30 s. */
+export const padPair = (mac?: string) => invoke<PadPairResult>('pad_pair', { mac: mac ?? null });
+export const padForget = (mac: string) => invoke<{ removed: boolean }>('pad_forget', { mac });
 
 /** Mirrors `commands::Greeting`. Shown, not weighed: the session refuses a
  *  robot below the floor before any screen can ask, so anything that answers

@@ -1320,3 +1320,20 @@ button.secondary {
   overflow: visible;
   white-space: normal;
 }
+
+/* One known gamepad: what it is on the left, Forget on the right. */
+.pad-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 2px;
+}
+
+.pad-row p {
+  margin: 0;
+}
+
+.stat.ok .stat-value {
+  color: var(--ok);
+}
