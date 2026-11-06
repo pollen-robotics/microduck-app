@@ -23,16 +23,16 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # `npm run ios:dev` never showed this: it is the failure you meet only on the
 # build you ship, and only once Xcode reached 27.
 #
-# 1.0.8 already promotes those symbols back with `llvm-objcopy`, but only inside
-# the object belonging to the package being built. The runtime lives in a
-# separate `SwiftRs.o` that the sweep skips, which is exactly the three symbols
-# the link cannot find (Brendonovich/swift-rs#81). `swift-rs/` is that release
+# 1.0.8 and 1.0.9 already promote those symbols back with `llvm-objcopy`, but
+# only inside the object belonging to the package being built. The runtime lives
+# in a separate `SwiftRs.o` that the sweep skips, which is exactly the three
+# symbols the link cannot find (Brendonovich/swift-rs#81). `swift-rs/` is that release
 # unchanged but for the few lines in its build script that extend the sweep to
 # that one member — a copy rather than a git pin because it is a build script,
 # so it runs on every machine that builds this and on CI, and what runs there
 # should be reviewable in this repo rather than fetched from a fork.
 #
-# **Delete the directory and this stanza when swift-rs publishes past 1.0.8.**
+# **Delete the directory and this stanza when swift-rs publishes past 1.0.9.**
 [patch.crates-io]
 swift-rs = { path = "swift-rs" }
 
