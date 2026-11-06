@@ -100,6 +100,21 @@ fn without_echoes(mut seen: Vec<Advertised>) -> Vec<Advertised> {
             }
         }
     }
+    // **The echo carries the address the robot no longer does.** While a
+    // central is connected the robot advertises only from the echo's address,
+    // and connecting re-registers the peripheral with `blec`, which starts it
+    // with no advertisement data — so the robot's own entry has no IPv4 and
+    // read as "no wifi" right after being opened. Lend it before dropping it.
+    let lent: Vec<(String, String)> = seen
+        .iter()
+        .filter(|d| echoes.contains(&d.address))
+        .filter_map(|d| Some((d.name.clone(), d.ipv4.clone()?)))
+        .collect();
+    for d in seen.iter_mut().filter(|d| d.ipv4.is_none() && is_robot(d)) {
+        if let Some((_, ip)) = lent.iter().find(|(name, _)| *name == d.name) {
+            d.ipv4 = Some(ip.clone());
+        }
+    }
     seen.retain(|d| !echoes.contains(&d.address));
     seen
 }
@@ -405,6 +420,20 @@ mod tests {
         let seen = without_echoes(vec![echo, robot]);
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].address, "ROBOT2");
+    }
+
+    /// Connected, the robot's own entry has no advertisement; its echo has
+    /// the address, and lends it before it is dropped.
+    #[test]
+    fn a_dropped_echo_lends_its_address_to_the_robot() {
+        let mut robot = heard("ROBOT3", true);
+        robot.name = "echo-test-3".into();
+        let mut echo = heard("ECHO3", false);
+        echo.name = "echo-test-3".into();
+        echo.ipv4 = Some("192.168.0.35".into());
+        let seen = without_echoes(vec![robot, echo]);
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].ipv4.as_deref(), Some("192.168.0.35"));
     }
 
     #[test]

@@ -145,8 +145,15 @@ pub fn note(app: &AppHandle, nearby: &Nearby) {
     for sighting in &nearby.known {
         let Some(seen) = &sighting.seen else { continue };
         if let Some(r) = robots.iter_mut().find(|r| r.same_robot(&sighting.robot)) {
-            if r.ipv4 != seen.ipv4 || r.address != seen.address {
-                r.ipv4 = seen.ipv4.clone();
+            // A connected robot is not advertising at this address, so its
+            // missing IPv4 says nothing — keep the one already known.
+            let ipv4 = if seen.connected && seen.ipv4.is_none() {
+                r.ipv4.clone()
+            } else {
+                seen.ipv4.clone()
+            };
+            if r.ipv4 != ipv4 || r.address != seen.address {
+                r.ipv4 = ipv4;
                 r.address = seen.address.clone();
                 changed = true;
             }
@@ -278,6 +285,17 @@ pub fn sort(known: Vec<Remembered>, seen: Vec<Advertised>) -> Nearby {
             std::cmp::Reverse(s.rssi.unwrap_or(i16::MIN)),
         )
     });
+    // Connected and still without one: the robot is not advertising at this
+    // address while it is connected, so its last known IPv4 is the better
+    // guess than "no wifi". Only then — unconnected, the advertisement is
+    // the robot speaking now, and no IPv4 in it means no network.
+    for (robot, seen) in known.iter().zip(found.iter_mut()) {
+        if let Some(seen) = seen {
+            if seen.connected && seen.ipv4.is_none() {
+                seen.ipv4 = robot.ipv4.clone();
+            }
+        }
+    }
     Nearby {
         known: known
             .into_iter()
@@ -392,6 +410,29 @@ mod tests {
         assert_eq!(nearby.new.len(), 1);
         assert_eq!(nearby.new[0].address, "AA");
         assert_eq!(nearby.new[0].ipv4.as_deref(), Some("192.168.0.35"));
+    }
+
+    #[test]
+    fn a_connected_robot_without_an_advertisement_keeps_its_last_address() {
+        let mut known = robot("s1", "AA", "kitchen");
+        known.ipv4 = Some("10.0.0.5".into());
+        let mut here = heard("AA", "kitchen", None, -50);
+        here.connected = true;
+        let nearby = sort(vec![known], vec![here]);
+        assert_eq!(
+            nearby.known[0].seen.as_ref().unwrap().ipv4.as_deref(),
+            Some("10.0.0.5")
+        );
+    }
+
+    /// Not connected, the advertisement is the robot now: no address in it
+    /// is no network, whatever was known before.
+    #[test]
+    fn an_unconnected_robot_without_an_address_has_no_network() {
+        let mut known = robot("s1", "AA", "kitchen");
+        known.ipv4 = Some("10.0.0.5".into());
+        let nearby = sort(vec![known], vec![heard("AA", "kitchen", None, -50)]);
+        assert!(nearby.known[0].seen.as_ref().unwrap().ipv4.is_none());
     }
 
     #[test]
