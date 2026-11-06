@@ -351,6 +351,7 @@ impl Session {
             self.events.clone(),
             self.dropped.clone(),
         );
+        link::reached(&address);
         *guard = Some(link);
         drop(guard);
 

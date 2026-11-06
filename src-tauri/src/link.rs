@@ -60,17 +60,37 @@ static SWEEPING: AsyncMutex<()> = AsyncMutex::const_new(());
 /// every sweep afterwards, robot free or not, and a tap on it connects to
 /// nothing for as long as the connect budget lasts.
 ///
-/// It can only be heard during a sweep made while this app is connected to
-/// the robot, and in that sweep the robot itself is listed as connected. That
-/// is when it is recognised and written down here.
+/// It can only be heard while this app is connected to the robot. But a
+/// sweep reports what it heard when it *ends*, so one that started connected
+/// and ended after letting go lists both with nobody connected — measured.
+/// What does tell them apart is that the robot is an address this app has
+/// **connected to**, and the echo is one it never has: see [`REACHED`].
 static ECHOES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Addresses this process has opened a link to. A robot's address, by
+/// construction — an echo takes no connections.
+static REACHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Note that a link to `address` opened.
+pub fn reached(address: &str) {
+    let mut reached = REACHED.lock().unwrap();
+    if !reached.iter().any(|a| a == address) {
+        reached.push(address.to_owned());
+    }
+}
+
 /// Note the echoes in one sweep, and drop every echo ever noted.
+///
+/// A same-name sighting is an echo when the other one is connected now or
+/// has been connected to, and it never has. Two sightings neither of which
+/// was ever reached stay as they are: there is nothing yet to tell them by.
 fn without_echoes(mut seen: Vec<Advertised>) -> Vec<Advertised> {
+    let reached = REACHED.lock().unwrap();
+    let is_robot = |d: &Advertised| d.connected || reached.contains(&d.address);
     let mut echoes = ECHOES.lock().unwrap();
-    for robot in seen.iter().filter(|d| d.connected && d.plausible()) {
+    for robot in seen.iter().filter(|d| is_robot(d) && d.plausible()) {
         for echo in seen.iter() {
-            if !echo.connected
+            if !is_robot(echo)
                 && echo.name == robot.name
                 && !robot.name.is_empty()
                 && !echoes.contains(&echo.address)
@@ -373,6 +393,20 @@ mod tests {
 
     /// Recognised while connected, and still left out once the robot is free
     /// and the stale listing is all that remains of it.
+    /// The sweep that heard the echo ended after the link was let go, so
+    /// nothing in it is connected: the robot is told by having been reached.
+    #[test]
+    fn an_echo_is_told_from_the_robot_it_was_reached_at() {
+        reached("ROBOT2");
+        let mut robot = heard("ROBOT2", false);
+        robot.name = "echo-test-2".into();
+        let mut echo = heard("ECHO2", false);
+        echo.name = "echo-test-2".into();
+        let seen = without_echoes(vec![echo, robot]);
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].address, "ROBOT2");
+    }
+
     #[test]
     fn a_busy_echo_is_dropped_now_and_later() {
         let now = without_echoes(vec![heard("ROBOT", true), heard("ECHO", false)]);
