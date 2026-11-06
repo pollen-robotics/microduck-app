@@ -37,8 +37,13 @@ pub fn run() {
     }
     // `try_init` rather than `init`: a phone with Bluetooth switched off should
     // open to a screen that says so, not fail to launch.
-    // Opening a link in the system browser: the Hugging Face sign-in page.
-    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    // The Hugging Face sign-in page, opened over the app rather than out of
+    // it: `auth_session` is ASWebAuthenticationSession on Apple platforms and
+    // Chrome Custom Tabs on Android. `opener` is the system browser, for the
+    // desktops the first does not cover.
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_auth_session::init())
+        .plugin(tauri_plugin_opener::init());
     builder = match tauri_plugin_blec::try_init() {
         Ok(plugin) => builder.plugin(plugin),
         Err(e) => {

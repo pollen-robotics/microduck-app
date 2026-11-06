@@ -101,6 +101,7 @@ tokio = { version = "1", features = ["time", "sync", "macros", "rt"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing = "0.1"
 tauri-plugin-opener = "~2.5.3"
+tauri-plugin-auth-session = "~0.2.2"
 
 [dev-dependencies]
 # `CharPropFlags`, to declare what the mock robot's characteristic does. The

@@ -25,6 +25,7 @@
 
 import { useEffect, useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { start as startAuthSession } from 'tauri-plugin-auth-session-api';
 import {
   accountLogin,
   accountLogout,
@@ -99,20 +100,42 @@ export default function Account({ onDone }: { onDone?: () => void } = {}) {
     }
   }
 
-  /** Copy the code, then open the page — **one tap, and only on a tap.**
+  /** Copy the code, then show the page **over the app** — one tap, and only
+   *  on a tap.
    *
-   *  Hugging Face's device page prefills nothing, so the code has to travel
-   *  with the person, and the clipboard is how: they arrive and paste. Opening
-   *  the browser on its own, as soon as a code exists, is what
-   *  `duck-ipc-proto` warns against — the Reachy Mini app did it, and the
-   *  browser covered the code before anyone had read it. A press means they
-   *  are ready to go. */
+   *  Hugging Face's device page prefills nothing, so the code travels on the
+   *  clipboard: they arrive, paste and approve. The page opens in the system's
+   *  in-app sheet — ASWebAuthenticationSession on iOS and macOS, Chrome Custom
+   *  Tabs on Android, the same plugin the Reachy Mini app signs in with —
+   *  so nobody is sent out to Safari and left to find their way back.
+   *
+   *  **Nothing comes back from the sheet, by design.** The robot runs the
+   *  device flow and polls Hugging Face itself; this screen polls the robot.
+   *  So the callback scheme is never reached, and the sheet ends with the
+   *  person closing it — `user_cancelled`, which here is the normal ending.
+   *
+   *  Never opened by itself: `duck-ipc-proto` warns against it, because the
+   *  Reachy Mini app did that and the browser covered the code before anyone
+   *  had read it. */
   async function copyAndOpen(login: AccountLogin) {
     await copy(login.user_code);
+    const url = login.verification_uri_complete || login.verification_uri;
     try {
-      await openUrl(login.verification_uri_complete || login.verification_uri);
+      await startAuthSession(url, 'microduck');
     } catch (e) {
-      setError(`Could not open the browser: ${String(e)}`);
+      const why = String(e);
+      // Closed after approving, or before: either way the robot says.
+      if (why === 'user_cancelled' || why.includes('without a callback')) return;
+      // Windows and Linux have no in-app sheet; the browser will do.
+      if (why.includes('only available')) {
+        try {
+          await openUrl(url);
+        } catch (err) {
+          setError(`Could not open the browser: ${String(err)}`);
+        }
+        return;
+      }
+      setError(`Could not open the sign-in page: ${why}`);
     }
   }
 
@@ -157,8 +180,8 @@ export default function Account({ onDone }: { onDone?: () => void } = {}) {
             Copy code &amp; open Hugging Face
           </button>
           <span className="stat-sub">
-            Paste it on the page and approve. The duck does the waiting, so you can come
-            back here whenever.
+            Paste it on the page and approve, then close the page. The duck does the
+            waiting.
             {typeof pending.expires_in === 'number' &&
               ` The code is good for about ${Math.max(0, Math.round(pending.expires_in / 60))} min.`}
           </span>
