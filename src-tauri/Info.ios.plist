@@ -22,6 +22,20 @@
 	     path exists for. `NSAllowsLocalNetworking` permits exactly that and
 	     nothing wider: local names and private address ranges stay reachable
 	     while the open internet still requires TLS. -->
+	<!-- **Required to launch at all on iOS 27.** An app built against the
+	     iOS 27 SDK that has not adopted the scene lifecycle is stopped by
+	     UIKit as it starts (`UIApplicationEvaluateRuntimeIssueForNoScene-
+	     LifecycleAdoption`, EXC_BREAKPOINT): measured on an iPhone on 27.0.1,
+	     every launch since October. `tao` already implements it — its app
+	     delegate answers `configurationForConnectingSceneSession` with its
+	     own `TaoSceneDelegate` — but iOS only asks when this manifest is
+	     present. One scene: the app has one window. -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
