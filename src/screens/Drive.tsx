@@ -11,11 +11,16 @@
  * toggle). `robot.state` already says which state it is in, five times a
  * second, so the button can say the next step instead:
  *
- * - **fallen or limp** → *Stand up* (`robot.init`, or the `sit_toggle` latch
- *   for a duck in its seat — `robot.policies` says which).
+ * - **fallen or limp** → *Stand up* (`robot.init`).
  * - **held** — up, nothing driving → *Start walking* (`robot.enable`).
- * - **walk / stand** — the policy is driving → the stick is live, and the
- *   button is *Stop* (`robot.stop`, which only ever stops).
+ * - **walking** — the policy is driving and the duck is on its feet → the
+ *   stick is live, and the button is *Sit down*: the `sit_toggle` skill, the
+ *   same thing the pad does when it goes away, so stopping ends seated and
+ *   idle rather than standing stiff.
+ * - **sitting** → *Stand up*, the same latch the other way.
+ *
+ * Sitting is not in `robot.state` — the policy reads the same seated or not —
+ * so `robot.policies` is read for it every couple of seconds, over Bluetooth.
  *
  * The button's calls go over Bluetooth, like everything but the video and the
  * stick, so it works even while WebRTC is still connecting.
@@ -29,7 +34,6 @@ import {
   robotEnable,
   robotInit,
   robotPolicies,
-  stopDriving,
   stopLine,
   subscribeLine,
   videoLine,
@@ -51,14 +55,17 @@ const MAX_ANGULAR = 1.5;
 type Twist = { vx: number; vy: number; vyaw: number };
 const STILL: Twist = { vx: 0, vy: 0, vyaw: 0 };
 
-/** What the robot is doing, as far as the button is concerned. */
-type Mode = 'unknown' | 'down' | 'up' | 'driving';
+/** How often to ask whether it is sitting, ms. */
+const SITTING_POLL_MS = 2000;
 
-function modeOf(state: RobotState | null): Mode {
+/** What the robot is doing, as far as the button is concerned. */
+type Mode = 'unknown' | 'down' | 'up' | 'sitting' | 'walking';
+
+function modeOf(state: RobotState | null, sitting: boolean | null): Mode {
   if (!state) return 'unknown';
   if (state.safety.fallen || state.safety.limp) return 'down';
   if (state.policy === 'held') return 'up';
-  return 'driving';
+  return sitting ? 'sitting' : 'walking';
 }
 
 export default function Drive({ onBack }: { onBack: () => void }) {
@@ -70,6 +77,8 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const [address, setAddress] = useState<string | null>(null);
   const [state, setState] = useState<RobotState | null>(null);
   const [info, setInfo] = useState<VideoInfo | null>(null);
+  /** `robot.policies().sitting`; null until read, or from a robot too old. */
+  const [sitting, setSitting] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +100,20 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (address) connect();
   }, [address]);
+
+  async function readSitting() {
+    try {
+      setSitting((await robotPolicies()).sitting ?? null);
+    } catch {
+      // The next read will do; the button keeps its last label meanwhile.
+    }
+  }
+
+  useEffect(() => {
+    void readSitting();
+    const timer = setInterval(() => void readSitting(), SITTING_POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (phase !== 'connected') return;
@@ -133,7 +156,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     twist.current = { vx: v.y * forward, vy: 0, vyaw: -v.x * MAX_ANGULAR };
   }
 
-  const mode = modeOf(state);
+  const mode = modeOf(state, sitting);
   const live = phase === 'connected';
 
   async function act() {
@@ -141,19 +164,23 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     setError(null);
     setSaid(null);
     try {
-      if (mode === 'driving') {
+      if (mode === 'walking' || mode === 'sitting') {
+        // Sitting down and getting up are one latch. Read it fresh rather
+        // than trusting a label two seconds old: toggling it the wrong way
+        // stands up a duck somebody just asked to sit.
         twist.current = STILL;
-        const reply = await stopDriving();
-        if (!reply.accepted) setSaid(reply.reason ?? 'it would not stop driving');
+        const now = (await robotPolicies()).sitting === true;
+        if (now === (mode === 'sitting')) {
+          const reply = await robotDo('sit_toggle');
+          if (!reply.accepted) setSaid(reply.reason ?? 'it would not move');
+        }
       } else if (mode === 'up') {
         const reply = await robotEnable();
         if (!reply.accepted) setSaid(reply.reason ?? 'it would not start');
       } else {
-        // A duck in its seat is held by a latch `init` argues with.
-        const policies = await robotPolicies();
-        if (policies.sitting === true) await robotDo('sit_toggle');
-        else await robotInit();
+        await robotInit();
       }
+      await readSitting();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -162,13 +189,15 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   }
 
   const label =
-    mode === 'driving'
-      ? 'Stop'
-      : mode === 'up'
-        ? 'Start walking'
-        : mode === 'down'
-          ? 'Stand up'
-          : 'Waiting for the robot…';
+    mode === 'walking'
+      ? 'Sit down'
+      : mode === 'sitting'
+        ? 'Stand up'
+        : mode === 'up'
+          ? 'Start walking'
+          : mode === 'down'
+            ? 'Stand up'
+            : 'Waiting for the robot…';
 
   // The picture the right way up, as the robot says it is mounted.
   const mount = info ? ((info.rotate % 360) + 360) % 360 : 0;
@@ -185,9 +214,11 @@ export default function Drive({ onBack }: { onBack: () => void }) {
         ? { tone: 'quiet', text: 'resting' }
         : mode === 'up'
           ? { tone: 'quiet', text: 'standing' }
-          : mode === 'driving'
-            ? { tone: 'ok', text: 'ready to drive' }
-            : { tone: 'quiet', text: 'live' };
+          : mode === 'sitting'
+            ? { tone: 'quiet', text: 'sitting' }
+            : mode === 'walking'
+              ? { tone: 'ok', text: 'ready to drive' }
+              : { tone: 'quiet', text: 'live' };
 
   return (
     <div className="drive-screen">
@@ -216,11 +247,11 @@ export default function Drive({ onBack }: { onBack: () => void }) {
           muted
           controls={false}
         />
-        <Joystick onChange={steer} disabled={!live || mode !== 'driving'} />
+        <Joystick onChange={steer} disabled={!live || mode !== 'walking'} />
       </div>
 
       <button
-        className={`drive-action ${mode === 'driving' ? 'stop' : 'go'}`}
+        className={`drive-action ${mode === 'walking' ? 'stop' : 'go'}`}
         onClick={() => void act()}
         disabled={busy || mode === 'unknown'}
       >
@@ -234,7 +265,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
           Try the video again
         </button>
       )}
-      {mode === 'driving' && (
+      {mode === 'walking' && (
         <p className="sub center">
           It walks while you hold the stick and stops when you let go — or when the link drops.
         </p>
