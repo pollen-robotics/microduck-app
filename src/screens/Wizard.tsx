@@ -154,7 +154,7 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
 // ── 1. find it ───────────────────────────────────────────────────────────────
 
 /** How long to keep sweeping on its own before asking for a tap. A robot's
- *  radio is up about a minute after power-on, so this covers somebody who
+ *  radio is up 10–20 s after power-on; 20 sweeps (~80 s) covers somebody who
  *  switched it on and opened the app straight away. */
 const AUTO_SWEEPS = 20;
 
@@ -213,7 +213,7 @@ function Find({
     <>
       <h1>Switch on your duck</h1>
       <p className="sub">
-        Keep it close to this phone. Its Bluetooth comes up about a minute after it is
+        Keep it close to this phone. It shows up here 10–20 seconds after it is
         switched on.
       </p>
 

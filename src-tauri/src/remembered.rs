@@ -204,6 +204,24 @@ pub fn sort(known: Vec<Remembered>, seen: Vec<Advertised>) -> Nearby {
             }
         }
     }
+    // **One robot can be heard twice in one sweep.** While this app holds a
+    // connection, the peripheral it is connected to is listed under its usual
+    // address, and the robot keeps advertising from a second one — so the same
+    // robot comes back as two devices, and the second, unclaimed, would read
+    // as a new robot. A leftover with a known robot's name, or with the IPv4
+    // its sighting carries, is that robot again: drop it, keeping what it adds
+    // (the connected listing has no advertisement, so no IPv4).
+    for (robot, seen) in known.iter().zip(found.iter_mut()) {
+        let Some(seen) = seen else { continue };
+        left.retain(|other| {
+            let same = (!robot.name.is_empty() && other.name == robot.name)
+                || (other.ipv4.is_some() && other.ipv4 == seen.ipv4);
+            if same && seen.ipv4.is_none() {
+                seen.ipv4 = other.ipv4.clone();
+            }
+            !same
+        });
+    }
     // Robots with no network first — those are the ones waiting to be set up —
     // then the strongest signal, which is most likely the one in front of you.
     left.sort_by_key(|s| {
@@ -289,6 +307,23 @@ mod tests {
         );
         assert!(nearby.known[0].seen.is_some());
         assert!(nearby.known[1].seen.is_none());
+    }
+
+    /// Connected and still advertising: the robot is listed at its address
+    /// with no advertisement, and again at another with its IPv4. One robot.
+    #[test]
+    fn a_connected_robot_heard_twice_is_one_known_robot() {
+        let nearby = sort(
+            vec![robot("s1", "AA", "lavandepierre")],
+            vec![
+                heard("AA", "lavandepierre", None, -40),
+                heard("BB", "lavandepierre", Some("192.168.0.35"), -45),
+            ],
+        );
+        let seen = nearby.known[0].seen.as_ref().unwrap();
+        assert_eq!(seen.address, "AA");
+        assert_eq!(seen.ipv4.as_deref(), Some("192.168.0.35"));
+        assert!(nearby.new.is_empty());
     }
 
     #[test]
