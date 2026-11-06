@@ -24,10 +24,12 @@
  */
 
 import { useEffect, useState } from 'react';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   accountLogin,
   accountLogout,
   accountStatus,
+  type AccountLogin,
   type AccountStatus,
 } from '../robot/api';
 
@@ -91,6 +93,23 @@ export default function Account() {
     }
   }
 
+  /** Copy the code, then open the page — **one tap, and only on a tap.**
+   *
+   *  Hugging Face's device page prefills nothing, so the code has to travel
+   *  with the person, and the clipboard is how: they arrive and paste. Opening
+   *  the browser on its own, as soon as a code exists, is what
+   *  `duck-ipc-proto` warns against — the Reachy Mini app did it, and the
+   *  browser covered the code before anyone had read it. A press means they
+   *  are ready to go. */
+  async function copyAndOpen(login: AccountLogin) {
+    await copy(login.user_code);
+    try {
+      await openUrl(login.verification_uri_complete || login.verification_uri);
+    } catch (e) {
+      setError(`Could not open the browser: ${String(e)}`);
+    }
+  }
+
   async function copy(code: string) {
     try {
       await navigator.clipboard.writeText(code);
@@ -133,12 +152,16 @@ export default function Account() {
           <p className="code" onClick={() => void copy(pending.user_code)}>
             {pending.user_code}
           </p>
+          <button className="primary" onClick={() => void copyAndOpen(pending)}>
+            Copy code &amp; open Hugging Face
+          </button>
           <button className="quiet" onClick={() => void copy(pending.user_code)}>
-            {copied ? 'copied' : 'Copy the code'}
+            {copied ? 'Copied' : 'Copy the code only'}
           </button>
           <p className="row-sub">
-            Open that page on any device — this one, or a laptop. The robot is
-            doing the waiting, so you can leave this app and come back.
+            The button copies the code and opens the page: paste it there and
+            approve. Or open the page on any other device. The robot does the
+            waiting, so you can leave this app and come back.
           </p>
           {typeof pending.expires_in === 'number' && (
             <p className="row-sub">

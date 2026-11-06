@@ -37,7 +37,8 @@ pub fn run() {
     }
     // `try_init` rather than `init`: a phone with Bluetooth switched off should
     // open to a screen that says so, not fail to launch.
-    let mut builder = tauri::Builder::default();
+    // Opening a link in the system browser: the Hugging Face sign-in page.
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     builder = match tauri_plugin_blec::try_init() {
         Ok(plugin) => builder.plugin(plugin),
         Err(e) => {
