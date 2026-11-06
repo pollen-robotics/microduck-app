@@ -49,6 +49,40 @@ const ADAPTER_POLL_MS: u64 = 100;
 /// the first instead of cutting it short and getting an empty list for it.
 static SWEEPING: AsyncMutex<()> = AsyncMutex::const_new(());
 
+/// Addresses known to be a robot's *busy echo*, for the life of the process.
+///
+/// While a central is connected, `btd` swaps its advertisement for a
+/// non-connectable broadcast from another address (`btd/src/bluez.rs`, "Why a
+/// busy robot advertises a broadcast"). macOS lists that as a second
+/// peripheral with the robot's name — and **keeps listing it**: btleplug's
+/// `peripherals()` is every peripheral seen since the app started, with its
+/// last advertisement, and `blec` builds each sweep from it. So the echo is in
+/// every sweep afterwards, robot free or not, and a tap on it connects to
+/// nothing for as long as the connect budget lasts.
+///
+/// It can only be heard during a sweep made while this app is connected to
+/// the robot, and in that sweep the robot itself is listed as connected. That
+/// is when it is recognised and written down here.
+static ECHOES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Note the echoes in one sweep, and drop every echo ever noted.
+fn without_echoes(mut seen: Vec<Advertised>) -> Vec<Advertised> {
+    let mut echoes = ECHOES.lock().unwrap();
+    for robot in seen.iter().filter(|d| d.connected && d.plausible()) {
+        for echo in seen.iter() {
+            if !echo.connected
+                && echo.name == robot.name
+                && !robot.name.is_empty()
+                && !echoes.contains(&echo.address)
+            {
+                echoes.push(echo.address.clone());
+            }
+        }
+    }
+    seen.retain(|d| !echoes.contains(&d.address));
+    seen
+}
+
 /// The ATT floor, and the chunk size until a link says otherwise.
 const FLOOR_MTU: usize = 20;
 
@@ -111,7 +145,7 @@ impl Advertised {
     /// central can miss that exchange — so a robot reported with neither is a
     /// plausible robot rather than something to filter out (§8.2). We keep the
     /// weak tier rather than the missing one, and let connecting decide.
-    fn plausible(&self) -> bool {
+    pub fn plausible(&self) -> bool {
         self.serves_us || self.name.starts_with("duck-")
     }
 }
@@ -140,7 +174,7 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
         devices = batch;
     }
 
-    let mut seen: Vec<Advertised> = devices.iter().map(Advertised::from).collect();
+    let mut seen = without_echoes(devices.iter().map(Advertised::from).collect());
     // RSSI is a sort key and never identity — signal through a body or a table
     // reorders robots freely (§8.2). Sorting by it is exactly what it is for.
     seen.sort_by_key(|d| {
@@ -312,4 +346,34 @@ fn spawn_reassembler(
         }
     });
     rx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heard(address: &str, connected: bool) -> Advertised {
+        Advertised {
+            address: address.into(),
+            name: "echo-test".into(),
+            rssi: Some(-50),
+            serves_us: true,
+            bonded: false,
+            ipv4: None,
+            connected,
+        }
+    }
+
+    /// Recognised while connected, and still left out once the robot is free
+    /// and the stale listing is all that remains of it.
+    #[test]
+    fn a_busy_echo_is_dropped_now_and_later() {
+        let now = without_echoes(vec![heard("ROBOT", true), heard("ECHO", false)]);
+        assert_eq!(now.len(), 1);
+        assert_eq!(now[0].address, "ROBOT");
+
+        let later = without_echoes(vec![heard("ROBOT", false), heard("ECHO", false)]);
+        assert_eq!(later.len(), 1);
+        assert_eq!(later[0].address, "ROBOT");
+    }
 }
