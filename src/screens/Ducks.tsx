@@ -23,6 +23,7 @@ import PinForm from './PinForm';
 import {
   forgetRobot,
   isPinError,
+  PIN_NEEDED,
   knownRobots,
   lookAround,
   openKnown,
@@ -93,7 +94,7 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
         // the same `system_info` that just failed.
         setAsking({
           key,
-          error: pin ? "That PIN didn't work. Check the label and try again." : null,
+          error: String(e) === PIN_NEEDED ? null : String(e),
         });
       } else {
         setFailed({ key, why: String(e) });

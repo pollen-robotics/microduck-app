@@ -46,8 +46,16 @@ use crate::link::{self, Link};
 /// to. The screens match on these two sentences to ask for one, so they are
 /// mirrored in `api.ts` and must change together.
 pub const PIN_NEEDED: &str = "This duck needs its PIN.";
-/// What a call says when the robot refused the PIN it was given.
+/// What a call says when the robot refused the PIN it was given. The start of
+/// the sentence: the rest says how many tries are left.
 pub const PIN_WRONG: &str = "That PIN is not this duck's.";
+
+/// The whole of connecting, however `blec` spends it. Its own budget is per
+/// step and per retry — three connects of twenty seconds, then a rescan and
+/// three more — which adds up to minutes on a peripheral that will never
+/// answer, such as the advertisement `btd` makes while busy. A robot in range
+/// connects in a second or two.
+const CONNECT_BUDGET: std::time::Duration = std::time::Duration::from_secs(25);
 
 /// The oldest robot this app will talk to.
 ///
@@ -243,6 +251,16 @@ impl Session {
         }
     }
 
+    /// Let go of the robot: close the link and forget the address, PIN and
+    /// serial. For a robot being forgotten — a connection kept open to it
+    /// would also keep it advertising as busy.
+    pub async fn unbind(&self) {
+        *self.target.lock().unwrap() = None;
+        *self.pin.lock().unwrap() = None;
+        *self.expect_serial.lock().unwrap() = None;
+        self.tear_down().await;
+    }
+
     /// The PIN the live session authenticated with — what to remember.
     pub fn pin(&self) -> Option<String> {
         self.pin.lock().unwrap().clone()
@@ -309,7 +327,16 @@ impl Session {
         *guard = None;
         self.emit_state(LinkState::Connecting);
 
-        let (link, lines) = self.open(&address).await?;
+        let (link, lines) = match tokio::time::timeout(CONNECT_BUDGET, self.open(&address)).await {
+            Ok(opened) => opened?,
+            Err(_) => {
+                // Cancel whatever connect `blec` still has pending.
+                let _ = self.handler.disconnect().await;
+                return Err(CallError::Other(
+                    "could not connect to the duck — is it close by and switched on?".into(),
+                ));
+            }
+        };
 
         spawn_pump(
             lines,
@@ -336,10 +363,22 @@ impl Session {
             .and_then(|r| r.get("authenticated"))
             .and_then(Value::as_bool);
         if accepted != Some(true) {
+            // Dropped here, but **not necessarily on the radio**: macOS keeps
+            // the connection a while after it is let go and hands it back to
+            // the next connect, so `btd`'s count of tries carries over. Hence
+            // saying how many are left rather than promising a fresh three.
             self.tear_down().await;
             if accepted == Some(false) {
                 *self.pin.lock().unwrap() = None;
-                return Err(CallError::Other(PIN_WRONG.into()));
+                let left = auth
+                    .pointer("/result/attempts_remaining")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                return Err(CallError::Other(match left {
+                    0 => format!("{PIN_WRONG} It hung up; the next try reconnects."),
+                    1 => format!("{PIN_WRONG} One more try before it hangs up."),
+                    n => format!("{PIN_WRONG} {n} more tries before it hangs up."),
+                }));
             }
             let why = auth
                 .get("error")

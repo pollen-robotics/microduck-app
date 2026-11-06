@@ -214,10 +214,24 @@ pub async fn open_known(
     Ok(())
 }
 
-/// Stop knowing a robot. Does not touch the robot itself.
+/// Stop knowing a robot, and let go of it if this session holds it. Does not
+/// change anything on the robot itself.
+///
+/// Letting go matters beyond tidiness: while connected, `btd` advertises as
+/// busy, and setting the same robot up again straight after would find it
+/// twice.
 #[tauri::command]
-pub fn forget_robot(app: AppHandle, serial: Option<String>, address: String) {
+pub async fn forget_robot(
+    app: AppHandle,
+    serial: Option<String>,
+    address: String,
+    session: State<'_, Session>,
+) -> Result<(), String> {
     remembered::forget(&app, serial.as_deref(), &address);
+    if session.bound_to().as_deref() == Some(address.as_str()) {
+        session.unbind().await;
+    }
+    Ok(())
 }
 
 /// Make it quack, so whoever is setting it up can tell it from the others.

@@ -22,6 +22,7 @@ import PinForm from './PinForm';
 import {
   forgetRobot,
   isPinError,
+  PIN_NEEDED,
   lookAround,
   netConnect,
   netScan,
@@ -191,9 +192,9 @@ function Find({
     } catch (e) {
       setConnecting(null);
       if (isPinError(e)) {
-        // Stay on the PIN: a typo is the likely story, and the robot allows
-        // three tries per connection, which each new try starts afresh.
-        setPinError("That PIN didn't work. Check the label and try again.");
+        // Stay on the PIN: a typo is the likely story. The refusal says how
+        // many tries the robot has left on this connection.
+        setPinError(String(e) === PIN_NEEDED ? null : String(e));
         return;
       }
       setError(String(e));

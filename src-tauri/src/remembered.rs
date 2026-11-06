@@ -248,6 +248,28 @@ pub fn sort(known: Vec<Remembered>, seen: Vec<Advertised>) -> Nearby {
             !same
         });
     }
+    // The same echo among the robots nobody knows yet: two sightings with one
+    // name are one robot, and the one this computer is connected to is the one
+    // that can be opened — the other is the advertisement `btd` makes while
+    // busy, which refuses connections and would leave a tap connecting for
+    // minutes. Robots are named `duck-` plus their serial until renamed, so
+    // two robots sharing a name is the unlikely reading.
+    left.sort_by_key(|s| !s.connected);
+    let mut kept: Vec<Advertised> = Vec::new();
+    for s in left {
+        match kept
+            .iter_mut()
+            .find(|k| !k.name.is_empty() && k.name == s.name)
+        {
+            Some(k) => {
+                if k.ipv4.is_none() {
+                    k.ipv4 = s.ipv4;
+                }
+            }
+            None => kept.push(s),
+        }
+    }
+    let mut left = kept;
     // Robots with no network first — those are the ones waiting to be set up —
     // then the strongest signal, which is most likely the one in front of you.
     left.sort_by_key(|s| {
@@ -289,6 +311,7 @@ mod tests {
             serves_us: true,
             bonded: false,
             ipv4: ipv4.map(str::to_owned),
+            connected: false,
         }
     }
 
@@ -351,6 +374,24 @@ mod tests {
         assert_eq!(seen.address, "AA");
         assert_eq!(seen.ipv4.as_deref(), Some("192.168.0.35"));
         assert!(nearby.new.is_empty());
+    }
+
+    /// Connected to a robot nobody knows yet — forgotten, or mid-setup — and
+    /// hearing its busy advertisement too: offer the one that can be opened.
+    #[test]
+    fn a_new_robot_heard_twice_is_offered_once_at_the_connected_address() {
+        let mut connected = heard("AA", "lavandepierre", None, -50);
+        connected.connected = true;
+        let nearby = sort(
+            vec![],
+            vec![
+                heard("BB", "lavandepierre", Some("192.168.0.35"), -40),
+                connected,
+            ],
+        );
+        assert_eq!(nearby.new.len(), 1);
+        assert_eq!(nearby.new[0].address, "AA");
+        assert_eq!(nearby.new[0].ipv4.as_deref(), Some("192.168.0.35"));
     }
 
     #[test]

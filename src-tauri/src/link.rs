@@ -77,6 +77,11 @@ pub struct Advertised {
     /// release from before the field existed", belongs to robots this app
     /// refuses anyway.
     pub ipv4: Option<String>,
+    /// Whether this computer is connected to it right now. Needed to tell a
+    /// robot from its own echo: while a central is connected, `btd` switches
+    /// to an advertisement that does not take connections, which macOS lists
+    /// as a second device with the same name. The connected one is the robot.
+    pub connected: bool,
 }
 
 impl Advertised {
@@ -95,6 +100,7 @@ impl Advertised {
             serves_us: dev.services.contains(&SERVICE_UUID),
             bonded: dev.is_bonded,
             ipv4,
+            connected: dev.is_connected,
         }
     }
 

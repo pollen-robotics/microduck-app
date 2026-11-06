@@ -24,6 +24,8 @@ export type Advertised = {
   /** The address the advertisement carries, or `null` from a robot with no
    *  network. Every robot this app supports broadcasts the field. */
   ipv4: string | null;
+  /** This computer is connected to it right now. */
+  connected: boolean;
 };
 
 /** What the session says about the link underneath every screen. */
@@ -41,7 +43,8 @@ export const PIN_NEEDED = 'This duck needs its PIN.';
 export const PIN_WRONG = "That PIN is not this duck's.";
 export const isPinError = (e: unknown) => {
   const text = String(e);
-  return text === PIN_NEEDED || text === PIN_WRONG;
+  // The refusal goes on to say how many tries are left.
+  return text === PIN_NEEDED || text.startsWith(PIN_WRONG);
 };
 export const linkMtu = () => invoke<number | null>('link_mtu');
 

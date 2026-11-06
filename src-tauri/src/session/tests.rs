@@ -566,7 +566,9 @@ async fn a_wrong_pin_is_refused_and_forgotten() {
     session.bind(&address, Some("000000".into())).await;
 
     let out = with_robot(&mut robot, anything, session.call(&Call::NetStatus)).await;
-    assert_eq!(out.expect_err("wrong PIN"), super::PIN_WRONG);
+    let refusal = out.expect_err("wrong PIN");
+    assert!(refusal.starts_with(super::PIN_WRONG), "{refusal}");
+    assert!(refusal.contains("2 more tries"), "{refusal}");
     assert_eq!(session.pin(), None);
     assert_eq!(*methods.lock().unwrap(), vec!["system.authenticate"]);
 
