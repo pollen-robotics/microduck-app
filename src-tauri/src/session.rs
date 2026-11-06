@@ -194,6 +194,14 @@ pub struct Session {
     /// than a channel because there is exactly one consumer and it only ever
     /// asks "is what I have still good?".
     dropped: Arc<AtomicBool>,
+    /// Authenticated and introduced: the link may carry calls. **Not the same
+    /// as having a link** — between connecting and the PIN being accepted
+    /// there is one, and a call sent on it then is refused by `btd` as
+    /// unauthenticated. Cleared by [`Session::tear_down`].
+    ready: AtomicBool,
+    /// Held for the whole of connect, PIN and greeting, so concurrent callers
+    /// wait for one of them to finish rather than each racing to reconnect.
+    opening: AsyncMutex<()>,
 }
 
 impl Session {
@@ -210,6 +218,8 @@ impl Session {
             pending: Arc::new(Mutex::new(HashMap::new())),
             next_id: AtomicU64::new(1),
             dropped: Arc::new(AtomicBool::new(false)),
+            ready: AtomicBool::new(false),
+            opening: AsyncMutex::new(()),
         }
     }
 
@@ -307,8 +317,9 @@ impl Session {
     /// Connected, subscribed and authenticated, or an error saying which part
     /// failed.
     async fn ensure_ready(&self) -> Result<(), CallError> {
-        // Cheap path first: a live link that nothing has reported dead.
-        if !self.dropped.load(Ordering::Acquire) && self.link.lock().await.is_some() {
+        // Cheap path first: an authenticated link that nothing has reported
+        // dead.
+        if self.is_ready().await {
             return Ok(());
         }
 
@@ -321,12 +332,22 @@ impl Session {
             return Err(CallError::Other(PIN_NEEDED.into()));
         };
 
-        let mut guard = self.link.lock().await;
-        // Another caller may have reconnected while we waited for the lock.
-        if !self.dropped.swap(false, Ordering::AcqRel) && guard.is_some() {
+        // One opener at a time. A screen that reads on arrival and polls too
+        // makes two calls at once on a link that is not up yet, and each
+        // reconnecting on its own was a storm: the second sent its call on a
+        // link the first had not authenticated yet, `btd` refused it, and the
+        // refusal tore the first one's link down.
+        let _opening = self.opening.lock().await;
+        // Another caller may have finished opening while we waited.
+        if self.is_ready().await {
             return Ok(());
         }
-        *guard = None;
+
+        let mut guard = self.link.lock().await;
+        self.dropped.store(false, Ordering::Release);
+        if let Some(stale) = guard.take() {
+            stale.close().await;
+        }
         self.emit_state(LinkState::Connecting);
 
         tracing::info!(%address, "connecting");
@@ -434,6 +455,7 @@ impl Session {
             )));
         }
 
+        self.ready.store(true, Ordering::Release);
         self.emit_state(LinkState::Up);
 
         Ok(())
@@ -490,13 +512,21 @@ impl Session {
         let line = serde_json::to_string(&Request::call(Id::Number(id), call))
             .map_err(|e| CallError::Other(e.to_string()))?;
 
+        let method = call.method();
+        let started = std::time::Instant::now();
+        tracing::debug!(id, method, "→ request");
         if let Err(e) = self.write_line(&line).await {
             self.pending.lock().unwrap().remove(&id);
+            let (CallError::Link(why) | CallError::Other(why)) = &e;
+            tracing::warn!(id, method, error = %why, elapsed = ?started.elapsed(), "write failed");
             return Err(e);
         }
 
         match tokio::time::timeout(budget(call), rx).await {
-            Ok(Ok(reply)) => Ok(reply),
+            Ok(Ok(reply)) => {
+                tracing::debug!(id, method, elapsed = ?started.elapsed(), "← reply");
+                Ok(reply)
+            }
             // The pump dropped the waiter, which it does when the line stream
             // ends — that is the link, not the call.
             Ok(Err(_)) => Err(CallError::Link("the link closed while waiting".into())),
@@ -521,8 +551,15 @@ impl Session {
         link.write_line(line).await.map_err(CallError::Link)
     }
 
+    async fn is_ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
+            && !self.dropped.load(Ordering::Acquire)
+            && self.link.lock().await.is_some()
+    }
+
     /// Forget the link without touching which robot we are bound to.
     async fn tear_down(&self) {
+        self.ready.store(false, Ordering::Release);
         let mut guard = self.link.lock().await;
         let was_up = guard.is_some();
         if let Some(link) = guard.take() {

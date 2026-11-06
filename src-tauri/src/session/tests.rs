@@ -578,3 +578,37 @@ async fn a_wrong_pin_is_refused_and_forgotten() {
     assert!(out.is_ok(), "the right PIN should open it: {out:?}");
     assert_eq!(session.pin().as_deref(), Some(PIN));
 }
+
+/// Two calls at once on a link that is not up — a screen that reads on
+/// arrival and polls as well. One connect, one PIN, and both answered; not
+/// the second sending its call before the first has authenticated.
+#[tokio::test(start_paused = true)]
+async fn concurrent_calls_open_the_link_once() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    let mut robot = FakeRobot::new(a_robot(world));
+    let methods = robot.methods();
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    session.bind(&discover().await, Some(PIN.into())).await;
+
+    let both = async {
+        tokio::join!(
+            session.call(&Call::NetStatus),
+            session.call(&Call::RobotHealth)
+        )
+    };
+    let (a, b) = with_robot(&mut robot, anything, both).await;
+    assert!(a.is_ok(), "{a:?}");
+    assert!(b.is_ok(), "{b:?}");
+
+    let asked = methods.lock().unwrap().clone();
+    assert_eq!(
+        asked.iter().filter(|m| *m == "system.authenticate").count(),
+        1,
+        "{asked:?}"
+    );
+    // Neither call went out before the PIN and the greeting.
+    assert_eq!(&asked[..2], ["system.authenticate", "hello"], "{asked:?}");
+}

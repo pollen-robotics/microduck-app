@@ -215,8 +215,23 @@ export class Session {
       }
     };
 
+    // **Connected means both halves: the media and the datachannel.** The
+    // peer connection reports `connected` a moment before the robot's channel
+    // opens, and `send` drops a line on a channel that is not open — so a
+    // screen that sent its one-off questions on `connected` (the state
+    // subscription, the camera mount) lost them, and waited for state forever
+    // over a live picture.
+    let mediaUp = false;
+    let channelUp = false;
+    const ready = () => {
+      if (mediaUp && channelUp) this.events.onPhase('connected');
+    };
+
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') this.events.onPhase('connected');
+      if (pc.connectionState === 'connected') {
+        mediaUp = true;
+        ready();
+      }
       if (pc.connectionState === 'failed') {
         this.events.onPhase('failed', 'the media connection could not be established');
       }
@@ -228,6 +243,12 @@ export class Session {
     // get a second, unrouted channel.
     pc.ondatachannel = (event) => {
       this.control = event.channel;
+      if (this.control.readyState === 'open') channelUp = true;
+      this.control.onopen = () => {
+        channelUp = true;
+        ready();
+      };
+      ready();
       this.control.onmessage = (e) => {
         try {
           const line = JSON.parse(String(e.data));
