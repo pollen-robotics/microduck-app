@@ -195,7 +195,8 @@ export default function Status({
   const onWifi = !!net?.ip4;
   const update =
     os?.available && os.available.build !== os.installed_build ? os.available : null;
-  const updating = !!os && os.phase !== 'idle';
+  // A check passes through `checking` for a second; that is not an update.
+  const updating = !!os && ['downloading', 'installing', 'rebooting'].includes(os.phase);
 
   return (
     <div className="status">

@@ -1306,3 +1306,17 @@ button.secondary {
 .software .stats {
   margin: 0 0 10px;
 }
+
+.card-block.uptodate {
+  border-color: rgba(74, 222, 128, 0.45);
+}
+
+.card-block.uptodate .verdict {
+  color: var(--ok);
+  font-size: 19px;
+}
+
+.card-block .stat-sub {
+  overflow: visible;
+  white-space: normal;
+}

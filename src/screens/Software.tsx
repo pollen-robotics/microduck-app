@@ -76,9 +76,15 @@ export default function Software() {
    *  an idle read is the moment before the work, not the end of it. */
   const sawWork = useRef(false);
 
+  /** An update under way: what to follow through the reboot. **Not
+   *  `checking`** — a check is a question, answered in a second, and treating
+   *  it as work set the screen following and then, at idle, cleared the "up
+   *  to date" it had just earned. */
+  const WORK = ['downloading', 'installing', 'rebooting'];
+
   function take(now: OsStatus) {
     setStatus(now);
-    if (now.phase !== 'idle') {
+    if (WORK.includes(now.phase)) {
       sawWork.current = true;
       setFollowing(true);
     }
@@ -179,7 +185,7 @@ export default function Software() {
     );
   }
 
-  const running = following || status.phase !== 'idle';
+  const running = following || WORK.includes(status.phase);
   const locked = !!busy || running;
   const newer =
     status.available && status.available.build !== status.installed_build
@@ -249,14 +255,20 @@ export default function Software() {
         </section>
       ) : (
         <>
-          <button className="primary" onClick={check} disabled={locked}>
-            {busy === 'checking' ? 'Checking…' : 'Check for updates'}
-          </button>
-          {checked && (
-            <p className="sub center">
-              Up to date — {versionOf(status, status.installed_build)} is the newest.
-            </p>
+          {/* The answer, as plainly as the question: a card that says so,
+              rather than a grey line under the button that asked. */}
+          {checked && busy !== 'checking' && (
+            <section className="card-block uptodate">
+              <span className="verdict">✓ Up to date</span>
+              <span className="stat-sub">
+                This is the newest version
+                {status.channel ? ` on the ${status.channel} channel` : ''}.
+              </span>
+            </section>
           )}
+          <button className="secondary" onClick={check} disabled={locked}>
+            {busy === 'checking' ? 'Checking…' : checked ? 'Check again' : 'Check for updates'}
+          </button>
         </>
       )}
 
