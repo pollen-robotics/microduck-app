@@ -22,6 +22,12 @@
 	     path exists for. `NSAllowsLocalNetworking` permits exactly that and
 	     nothing wider: local names and private address ranges stay reachable
 	     while the open internet still requires TLS. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+
 	<!-- **Required to launch at all on iOS 27.** An app built against the
 	     iOS 27 SDK that has not adopted the scene lifecycle is stopped by
 	     UIKit as it starts (`UIApplicationEvaluateRuntimeIssueForNoScene-
@@ -40,10 +46,15 @@
 		<true/>
 	</dict>
 
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
+	<!-- **Every build would otherwise wait in App Store Connect** as
+	     "Missing Compliance" until somebody answered the export question by
+	     hand. The answer is "none": the app carries no cryptography of its
+	     own — `reqwest` comes in through tauri with no TLS backend, and no
+	     rustls, ring or OpenSSL is linked — and everything encrypted goes
+	     through Apple's: HTTPS in WebKit, WebRTC's DTLS/SRTP in WebKit, the
+	     sign-in sheet, Bluetooth. Adding a crate that encrypts changes this
+	     answer. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>
