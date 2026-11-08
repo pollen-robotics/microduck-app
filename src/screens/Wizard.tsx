@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react';
 import Account from './Account';
 import PinForm from './PinForm';
 import {
+  accessError,
   forgetRobot,
   isPinError,
   PIN_NEEDED,
@@ -194,7 +195,7 @@ function Find({
       if (isPinError(e)) {
         // Stay on the PIN: a typo is the likely story. The refusal says how
         // many tries the robot has left on this connection.
-        setPinError(String(e) === PIN_NEEDED ? null : String(e));
+        setPinError(String(e) === PIN_NEEDED ? null : accessError(e));
         return;
       }
       setError(String(e));

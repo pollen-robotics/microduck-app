@@ -21,6 +21,7 @@
 import { useEffect, useState } from 'react';
 import PinForm from './PinForm';
 import {
+  accessError,
   forgetRobot,
   isPinError,
   PIN_NEEDED,
@@ -105,7 +106,7 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
         // the same `system_info` that just failed.
         setAsking({
           key,
-          error: String(e) === PIN_NEEDED ? null : String(e),
+          error: String(e) === PIN_NEEDED ? null : accessError(e),
         });
       } else {
         setFailed({ key, why: String(e) });

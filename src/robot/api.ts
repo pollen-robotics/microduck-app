@@ -44,7 +44,18 @@ export const PIN_WRONG = "That PIN is not this duck's.";
 export const isPinError = (e: unknown) => {
   const text = String(e);
   // The refusal goes on to say how many tries are left.
-  return text === PIN_NEEDED || text.startsWith(PIN_WRONG) || text.includes('secure authentication') || text.includes('confirm the key');
+  return text === PIN_NEEDED ||
+    text.startsWith(PIN_WRONG) ||
+    text.includes('secure authentication') ||
+    text.includes('confirm the key') ||
+    text.includes('Timeout during execution of write');
+};
+export const accessError = (e: unknown) => {
+  const text = String(e);
+  if (text.includes('Timeout during execution of write')) {
+    return 'Bluetooth pairing timed out. On Android, pair this duck in Settings → Connected devices → Pair new device, then return and tap Connect.';
+  }
+  return text;
 };
 export const linkMtu = () => invoke<number | null>('link_mtu');
 
