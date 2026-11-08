@@ -80,6 +80,11 @@ jobs:
       - run: cargo build --release --target aarch64-apple-ios --lib
         working-directory: src-tauri
 
+      # Link the actual Xcode app too: a Rust library build cannot catch a missing Apple
+      # framework referenced by a native plugin (AuthenticationServices was one).
+      - run: npm run tauri ios init -- --ci
+      - run: npm run tauri ios build -- --no-sign --ci
+
   # **An APK somebody else can install**, which is the whole reason this job
   # exists. iOS needs TestFlight and an Apple account to put a build on another
   # person's phone; Android needs a file. So every push produces one, and

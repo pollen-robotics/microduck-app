@@ -34,7 +34,8 @@
     "iOS": {
       "developmentTeam": "4KLHP7L6KP",
       "frameworks": [
-        "CoreBluetooth"
+        "CoreBluetooth",
+        "AuthenticationServices"
       ],
       "minimumSystemVersion": "15.0"
     },
