@@ -46,15 +46,10 @@
 		<true/>
 	</dict>
 
-	<!-- **Every build would otherwise wait in App Store Connect** as
-	     "Missing Compliance" until somebody answered the export question by
-	     hand. The answer is "none": the app carries no cryptography of its
-	     own — `reqwest` comes in through tauri with no TLS backend, and no
-	     rustls, ring or OpenSSL is linked — and everything encrypted goes
-	     through Apple's: HTTPS in WebKit, WebRTC's DTLS/SRTP in WebKit, the
-	     sign-in sheet, Bluetooth. Adding a crate that encrypts changes this
-	     answer. -->
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
+	<!-- The authenticated path now bundles Noise/ChaChaPoly cryptography.
+	     Do not reuse the old "OS cryptography only" exemption declaration.
+	     Leave ITSAppUsesNonExemptEncryption unset until classification is
+	     reviewed through App Store Connect's encryption questionnaire:
+	     https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption -->
 </dict>
 </plist>

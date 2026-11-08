@@ -144,8 +144,10 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     if (!address) return;
     session.current?.close();
     const s = new Session(address, {
-      onPhase: (p) => {
+      onPhase: (p, detail) => {
         if (p !== 'connected') twist.current = STILL;
+        if (p === 'failed') setError(detail ?? 'Could not connect to the video. Try again.');
+        else if (p === 'signalling' || p === 'connected') setError(null);
         setPhase(p);
       },
       onStream: (stream) => {
