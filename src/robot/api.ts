@@ -47,12 +47,16 @@ export const isPinError = (e: unknown) => {
   return text === PIN_NEEDED ||
     text.startsWith(PIN_WRONG) ||
     text.includes('secure authentication') ||
+    text.includes('secure BLE authentication') ||
     text.includes('confirm the key') ||
     text.includes('Bluetooth pairing failed:') ||
     text.includes('Timeout during execution of write');
 };
 export const accessError = (e: unknown) => {
   const text = String(e);
+  if (text.includes('secure BLE authentication timed out')) {
+    return 'Could not authenticate this duck. Check its setup code, keep the phone nearby, and try again.';
+  }
   if (text.includes('Timeout during execution of write')) {
     return 'Bluetooth pairing timed out. On Android, pair this duck in Settings → Connected devices → Pair new device, then return and tap Connect.';
   }

@@ -357,6 +357,14 @@ impl Link {
     }
 
     pub async fn close(&self) {
+        // After an authentication failure BlueZ can retain the CCC subscription while Android
+        // keeps the bonded physical link alive. Reset it explicitly so the next subscribe starts
+        // a fresh robot session instead of writing into an abandoned notification subscription.
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            self.handler.unsubscribe(RPC_UUID),
+        )
+        .await;
         let _ = self.handler.disconnect().await;
     }
 }
