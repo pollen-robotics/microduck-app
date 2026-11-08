@@ -365,6 +365,16 @@ async fn secure_setup_code_authenticates_before_rpc_and_is_not_remembered_as_pin
     assert!(!written
         .windows(b"private-wifi-password".len())
         .any(|w| w == b"private-wifi-password"));
+
+    // A backgrounded iPhone can drop BLE while LAN remains available. The next media
+    // connection must still use Noise, never the legacy plaintext signalling port.
+    session.tear_down().await;
+    assert_eq!(
+        session.media_credential(),
+        Some(("test-duck".into(), [0x71; 32]))
+    );
+    session.unbind().await;
+    assert!(session.media_credential().is_none());
 }
 
 #[tokio::test(start_paused = true)]

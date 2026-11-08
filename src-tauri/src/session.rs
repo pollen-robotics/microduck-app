@@ -326,11 +326,10 @@ impl Session {
         self.pin.lock().unwrap().clone()
     }
 
-    /// The in-memory setup credential for the authenticated LAN tunnel, only after BLE proof.
+    /// The selected secure mode survives a transient BLE disconnect.
+    /// The LAN gateway independently proves this key on every new tunnel. Returning `None`
+    /// on BLE loss would silently switch that tunnel to the legacy unauthenticated path.
     pub(crate) fn media_credential(&self) -> Option<(String, [u8; 32])> {
-        if !self.ready.load(Ordering::Acquire) {
-            return None;
-        }
         let credential = self.secure_credential.lock().unwrap();
         credential
             .as_ref()
