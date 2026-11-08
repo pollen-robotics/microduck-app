@@ -24,6 +24,7 @@ import Wizard from './screens/Wizard';
 import {
   knownRobots,
   onLinkState,
+  systemInfo,
   type Advertised,
   type LinkState,
 } from './robot/api';
@@ -65,6 +66,19 @@ export default function App() {
       )
       .catch(() => setView({ at: 'setup', canLeave: false }));
   }, []);
+
+  // Renew the secure BLE lease while someone is using this duck, including during a
+  // long update or a quiet wizard step. A hidden/closed app must stop retaining it.
+  useEffect(() => {
+    if (link !== 'up' || (view.at !== 'robot' && view.at !== 'setup')) return;
+    let pending = false;
+    const timer = window.setInterval(() => {
+      if (document.hidden || pending) return;
+      pending = true;
+      void systemInfo().catch(() => {}).finally(() => { pending = false; });
+    }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [link, view.at]);
 
   function opened(robot: Chosen) {
     setPage('status');
