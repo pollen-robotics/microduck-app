@@ -273,11 +273,13 @@ after restarting the app; it is not written to `robots.json`. For camera and con
 authenticates and encrypts a tunnel to the opt-in `duck-gateway` while the webview uses a one-use
 loopback WebSocket. The robot-side setup procedure is in
 `microduck/docs/robot/authenticated-app-mvp.md` on the matching draft branch. This development
-mode was exercised with the debug Android app on a face-board-v1 beta robot: encrypted BLE
-onboarding, status, and camera/control WebRTC worked. Android's GATT-triggered first bond timed
-out on that phone; pairing the robot in Android Bluetooth Settings first let onboarding finish.
-The app now explains that recovery step. iPhone and production-image validation remain open, so
-this is not a production security claim.
+mode was exercised with the debug Android app on a face-board-v1 beta robot. Android now completes
+its system pairing dialog from inside the app before opening protected GATT attributes; cancelling
+or correcting a wrong setup code can be retried from the access-code form. The matching daemon
+marks non-connectable busy broadcasts and clears abandoned phone sessions after disconnects.
+Camera/control sessions close when the app is hidden or their connection fails, and reconnecting
+starts with zero joystick input. The robot's own deadman remains the backstop when messages stop.
+See the robot-side guide for measured hardware results and remaining iPhone/production validation.
 
 With known robots it opens on **My ducks** (`Ducks.tsx`): one card per robot,
 saying whether it is nearby, and a banner when a robot nobody has set up is in

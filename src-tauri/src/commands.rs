@@ -282,10 +282,8 @@ pub async fn net_scan(session: State<'_, Session>) -> Result<NetScanResult, Stri
 
 /// Join a network.
 ///
-/// **This carries a wifi passphrase over a link that is currently unencrypted**
-/// — `app-path-design.md` §5.5 and §8.1, which is the blocker that closes
-/// before a robot is handed to anyone. Nothing here can fix that; it is named
-/// so the next person to read this file does not have to find it out.
+/// Setup-code sessions encrypt this payload before any BLE write. Legacy PIN sessions depend
+/// on the robot requiring link encryption; production provisioning uses the authenticated path.
 #[tauri::command]
 pub async fn net_connect(
     ssid: String,

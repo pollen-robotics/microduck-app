@@ -224,6 +224,8 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const chip = !live
     ? phase === 'failed'
       ? { tone: 'bad', text: 'no video' }
+      : phase === 'idle' || phase === 'closed'
+        ? { tone: 'quiet', text: 'video paused' }
       : { tone: 'quiet', text: 'connecting…' }
     : state?.safety.fallen
       ? { tone: 'bad', text: 'fallen over' }
