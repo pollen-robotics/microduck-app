@@ -85,6 +85,7 @@ duck-auth = { git = "https://github.com/pollen-robotics/microduck", rev = "d915e
 # lock-step problem that app documents — and it does not reach us, because the
 # webview never touches BLE. We drive the same handler from Rust.
 tauri-plugin-blec = "0.14"
+tauri-plugin-duck-bond = { path = "tauri-plugin-duck-bond" }
 
 # The UUID type the GATT surface is addressed by. `duck_ble::gatt` exports the two
 # constants; this is the type they are.

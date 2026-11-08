@@ -48,6 +48,7 @@ export const isPinError = (e: unknown) => {
     text.startsWith(PIN_WRONG) ||
     text.includes('secure authentication') ||
     text.includes('confirm the key') ||
+    text.includes('Bluetooth pairing failed:') ||
     text.includes('Timeout during execution of write');
 };
 export const accessError = (e: unknown) => {

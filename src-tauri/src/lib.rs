@@ -43,6 +43,7 @@ pub fn run() {
     // Chrome Custom Tabs on Android. `opener` is the system browser, for the
     // desktops the first does not cover.
     let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_duck_bond::init())
         .plugin(tauri_plugin_auth_session::init())
         .plugin(tauri_plugin_opener::init());
     builder = match tauri_plugin_blec::try_init() {

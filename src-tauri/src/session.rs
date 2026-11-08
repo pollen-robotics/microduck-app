@@ -404,6 +404,13 @@ impl Session {
             return Ok(());
         }
 
+        // Android must finish its user-confirmed system bond before protected GATT writes.
+        // Keep the dialog outside CONNECT_BUDGET: that budget times the radio, not a person.
+        #[cfg(target_os = "android")]
+        tauri_plugin_duck_bond::ensure_bond(&address)
+            .await
+            .map_err(CallError::Other)?;
+
         let mut guard = self.link.lock().await;
         self.dropped.store(false, Ordering::Release);
         if let Some(stale) = guard.take() {
