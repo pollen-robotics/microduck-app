@@ -223,7 +223,7 @@ function Find({
   if (asking) {
     return (
       <>
-        <h1>Enter its PIN</h1>
+        <h1>Enter its access code</h1>
         <p className="sub">So only somebody with the duck in hand can set it up.</p>
         <div className="duck-card static">
           <span className="duck" aria-hidden>

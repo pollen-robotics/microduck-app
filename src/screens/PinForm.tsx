@@ -22,7 +22,7 @@ type Props = {
 
 export default function PinForm({ name, error, busy, onSubmit, onCancel }: Props) {
   const [pin, setPin] = useState('');
-  const ready = /^\d{6}$/.test(pin);
+  const ready = /^\d{6}$/.test(pin) || /^md1:[A-Za-z0-9._-]{1,128}:[0-9a-fA-F]{64}$/.test(pin);
 
   return (
     <form
@@ -32,20 +32,20 @@ export default function PinForm({ name, error, busy, onSubmit, onCancel }: Props
         if (ready && !busy) onSubmit(pin);
       }}
     >
-      <p className="row-main">PIN for {name}</p>
-      <p className="row-sub">The last six digits of the serial number on its label.</p>
+      <p className="row-main">Access code for {name}</p>
+      <p className="row-sub">Enter the six-digit PIN or paste the development setup code printed for this robot.</p>
       <input
         className="pin"
         autoFocus
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="\d{6}"
-        maxLength={6}
-        placeholder="••••••"
-        aria-label={`PIN for ${name}`}
+        inputMode="text"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={200}
+        placeholder="PIN or md1 setup code"
+        aria-label={`Access code for ${name}`}
         value={pin}
         disabled={busy}
-        onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+        onChange={(e) => setPin(e.target.value.trim())}
       />
       {error && <p className="error">{error}</p>}
       <button type="submit" className="primary" disabled={!ready || busy}>

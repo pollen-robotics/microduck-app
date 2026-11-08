@@ -44,7 +44,7 @@ export const PIN_WRONG = "That PIN is not this duck's.";
 export const isPinError = (e: unknown) => {
   const text = String(e);
   // The refusal goes on to say how many tries are left.
-  return text === PIN_NEEDED || text.startsWith(PIN_WRONG);
+  return text === PIN_NEEDED || text.startsWith(PIN_WRONG) || text.includes('secure authentication') || text.includes('confirm the key');
 };
 export const linkMtu = () => invoke<number | null>('link_mtu');
 

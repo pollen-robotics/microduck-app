@@ -265,6 +265,15 @@ while the robot does the waiting. Each step reads the robot first, so a robot th
 already on a network is not asked again, and a half-set-up robot can go
 through it again safely.
 
+**Development authenticated BLE mode.** Against a robot started with a provisioned
+`btd --secure-psk-file`, the same field accepts a `md1:ROBOT_ID:64_HEX_CHARACTERS` setup code.
+The app completes the shared Noise handshake before any API call and encrypts BLE requests and
+replies, including Wi-Fi credentials. This code is held in memory only and is requested again
+after restarting the app; it is not written to `robots.json`. The robot-side setup procedure is
+in `microduck/docs/robot/authenticated-app-mvp.md` on the matching draft branch. Camera and
+movement over the LAN still need an authenticated gateway, so this development mode is not a
+production security claim.
+
 With known robots it opens on **My ducks** (`Ducks.tsx`): one card per robot,
 saying whether it is nearby, and a banner when a robot nobody has set up is in
 range. A robot is never opened without a tap, even when there is only one:
