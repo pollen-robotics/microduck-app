@@ -83,6 +83,20 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const [said, setSaid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const pause = () => {
+      twist.current = STILL;
+      session.current?.close();
+    };
+    const visibility = () => { if (document.hidden) pause(); };
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', pause);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', pause);
+    };
+  }, []);
+
   // Where to reach it, asked over the radio that always works.
   useEffect(() => {
     void netStatus()
@@ -130,7 +144,10 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     if (!address) return;
     session.current?.close();
     const s = new Session(address, {
-      onPhase: (p) => setPhase(p),
+      onPhase: (p) => {
+        if (p !== 'connected') twist.current = STILL;
+        setPhase(p);
+      },
       onStream: (stream) => {
         if (video.current) video.current.srcObject = stream;
       },
@@ -260,7 +277,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
 
       {said && <p className="sub center">{said}</p>}
       {error && <p className="error">{error}</p>}
-      {phase === 'failed' && (
+      {(phase === 'failed' || phase === 'closed' || phase === 'idle') && (
         <button className="quiet" onClick={connect}>
           Try the video again
         </button>

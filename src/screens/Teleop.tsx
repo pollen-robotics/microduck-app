@@ -72,6 +72,20 @@ export default function Teleop() {
    *  guessing from the aspect ratio gets a 180° mount wrong every time. */
   const [info, setInfo] = useState<VideoInfo | null>(null);
 
+  useEffect(() => {
+    const pause = () => {
+      drive.current = STILL;
+      session.current?.close();
+    };
+    const visibility = () => { if (document.hidden) pause(); };
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', pause);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', pause);
+    };
+  }, []);
+
   // Ask the robot where it is, over the transport that works regardless.
   useEffect(() => {
     void netStatus()
@@ -130,6 +144,7 @@ export default function Teleop() {
     setDetail(null);
     const s = new Session(address, {
       onPhase: (p, d) => {
+        if (p !== 'connected') drive.current = STILL;
         setPhase(p);
         if (d) setDetail(d);
       },
