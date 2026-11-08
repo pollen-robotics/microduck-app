@@ -269,10 +269,11 @@ through it again safely.
 `btd --secure-psk-file`, the same field accepts a `md1:ROBOT_ID:64_HEX_CHARACTERS` setup code.
 The app completes the shared Noise handshake before any API call and encrypts BLE requests and
 replies, including Wi-Fi credentials. This code is held in memory only and is requested again
-after restarting the app; it is not written to `robots.json`. The robot-side setup procedure is
-in `microduck/docs/robot/authenticated-app-mvp.md` on the matching draft branch. Camera and
-movement over the LAN still need an authenticated gateway, so this development mode is not a
-production security claim.
+after restarting the app; it is not written to `robots.json`. For camera and control, native Rust
+authenticates and encrypts a tunnel to the opt-in `duck-gateway` while the webview uses a one-use
+loopback WebSocket. The robot-side setup procedure is in
+`microduck/docs/robot/authenticated-app-mvp.md` on the matching draft branch. This development
+mode still needs physical phone/robot validation and is not a production security claim.
 
 With known robots it opens on **My ducks** (`Ducks.tsx`): one card per robot,
 saying whether it is nearby, and a banner when a robot nobody has set up is in

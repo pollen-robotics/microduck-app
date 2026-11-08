@@ -1037,12 +1037,13 @@ dependencies = [
 [[package]]
 name = "duck-auth"
 version = "0.18.9"
-source = "git+https://github.com/pollen-robotics/microduck?rev=edb7963#edb7963c72701687564b48099927514ed458b646"
+source = "git+https://github.com/pollen-robotics/microduck?rev=d915e1f#d915e1f50221189aeac931aad9cb85c6c1bac782"
 dependencies = [
  "base64 0.22.1",
  "serde",
  "serde_json",
  "snow",
+ "tokio",
 ]
 
 [[package]]

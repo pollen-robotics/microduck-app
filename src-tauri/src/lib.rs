@@ -23,6 +23,7 @@ use tauri::Manager;
 
 mod commands;
 mod link;
+mod media_proxy;
 mod remembered;
 mod session;
 mod teleop;
@@ -64,6 +65,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::select_robot,
             commands::link_mtu,
+            media_proxy::open_secure_media,
             commands::system_info,
             commands::robot_health,
             commands::net_status,

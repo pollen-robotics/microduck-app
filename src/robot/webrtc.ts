@@ -20,7 +20,9 @@
  * error.
  */
 
-/** `mediad`'s signalling port. */
+import { invoke } from '@tauri-apps/api/core';
+
+/** `mediad`'s signalling port for legacy development sessions. */
 const SIGNALLING_PORT = 8443;
 
 /** What a caller needs to know, in words rather than as a state machine. */
@@ -75,8 +77,22 @@ export class Session {
 
   connect(): void {
     this.closed = false;
-    const url = `ws://${this.host}:${SIGNALLING_PORT}`;
     this.events.onPhase('signalling');
+    void this.connectAsync();
+  }
+
+  private async connectAsync(): Promise<void> {
+    let url: string;
+    try {
+      const local = await invoke<{ port: number; token: string } | null>('open_secure_media', { host: this.host });
+      url = local
+        ? `ws://127.0.0.1:${local.port}/${local.token}`
+        : `ws://${this.host}:${SIGNALLING_PORT}`;
+    } catch (e) {
+      this.events.onPhase('failed', `Could not prepare authenticated media: ${String(e)}`);
+      return;
+    }
+    if (this.closed) return;
 
     let ws: WebSocket;
     try {
@@ -94,7 +110,7 @@ export class Session {
       // like a robot that is not there.
       this.events.onPhase(
         'failed',
-        `No answer from ${url}. If this is the first time, iOS may be asking ` +
+        `No answer from ${this.host}. If this is the first time, iOS may be asking ` +
           `for permission to reach devices on your network — allow it and try ` +
           `again. Otherwise the robot may not be on this network, or mediad ` +
           `may not be running.`,

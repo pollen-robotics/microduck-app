@@ -326,6 +326,17 @@ impl Session {
         self.pin.lock().unwrap().clone()
     }
 
+    /// The in-memory setup credential for the authenticated LAN tunnel, only after BLE proof.
+    pub(crate) fn media_credential(&self) -> Option<(String, [u8; 32])> {
+        if !self.ready.load(Ordering::Acquire) {
+            return None;
+        }
+        let credential = self.secure_credential.lock().unwrap();
+        credential
+            .as_ref()
+            .map(|value| (value.robot_id.clone(), value.key))
+    }
+
     pub fn bound_to(&self) -> Option<String> {
         self.target.lock().unwrap().clone()
     }
