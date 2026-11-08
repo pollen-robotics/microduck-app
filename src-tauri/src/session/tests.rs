@@ -295,8 +295,11 @@ impl SecureFakeRobot {
             let line = std::str::from_utf8(&line[..line.len() - 1]).unwrap();
             match Frame::decode(line, MAX_CLIENT_LINE).unwrap() {
                 Frame::Start(first) => {
-                    let (pending, reply) =
-                        RobotConfirm::respond(&[0x71; 32], "test-duck", &first).unwrap();
+                    let Ok((pending, reply)) =
+                        RobotConfirm::respond(&[0x71; 32], "test-duck", &first)
+                    else {
+                        continue;
+                    };
                     self.pending = Some(pending);
                     self.notify(Frame::Challenge(reply));
                 }
@@ -362,6 +365,55 @@ async fn secure_setup_code_authenticates_before_rpc_and_is_not_remembered_as_pin
     assert!(!written
         .windows(b"private-wifi-password".len())
         .any(|w| w == b"private-wifi-password"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wrong_secure_key_unsubscribes_before_retrying_with_the_correct_key() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    let mut robot = SecureFakeRobot::new(a_robot(world));
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    let address = discover().await;
+    session
+        .bind(&address, Some(format!("md1:test-duck:{}", "72".repeat(32))))
+        .await;
+    let call = session.call(&Call::SystemInfo);
+    tokio::pin!(call);
+    let rejected = loop {
+        robot.pump();
+        tokio::select! {
+            result = &mut call => break result,
+            () = tokio::time::sleep(Duration::from_millis(2)) => {}
+        }
+    };
+    assert!(rejected.is_err());
+    assert!(robot.methods.is_empty(), "wrong key must not reach an RPC");
+    let ops = robot.device.ops();
+    let unsubscribed = ops
+        .iter()
+        .position(|op| *op == Op::Unsubscribe(RPC_UUID))
+        .unwrap();
+    let disconnected = ops.iter().position(|op| *op == Op::Disconnect).unwrap();
+    assert!(
+        unsubscribed < disconnected,
+        "reset CCC before disconnecting the GATT client"
+    );
+
+    session
+        .bind(&address, Some(format!("md1:test-duck:{}", "71".repeat(32))))
+        .await;
+    let call = session.call(&Call::SystemInfo);
+    tokio::pin!(call);
+    let recovered = loop {
+        robot.pump();
+        tokio::select! {
+            result = &mut call => break result,
+            () = tokio::time::sleep(Duration::from_millis(2)) => {}
+        }
+    };
+    assert!(recovered.is_ok(), "{recovered:?}");
+    assert_eq!(robot.methods, vec!["hello", "system.info"]);
 }
 
 /// Find the robot the way the app does, and return the address `bind` wants.

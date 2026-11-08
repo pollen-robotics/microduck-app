@@ -323,6 +323,7 @@ mod tests {
 
     fn heard(address: &str, name: &str, ipv4: Option<&str>, rssi: i16) -> Advertised {
         Advertised {
+            busy: false,
             address: address.into(),
             name: name.into(),
             rssi: Some(rssi),

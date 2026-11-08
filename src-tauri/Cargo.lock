@@ -1048,8 +1048,8 @@ dependencies = [
 
 [[package]]
 name = "duck-ble"
-version = "0.18.5"
-source = "git+https://github.com/pollen-robotics/microduck#c15c2377d8a80662405bb5e773351c984ad6cffc"
+version = "0.18.9"
+source = "git+https://github.com/pollen-robotics/microduck?rev=6ca1d79#6ca1d79697b4029a2dd218b86d13dca79050676a"
 dependencies = [
  "uuid",
 ]

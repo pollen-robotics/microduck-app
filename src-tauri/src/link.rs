@@ -88,6 +88,11 @@ fn without_echoes(mut seen: Vec<Advertised>) -> Vec<Advertised> {
     let reached = REACHED.lock().unwrap();
     let is_robot = |d: &Advertised| d.connected || reached.contains(&d.address);
     let mut echoes = ECHOES.lock().unwrap();
+    for busy in seen.iter().filter(|d| d.busy) {
+        if !echoes.contains(&busy.address) {
+            echoes.push(busy.address.clone());
+        }
+    }
     for robot in seen.iter().filter(|d| is_robot(d) && d.plausible()) {
         for echo in seen.iter() {
             if !is_robot(echo)
@@ -131,6 +136,9 @@ const ATT_HEADER: usize = 3;
 /// screen is a list, and a list that costs a bond and a PIN per row is not one.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Advertised {
+    /// Internal filter: a busy broadcast is not a GATT connection target.
+    #[serde(skip)]
+    pub busy: bool,
     pub address: String,
     pub name: String,
     pub rssi: Option<i16>,
@@ -164,6 +172,7 @@ impl Advertised {
         // existed to take it away.
         let ipv4 = adv::address_in(&dev.manufacturer_data).map(|a| a.to_string());
         Self {
+            busy: adv::is_busy(&dev.manufacturer_data),
             address: dev.address.clone(),
             name: dev.name.clone(),
             rssi: dev.rssi,
@@ -404,6 +413,7 @@ mod tests {
 
     fn heard(address: &str, connected: bool) -> Advertised {
         Advertised {
+            busy: false,
             address: address.into(),
             name: "echo-test".into(),
             rssi: Some(-50),
@@ -412,6 +422,13 @@ mod tests {
             ipv4: None,
             connected,
         }
+    }
+
+    #[test]
+    fn a_busy_broadcast_is_not_offered_to_a_fresh_app_as_a_pairing_target() {
+        let mut busy = heard("explicit-busy-echo", false);
+        busy.busy = true;
+        assert!(without_echoes(vec![busy]).is_empty());
     }
 
     /// Recognised while connected, and still left out once the robot is free

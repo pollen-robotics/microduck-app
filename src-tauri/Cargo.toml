@@ -67,7 +67,7 @@ serde_json = "1"
 # No rev pinned. `main` is what the board runs, and a protocol change that
 # breaks this build is the signal this dependency exists to give.
 duck-ipc-proto = { git = "https://github.com/pollen-robotics/microduck" }
-duck-ble = { git = "https://github.com/pollen-robotics/microduck" }
+duck-ble = { git = "https://github.com/pollen-robotics/microduck", rev = "6ca1d79" }
 duck-auth = { git = "https://github.com/pollen-robotics/microduck", rev = "d915e1f" }
 
 # BLE central. Wraps `btleplug` and — the reason to use it rather than
