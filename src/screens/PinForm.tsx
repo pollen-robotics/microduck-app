@@ -39,6 +39,8 @@ export default function PinForm({ name, error, busy, onSubmit, onCancel }: Props
         autoFocus
         inputMode="text"
         autoComplete="off"
+        autoCapitalize="none"
+        autoCorrect="off"
         spellCheck={false}
         maxLength={200}
         placeholder="PIN or md1 setup code"
