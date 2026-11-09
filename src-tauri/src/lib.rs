@@ -17,6 +17,7 @@
 //! | [`session`] | the app's core: reconnect, re-authenticate, correlate by id |
 //! | [`commands`] | the short list the webview may call |
 //! | [`remembered`] | which robots this phone knows, and how each is checked |
+//! | [`setup_code`] | each robot's `md1:` code, in the Keychain or Keystore |
 //! | [`teleop`] | the lines the webview sends over WebRTC's datachannel |
 
 use tauri::Manager;
@@ -26,6 +27,7 @@ mod link;
 mod media_proxy;
 mod remembered;
 mod session;
+mod setup_code;
 mod teleop;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -56,6 +58,8 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            // Before anything can look a robot's code up.
+            setup_code::init();
             // The session needs the handler and an `AppHandle` to emit link
             // state on, so it is built here rather than at plugin init.
             let handler = tauri_plugin_blec::get_handler()?;

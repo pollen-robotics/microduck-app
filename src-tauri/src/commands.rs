@@ -23,6 +23,7 @@ use tauri::{AppHandle, State};
 
 use crate::remembered::{self, Nearby, Remembered};
 use crate::session::Session;
+use crate::setup_code;
 
 /// Unwrap a JSON-RPC envelope into its result, or the error's message.
 ///
@@ -112,10 +113,22 @@ pub async fn system_info(
                 ipv4: None,
                 last_used: remembered::now(),
                 // The one it just authenticated with, which is what makes
-                // opening it again a single tap.
+                // opening it again a single tap. `None` for a setup code, which
+                // is never written to this file — see below.
                 pin: session.pin(),
             },
         );
+    }
+
+    // The setup code it just authenticated with goes to the platform's secret
+    // store instead, so this is the one place a code is saved: only one that
+    // worked, and a newer one replaces it. A robot now opened with a PIN has
+    // left secure mode, so a code still stored for it would only fail.
+    if let Some(serial) = info.serial.as_deref() {
+        match session.setup_code() {
+            Some(code) => setup_code::save(serial, &code),
+            None => setup_code::forget(serial),
+        }
     }
 
     Ok(info)
@@ -207,10 +220,13 @@ pub async fn open_known(
     pin: Option<String>,
     session: State<'_, Session>,
 ) -> Result<(), String> {
-    // A PIN typed on the card wins over the stored one, which is the one that
-    // just failed. The remembered one is looked up by serial here rather than
+    // A PIN or code typed on the card wins over the stored one, which is the one
+    // that just failed. Then the robot's setup code from the secret store, then
+    // its PIN from `robots.json`. Both are looked up by serial here rather than
     // round-tripped through the webview.
-    let pin = pin.or_else(|| remembered::pin_of(&app, serial.as_deref(), &address));
+    let pin = pin
+        .or_else(|| serial.as_deref().and_then(setup_code::load))
+        .or_else(|| remembered::pin_of(&app, serial.as_deref(), &address));
     session.resume(&address, serial, pin).await;
     Ok(())
 }
@@ -229,6 +245,9 @@ pub async fn forget_robot(
     session: State<'_, Session>,
 ) -> Result<(), String> {
     remembered::forget(&app, serial.as_deref(), &address);
+    if let Some(serial) = serial.as_deref() {
+        setup_code::forget(serial);
+    }
     if session.bound_to().as_deref() == Some(address.as_str()) {
         session.unbind().await;
     }
