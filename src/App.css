@@ -1337,3 +1337,57 @@ button.secondary {
 .stat.ok .stat-value {
   color: var(--ok);
 }
+
+/* ── the setup-code scanner (Scanner.tsx) ──────────────────────────────────
+ * A windowed scan draws the camera *under* the page, so while it runs the page
+ * goes transparent and hidden, and only the scanner overlay — a portal on
+ * <body>, outside #root — shows over the camera. */
+html.scanning,
+html.scanning body {
+  background: transparent;
+}
+html.scanning #root {
+  visibility: hidden;
+}
+.scanner {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+/* Transparent only once the camera is behind it: asking for permission and a
+ * refusal are ordinary screens. */
+.scanner.scanning {
+  background: transparent;
+}
+.scanner-frame {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  width: min(70vw, 280px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 3px solid #fff;
+  border-radius: 16px;
+  /* Dims everything outside the frame. */
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+}
+.scanner-hint {
+  position: relative;
+  margin: 0;
+  max-width: 320px;
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+.scanner .primary,
+.scanner-cancel {
+  position: relative;
+  width: min(100%, 320px);
+}

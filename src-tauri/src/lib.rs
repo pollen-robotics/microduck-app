@@ -48,6 +48,12 @@ pub fn run() {
         .plugin(tauri_plugin_duck_bond::init())
         .plugin(tauri_plugin_auth_session::init())
         .plugin(tauri_plugin_opener::init());
+    // The camera, for a robot's setup-code QR. Phones only; `can_scan` tells
+    // the webview whether to offer it.
+    #[cfg(mobile)]
+    {
+        builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    }
     builder = match tauri_plugin_blec::try_init() {
         Ok(plugin) => builder.plugin(plugin),
         Err(e) => {
@@ -113,6 +119,7 @@ pub fn run() {
             commands::robot_reboot_motors,
             commands::robot_enable,
             commands::robot_greeting,
+            commands::can_scan,
             teleop::teleop_move,
             teleop::teleop_stop,
             teleop::teleop_head,
