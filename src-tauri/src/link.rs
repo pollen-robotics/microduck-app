@@ -188,10 +188,18 @@ impl Advertised {
 
 /// Everything the scan saw, ours first and strongest signal first within that.
 ///
-/// **Unfiltered, deliberately.** `app-path-design.md` §3.3: a filtered scan on
-/// CoreBluetooth returns only peripherals matching the filter, and a later
-/// lookup by identifier can then match nothing else. The Reachy Mini app's scan
-/// core arrived at the same rule independently.
+/// **Unfiltered except on android.** `app-path-design.md` §3.3: a filtered scan
+/// on CoreBluetooth returns only peripherals matching the filter, and a later
+/// lookup by identifier can then match nothing else — so iOS and desktop scan
+/// for everything.
+///
+/// Android cannot afford to: its scanner calls back on the main thread, which is
+/// the webview's, once per advertisement of every nearby device, and the UI
+/// freezes for the whole sweep in a room full of Bluetooth. The service filter
+/// goes to the OS scanner there (the vendored plugin's one patch), so the
+/// callback fires for robots only. The cost is the weak tier of
+/// [`Advertised::plausible`]: a robot heard by name alone is not listed on
+/// android. Reachy Mini app PR #103 measured the same freeze and the same fix.
 pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> {
     let _one_at_a_time = SWEEPING.lock().await;
     permission_ready().await?;
@@ -199,7 +207,7 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
 
     let (tx, mut rx) = mpsc::channel::<Vec<BleDevice>>(16);
     handler
-        .discover(Some(tx), SCAN_MS, ScanFilter::None, false)
+        .discover(Some(tx), SCAN_MS, scan_filter(), false)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -226,6 +234,14 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
         )
     });
     Ok(seen)
+}
+
+fn scan_filter() -> ScanFilter {
+    if cfg!(target_os = "android") {
+        ScanFilter::Service(SERVICE_UUID)
+    } else {
+        ScanFilter::None
+    }
 }
 
 /// Ask for the radio, on the platform that makes you ask at runtime.

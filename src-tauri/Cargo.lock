@@ -3839,8 +3839,6 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-blec"
 version = "0.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1cae6e67f579cf1521faf8cb395c7f3d935e9a5ab5e6dabe7e3d7d99b2ffee98"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

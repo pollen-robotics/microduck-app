@@ -33,8 +33,15 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # should be reviewable in this repo rather than fetched from a fork.
 #
 # **Delete the directory and this stanza when swift-rs publishes past 1.0.9.**
+#
+# `tauri-plugin-blec/` is 0.14.1 from crates.io with one change in
+# `Handler::discover` (marked "microduck patch"): it hands a service filter to
+# the OS scanner instead of an empty one, which is what stops android freezing
+# the UI during a scan (`link::scan` says why). Same reason as above for a copy.
+# **Delete it when upstream passes the filter down.**
 [patch.crates-io]
 swift-rs = { path = "swift-rs" }
+tauri-plugin-blec = { path = "tauri-plugin-blec" }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
