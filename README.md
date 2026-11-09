@@ -268,8 +268,9 @@ through it again safely.
 **Development authenticated BLE mode.** Against a robot started with a provisioned
 `btd --secure-psk-file`, the same field accepts a `md1:ROBOT_ID:64_HEX_CHARACTERS` setup code.
 The app completes the shared Noise handshake before any API call and encrypts BLE requests and
-replies, including Wi-Fi credentials. This code is held in memory only and is requested again
-after restarting the app; it is not written to `robots.json`. For camera and control, native Rust
+replies, including Wi-Fi credentials. Once a code has worked, it is kept in the iOS Keychain or
+the Android Keystore under the robot's serial (`setup_code.rs`), so it is pasted once; it is never
+written to `robots.json`. For camera and control, native Rust
 authenticates and encrypts a tunnel to the opt-in `duck-gateway` while the webview uses a one-use
 loopback WebSocket. The robot-side setup procedure is in
 `microduck/docs/robot/authenticated-app-mvp.md` on the matching draft branch. This development

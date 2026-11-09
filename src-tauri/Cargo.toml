@@ -105,7 +105,27 @@ tracing = "0.1"
 tauri-plugin-opener = "~2.5.3"
 tauri-plugin-auth-session = "~0.2.2"
 
+# Where a robot's `md1:` setup code is kept (`setup_code.rs`): the iOS
+# Keychain and the Android Keystore, behind one API, from Rust — so the secret
+# never crosses into the webview, which a JS-side store plugin would require.
+# Tauri Mobile already initialises the Android context the Keystore store needs.
+keyring-core = "1"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# `protected` is the Data Protection keychain, the only one iOS has.
+apple-native-keyring-store = { version = "1", features = ["protected"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The login keychain, for `npm run tauri dev`. `protected` would need a signed
+# build with a keychain entitlement, which a dev run is not.
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "1"
+
 [dev-dependencies]
+# An in-memory store that keeps what is set across entries, for the tests.
+keyring-core = { version = "1", features = ["sample"] }
 # `CharPropFlags`, to declare what the mock robot's characteristic does. The
 # same major `tauri-plugin-blec` 0.14 is built on, so it is the same type.
 btleplug = "0.13"

@@ -83,6 +83,26 @@ impl SecureCredential {
             key,
         })
     }
+
+    /// Back to the `md1:` form [`Self::parse`] reads, for the secret store.
+    fn spelled(&self) -> String {
+        let hex: String = self.key.iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("md1:{}:{hex}", self.robot_id)
+    }
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::SecureCredential;
+
+    #[test]
+    fn a_stored_code_parses_back_to_the_same_credential() {
+        let typed = format!("md1:dvtay:{}", "aB".repeat(32));
+        let credential = SecureCredential::parse(&typed).unwrap();
+        let stored = credential.spelled();
+        assert_eq!(stored, format!("md1:dvtay:{}", "ab".repeat(32)));
+        assert!(SecureCredential::parse(&stored).unwrap() == credential);
+    }
 }
 
 /// The whole of connecting, however `blec` spends it. Its own budget is per
@@ -324,6 +344,13 @@ impl Session {
     /// The PIN the live session authenticated with — what to remember.
     pub fn pin(&self) -> Option<String> {
         self.pin.lock().unwrap().clone()
+    }
+
+    /// The `md1:` setup code the live session holds, spelled as it was typed —
+    /// what `setup_code` keeps. `None` for a session opened with a PIN.
+    pub fn setup_code(&self) -> Option<String> {
+        let credential = self.secure_credential.lock().unwrap();
+        credential.as_ref().map(SecureCredential::spelled)
     }
 
     /// The selected secure mode survives a transient BLE disconnect.
