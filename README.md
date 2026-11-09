@@ -266,7 +266,10 @@ already on a network is not asked again, and a half-set-up robot can go
 through it again safely.
 
 **Development authenticated BLE mode.** Against a robot started with a provisioned
-`btd --secure-psk-file`, the same field accepts a `md1:ROBOT_ID:64_HEX_CHARACTERS` setup code.
+`btd --secure-psk-file`, the same field accepts a `md1:ROBOT_ID:64_HEX_CHARACTERS` setup code,
+pasted or scanned on a phone from the QR `robotctl system setup-code` prints (`Scanner.tsx`). The
+id is the robot's first name, so setting up a new duck can start from the scan: the app opens the
+robot advertising that name.
 The app completes the shared Noise handshake before any API call and encrypts BLE requests and
 replies, including Wi-Fi credentials. Once a code has worked, it is kept in the iOS Keychain or
 the Android Keystore under the robot's serial (`setup_code.rs`), so it is pasted once; it is never

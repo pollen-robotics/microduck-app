@@ -173,6 +173,12 @@ pub fn robot_greeting(session: State<'_, Session>) -> Option<Greeting> {
     })
 }
 
+/// Whether this build can read a setup-code QR with the camera: phones only.
+#[tauri::command]
+pub fn can_scan() -> bool {
+    cfg!(mobile)
+}
+
 /// The robot's version, for a screen that wants to show it.
 #[derive(serde::Serialize)]
 pub struct Greeting {

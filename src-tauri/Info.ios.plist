@@ -8,6 +8,11 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>microduck talks to your robot over Bluetooth — to put it on a wifi network, update it, and check that it is well.</string>
 
+	<!-- Required for the setup-code scanner, or opening the camera kills the
+	     app. Shown in the permission prompt, so it is user-facing copy. -->
+	<key>NSCameraUsageDescription</key>
+	<string>microduck reads the QR code on your robot's label, so you do not have to type its setup code.</string>
+
 	<!-- **Required to reach the robot at all over wifi**, and the failure
 	     without it is silent rather than loud: since iOS 14 an app that
 	     contacts a local address gets nothing back until the user has allowed

@@ -37,6 +37,17 @@ export type LinkState = 'down' | 'connecting' | 'up';
 export const selectRobot = (address: string, pin: string | null) =>
   invoke<void>('select_robot', { address, pin });
 
+/** A robot's setup code, `md1:<first name>:<64 hex>` — what its QR carries and
+ *  what `session::SecureCredential::parse` accepts. */
+const SETUP_CODE = /^md1:([A-Za-z0-9._-]{1,128}):[0-9a-fA-F]{64}$/;
+export const isSetupCode = (text: string) => SETUP_CODE.test(text);
+/** The robot a setup code is for: its first name, `duck-xxxx`, which is also
+ *  what it advertises until somebody renames it. */
+export const setupCodeRobot = (code: string) => SETUP_CODE.exec(code)?.[1] ?? null;
+
+/** This build can read a setup-code QR with the camera: phones only. */
+export const canScan = () => invoke<boolean>('can_scan');
+
 /** Mirrors `session::PIN_NEEDED` and `session::PIN_WRONG`, which is how a
  *  screen knows to ask for the PIN rather than show an error. */
 export const PIN_NEEDED = 'This duck needs its PIN.';
