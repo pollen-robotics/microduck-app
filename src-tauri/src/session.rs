@@ -59,7 +59,18 @@ struct SecureCredential {
 }
 
 impl SecureCredential {
+    /// `md1:<id>:<64 hex>`, or the whole line the robot's QR and ID EEPROM carry:
+    /// its 18-digit label serial, `:`, then the code. The serial is dropped; the
+    /// handshake binds only the id.
     fn parse(input: &str) -> Option<Self> {
+        let input = match input.split_once(':') {
+            Some((serial, rest))
+                if serial.len() == 18 && serial.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                rest
+            }
+            _ => input,
+        };
         let mut fields = input.split(':');
         if fields.next()? != "md1" {
             return None;
@@ -94,6 +105,18 @@ impl SecureCredential {
 #[cfg(test)]
 mod credential_tests {
     use super::SecureCredential;
+
+    #[test]
+    fn the_whole_qr_line_parses_to_the_same_credential_as_the_code() {
+        let code = format!("md1:duck-ccf2:{}", "ab".repeat(32));
+        let line = format!("202004743264300098:{code}");
+        let from_line = SecureCredential::parse(&line).unwrap();
+        assert!(from_line == SecureCredential::parse(&code).unwrap());
+        assert_eq!(from_line.spelled(), code);
+        // Only an 18-digit serial is a prefix; anything else is not a setup code.
+        assert!(SecureCredential::parse(&format!("12345:{code}")).is_none());
+        assert!(SecureCredential::parse(&format!("20200474326430009x:{code}")).is_none());
+    }
 
     #[test]
     fn a_stored_code_parses_back_to_the_same_credential() {
