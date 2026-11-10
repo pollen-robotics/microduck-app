@@ -83,6 +83,20 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const [said, setSaid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const pause = () => {
+      twist.current = STILL;
+      session.current?.close();
+    };
+    const visibility = () => { if (document.hidden) pause(); };
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', pause);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', pause);
+    };
+  }, []);
+
   // Where to reach it, asked over the radio that always works.
   useEffect(() => {
     void netStatus()
@@ -130,7 +144,12 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     if (!address) return;
     session.current?.close();
     const s = new Session(address, {
-      onPhase: (p) => setPhase(p),
+      onPhase: (p, detail) => {
+        if (p !== 'connected') twist.current = STILL;
+        if (p === 'failed') setError(detail ?? 'Could not connect to the video. Try again.');
+        else if (p === 'signalling' || p === 'connected') setError(null);
+        setPhase(p);
+      },
       onStream: (stream) => {
         if (video.current) video.current.srcObject = stream;
       },
@@ -207,6 +226,8 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const chip = !live
     ? phase === 'failed'
       ? { tone: 'bad', text: 'no video' }
+      : phase === 'idle' || phase === 'closed'
+        ? { tone: 'quiet', text: 'video paused' }
       : { tone: 'quiet', text: 'connecting…' }
     : state?.safety.fallen
       ? { tone: 'bad', text: 'fallen over' }
@@ -260,7 +281,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
 
       {said && <p className="sub center">{said}</p>}
       {error && <p className="error">{error}</p>}
-      {phase === 'failed' && (
+      {(phase === 'failed' || phase === 'closed' || phase === 'idle') && (
         <button className="quiet" onClick={connect}>
           Try the video again
         </button>

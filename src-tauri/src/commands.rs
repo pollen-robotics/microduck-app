@@ -23,6 +23,7 @@ use tauri::{AppHandle, State};
 
 use crate::remembered::{self, Nearby, Remembered};
 use crate::session::Session;
+use crate::setup_code;
 
 /// Unwrap a JSON-RPC envelope into its result, or the error's message.
 ///
@@ -112,10 +113,22 @@ pub async fn system_info(
                 ipv4: None,
                 last_used: remembered::now(),
                 // The one it just authenticated with, which is what makes
-                // opening it again a single tap.
+                // opening it again a single tap. `None` for a setup code, which
+                // is never written to this file — see below.
                 pin: session.pin(),
             },
         );
+    }
+
+    // The setup code it just authenticated with goes to the platform's secret
+    // store instead, so this is the one place a code is saved: only one that
+    // worked, and a newer one replaces it. A robot now opened with a PIN has
+    // left secure mode, so a code still stored for it would only fail.
+    if let Some(serial) = info.serial.as_deref() {
+        match session.setup_code() {
+            Some(code) => setup_code::save(serial, &code),
+            None => setup_code::forget(serial),
+        }
     }
 
     Ok(info)
@@ -158,6 +171,12 @@ pub fn robot_greeting(session: State<'_, Session>) -> Option<Greeting> {
         daemon_version: hello.daemon_version.map(|v| v.to_string()),
         revision: hello.revision,
     })
+}
+
+/// Whether this build can read a setup-code QR with the camera: phones only.
+#[tauri::command]
+pub fn can_scan() -> bool {
+    cfg!(mobile)
 }
 
 /// The robot's version, for a screen that wants to show it.
@@ -207,10 +226,13 @@ pub async fn open_known(
     pin: Option<String>,
     session: State<'_, Session>,
 ) -> Result<(), String> {
-    // A PIN typed on the card wins over the stored one, which is the one that
-    // just failed. The remembered one is looked up by serial here rather than
+    // A PIN or code typed on the card wins over the stored one, which is the one
+    // that just failed. Then the robot's setup code from the secret store, then
+    // its PIN from `robots.json`. Both are looked up by serial here rather than
     // round-tripped through the webview.
-    let pin = pin.or_else(|| remembered::pin_of(&app, serial.as_deref(), &address));
+    let pin = pin
+        .or_else(|| serial.as_deref().and_then(setup_code::load))
+        .or_else(|| remembered::pin_of(&app, serial.as_deref(), &address));
     session.resume(&address, serial, pin).await;
     Ok(())
 }
@@ -229,6 +251,9 @@ pub async fn forget_robot(
     session: State<'_, Session>,
 ) -> Result<(), String> {
     remembered::forget(&app, serial.as_deref(), &address);
+    if let Some(serial) = serial.as_deref() {
+        setup_code::forget(serial);
+    }
     if session.bound_to().as_deref() == Some(address.as_str()) {
         session.unbind().await;
     }
@@ -282,10 +307,8 @@ pub async fn net_scan(session: State<'_, Session>) -> Result<NetScanResult, Stri
 
 /// Join a network.
 ///
-/// **This carries a wifi passphrase over a link that is currently unencrypted**
-/// — `app-path-design.md` §5.5 and §8.1, which is the blocker that closes
-/// before a robot is handed to anyone. Nothing here can fix that; it is named
-/// so the next person to read this file does not have to find it out.
+/// Setup-code sessions encrypt this payload before any BLE write. Legacy PIN sessions depend
+/// on the robot requiring link encryption; production provisioning uses the authenticated path.
 #[tauri::command]
 pub async fn net_connect(
     ssid: String,

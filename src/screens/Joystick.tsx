@@ -14,7 +14,7 @@
  * screen above decides what that means in metres and radians per second.
  */
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /** How far from centre counts as still, as a fraction of the radius.
  *
@@ -41,6 +41,14 @@ export default function Joystick({ onChange, disabled }: Props) {
   const base = useRef<HTMLDivElement | null>(null);
   const [knob, setKnob] = useState<Vector>(STILL);
   const [held, setHeld] = useState(false);
+
+  useEffect(() => {
+    if (disabled) {
+      setHeld(false);
+      setKnob(STILL);
+      onChange(STILL);
+    }
+  }, [disabled]);
 
   /** Where the finger is, as −1..1 from the centre of the base. */
   function vectorFrom(event: React.PointerEvent): Vector {
@@ -92,6 +100,7 @@ export default function Joystick({ onChange, disabled }: Props) {
       onPointerMove={(e) => held && move(e)}
       onPointerUp={release}
       onPointerCancel={release}
+      onLostPointerCapture={release}
     >
       <div
         className="knob"

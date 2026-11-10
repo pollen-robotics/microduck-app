@@ -19,7 +19,10 @@
 import { useEffect, useState } from 'react';
 import Account from './Account';
 import PinForm from './PinForm';
+import Scanner from './Scanner';
 import {
+  accessError,
+  canScan,
   forgetRobot,
   isPinError,
   PIN_NEEDED,
@@ -30,6 +33,7 @@ import {
   robotChirp,
   selectRobot,
   setName,
+  setupCodeRobot,
   systemInfo,
   type Advertised,
   type NetStatus,
@@ -179,6 +183,20 @@ function Find({
   /** Sweeping on its own. Off while a robot chosen on My ducks is being
    *  opened, and back on if that is cancelled or fails. */
   const [auto, setAuto] = useState(!preselect);
+  /** A setup code read off a label. It names the robot — its first name, which
+   *  it advertises until renamed — so that one is opened without asking, and a
+   *  robot tapped in the list is opened with it instead of the form. */
+  const [scanned, setScanned] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanAvailable, setScanAvailable] = useState(false);
+  const target = scanned ? setupCodeRobot(scanned) : null;
+  const match = target ? fresh?.find((seen) => seen.name === target) : undefined;
+
+  useEffect(() => {
+    void canScan()
+      .then(setScanAvailable)
+      .catch(() => setScanAvailable(false));
+  }, []);
 
   async function connect(seen: Advertised, pin: string) {
     setConnecting(seen.address);
@@ -193,12 +211,18 @@ function Find({
       setConnecting(null);
       if (isPinError(e)) {
         // Stay on the PIN: a typo is the likely story. The refusal says how
-        // many tries the robot has left on this connection.
-        setPinError(String(e) === PIN_NEEDED ? null : String(e));
+        // many tries the robot has left on this connection. A scanned code that
+        // was refused lands here too, on the form, and is not tried again.
+        setScanned(null);
+        setAsking(seen);
+        setPinError(String(e) === PIN_NEEDED ? null : accessError(e));
         return;
       }
       setError(String(e));
       setAsking(null);
+      // Dropped, or the effect that opens the scanned robot would retry it at
+      // once, and forever, against a robot that just failed. Scan again.
+      setScanned(null);
       setAuto(true);
     }
   }
@@ -207,7 +231,8 @@ function Find({
   // the only thing anybody has to do.
   useEffect(() => {
     if (!auto) return;
-    if (connecting || asking || (fresh && fresh.length > 0) || sweeps >= AUTO_SWEEPS) return;
+    const found = fresh && fresh.length > 0 && (!target || match);
+    if (connecting || asking || scanning || found || sweeps >= AUTO_SWEEPS) return;
     let gone = false;
     void lookAround()
       .then((nearby) => !gone && setFresh(nearby.new))
@@ -216,14 +241,24 @@ function Find({
     return () => {
       gone = true;
     };
-  }, [sweeps, connecting, asking, auto]);
+  }, [sweeps, connecting, asking, auto, scanning]);
 
-  const searching = auto && !connecting && !asking && (!fresh || fresh.length === 0) && sweeps < AUTO_SWEEPS;
+  // The robot the scanned code names has shown up: open it, no questions.
+  useEffect(() => {
+    if (scanned && match && !connecting && !asking) void connect(match, scanned);
+  }, [scanned, match, connecting, asking]);
+
+  const searching =
+    auto &&
+    !connecting &&
+    !asking &&
+    (!fresh || fresh.length === 0 || (target !== null && !match)) &&
+    sweeps < AUTO_SWEEPS;
 
   if (asking) {
     return (
       <>
-        <h1>Enter its PIN</h1>
+        <h1>Enter its access code</h1>
         <p className="sub">So only somebody with the duck in hand can set it up.</p>
         <div className="duck-card static">
           <span className="duck" aria-hidden>
@@ -256,6 +291,29 @@ function Find({
         switched on.
       </p>
 
+      {scanAvailable && !scanned && (
+        <button className="quiet" onClick={() => setScanning(true)} disabled={connecting !== null}>
+          Scan the QR code on its label
+        </button>
+      )}
+      {target && (
+        <p className="sub">
+          Looking for <strong>{target}</strong>. If it has been renamed, pick it below.
+        </p>
+      )}
+      {scanning && (
+        <Scanner
+          onCode={(code) => {
+            setScanning(false);
+            setScanned(code);
+            setError(null);
+            setSweeps(0);
+            setAuto(true);
+          }}
+          onClose={() => setScanning(false)}
+        />
+      )}
+
       {searching && !error && <p className="pulse">Looking for ducks…</p>}
       {error && <p className="error">{error}</p>}
 
@@ -269,7 +327,7 @@ function Find({
                   <button
                     className="duck-card-main"
                     disabled={connecting !== null}
-                    onClick={() => setAsking(seen)}
+                    onClick={() => (scanned ? void connect(seen, scanned) : setAsking(seen))}
                   >
                     <span className="duck" aria-hidden>
                       🦆

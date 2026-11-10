@@ -31,6 +31,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use duck_auth::wire::{Frame, MAX_CLIENT_CIPHERTEXT, MAX_CLIENT_LINE, MAX_ROBOT_LINE};
+use duck_auth::{ClientStart, Session as SecureSession};
 use duck_ipc_proto::{
     AuthenticateParams, Call, HelloParams, HelloResult, Id, Lane, Request, API_VERSION,
 };
@@ -49,6 +51,82 @@ pub const PIN_NEEDED: &str = "This duck needs its PIN.";
 /// What a call says when the robot refused the PIN it was given. The start of
 /// the sentence: the rest says how many tries are left.
 pub const PIN_WRONG: &str = "That PIN is not this duck's.";
+
+#[derive(Clone, PartialEq, Eq)]
+struct SecureCredential {
+    robot_id: String,
+    key: [u8; 32],
+}
+
+impl SecureCredential {
+    /// `md1:<id>:<64 hex>`, or the whole line the robot's QR and ID EEPROM carry:
+    /// its 18-digit label serial, `:`, then the code. The serial is dropped; the
+    /// handshake binds only the id.
+    fn parse(input: &str) -> Option<Self> {
+        let input = match input.split_once(':') {
+            Some((serial, rest))
+                if serial.len() == 18 && serial.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                rest
+            }
+            _ => input,
+        };
+        let mut fields = input.split(':');
+        if fields.next()? != "md1" {
+            return None;
+        }
+        let robot_id = fields.next()?;
+        let hex = fields.next()?;
+        if fields.next().is_some()
+            || robot_id.is_empty()
+            || robot_id.len() > 128
+            || !robot_id.is_ascii()
+            || hex.len() != 64
+        {
+            return None;
+        }
+        let mut key = [0; 32];
+        for (index, byte) in key.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).ok()?;
+        }
+        Some(Self {
+            robot_id: robot_id.into(),
+            key,
+        })
+    }
+
+    /// Back to the `md1:` form [`Self::parse`] reads, for the secret store.
+    fn spelled(&self) -> String {
+        let hex: String = self.key.iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("md1:{}:{hex}", self.robot_id)
+    }
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::SecureCredential;
+
+    #[test]
+    fn the_whole_qr_line_parses_to_the_same_credential_as_the_code() {
+        let code = format!("md1:duck-ccf2:{}", "ab".repeat(32));
+        let line = format!("202004743264300098:{code}");
+        let from_line = SecureCredential::parse(&line).unwrap();
+        assert!(from_line == SecureCredential::parse(&code).unwrap());
+        assert_eq!(from_line.spelled(), code);
+        // Only an 18-digit serial is a prefix; anything else is not a setup code.
+        assert!(SecureCredential::parse(&format!("12345:{code}")).is_none());
+        assert!(SecureCredential::parse(&format!("20200474326430009x:{code}")).is_none());
+    }
+
+    #[test]
+    fn a_stored_code_parses_back_to_the_same_credential() {
+        let typed = format!("md1:dvtay:{}", "aB".repeat(32));
+        let credential = SecureCredential::parse(&typed).unwrap();
+        let stored = credential.spelled();
+        assert_eq!(stored, format!("md1:dvtay:{}", "ab".repeat(32)));
+        assert!(SecureCredential::parse(&stored).unwrap() == credential);
+    }
+}
 
 /// The whole of connecting, however `blec` spends it. Its own budget is per
 /// step and per retry — three connects of twenty seconds, then a rescan and
@@ -175,6 +253,8 @@ pub struct Session {
     /// wrong one is asked for again rather than retried into the three-attempt
     /// limit `btd` closes the session at.
     pin: Mutex<Option<String>>,
+    secure_credential: Mutex<Option<SecureCredential>>,
+    secure_session: Arc<Mutex<Option<SecureSession>>>,
     /// What the robot said when it last introduced itself.
     ///
     /// Learned once per connection and kept, so a screen can show the release
@@ -212,6 +292,8 @@ impl Session {
             target: Mutex::new(None),
             expect_serial: Mutex::new(None),
             pin: Mutex::new(None),
+            secure_credential: Mutex::new(None),
+            secure_session: Arc::new(Mutex::new(None)),
             greeting: Mutex::new(None),
             link: AsyncMutex::new(None),
             writing: AsyncMutex::new(()),
@@ -247,15 +329,23 @@ impl Session {
         // A deliberate pick is consent to whatever answers there, so it clears
         // any expectation a resume had set.
         *self.expect_serial.lock().unwrap() = None;
+        let credential = pin.as_deref().and_then(SecureCredential::parse);
+        let legacy_pin = if credential.is_some() { None } else { pin };
+        let changed_credential = {
+            let mut held = self.secure_credential.lock().unwrap();
+            let changed = *held != credential;
+            *held = credential;
+            changed
+        };
         let new_pin = {
             let mut held = self.pin.lock().unwrap();
-            let new = *held != pin;
-            *held = pin;
+            let new = *held != legacy_pin;
+            *held = legacy_pin;
             new
         };
         tracing::info!(%address, new_pin, "bound");
         let previous = self.target.lock().unwrap().replace(address.to_string());
-        if previous.as_deref() != Some(address) || new_pin {
+        if previous.as_deref() != Some(address) || new_pin || changed_credential {
             // A different robot is a different session in every sense `btd`
             // cares about, so nothing from the old one may be reused.
             self.tear_down().await;
@@ -269,6 +359,7 @@ impl Session {
         tracing::info!(address = ?self.bound_to(), "letting go");
         *self.target.lock().unwrap() = None;
         *self.pin.lock().unwrap() = None;
+        *self.secure_credential.lock().unwrap() = None;
         *self.expect_serial.lock().unwrap() = None;
         self.tear_down().await;
     }
@@ -276,6 +367,23 @@ impl Session {
     /// The PIN the live session authenticated with — what to remember.
     pub fn pin(&self) -> Option<String> {
         self.pin.lock().unwrap().clone()
+    }
+
+    /// The `md1:` setup code the live session holds, spelled as it was typed —
+    /// what `setup_code` keeps. `None` for a session opened with a PIN.
+    pub fn setup_code(&self) -> Option<String> {
+        let credential = self.secure_credential.lock().unwrap();
+        credential.as_ref().map(SecureCredential::spelled)
+    }
+
+    /// The selected secure mode survives a transient BLE disconnect.
+    /// The LAN gateway independently proves this key on every new tunnel. Returning `None`
+    /// on BLE loss would silently switch that tunnel to the legacy unauthenticated path.
+    pub(crate) fn media_credential(&self) -> Option<(String, [u8; 32])> {
+        let credential = self.secure_credential.lock().unwrap();
+        credential
+            .as_ref()
+            .map(|value| (value.robot_id.clone(), value.key))
     }
 
     pub fn bound_to(&self) -> Option<String> {
@@ -328,9 +436,11 @@ impl Session {
         };
         // Asked for before connecting: a connect and a bond is seconds of
         // radio to learn something already known here.
-        let Some(pin) = self.pin() else {
+        let secure_credential = self.secure_credential.lock().unwrap().clone();
+        let pin = self.pin();
+        if pin.is_none() && secure_credential.is_none() {
             return Err(CallError::Other(PIN_NEEDED.into()));
-        };
+        }
 
         // One opener at a time. A screen that reads on arrival and polls too
         // makes two calls at once on a link that is not up yet, and each
@@ -343,6 +453,13 @@ impl Session {
             return Ok(());
         }
 
+        // Android must finish its user-confirmed system bond before protected GATT writes.
+        // Keep the dialog outside CONNECT_BUDGET: that budget times the radio, not a person.
+        #[cfg(target_os = "android")]
+        tauri_plugin_duck_bond::ensure_bond(&address)
+            .await
+            .map_err(CallError::Other)?;
+
         let mut guard = self.link.lock().await;
         self.dropped.store(false, Ordering::Release);
         if let Some(stale) = guard.take() {
@@ -351,26 +468,48 @@ impl Session {
         self.emit_state(LinkState::Connecting);
 
         tracing::info!(%address, "connecting");
-        let (link, lines) = match tokio::time::timeout(CONNECT_BUDGET, self.open(&address)).await {
-            Ok(opened) => opened.inspect_err(|e| {
-                let (CallError::Link(e) | CallError::Other(e)) = e;
-                tracing::warn!(%address, error = %e, "could not connect");
-            })?,
-            Err(_) => {
-                tracing::warn!(%address, "connect budget spent");
-                // Cancel whatever connect `blec` still has pending.
-                let _ = self.handler.disconnect().await;
-                return Err(CallError::Other(
-                    "could not connect to the duck — is it close by and switched on?".into(),
-                ));
+        let (link, mut lines) =
+            match tokio::time::timeout(CONNECT_BUDGET, self.open(&address)).await {
+                Ok(opened) => opened.inspect_err(|e| {
+                    let (CallError::Link(e) | CallError::Other(e)) = e;
+                    tracing::warn!(%address, error = %e, "could not connect");
+                })?,
+                Err(_) => {
+                    tracing::warn!(%address, "connect budget spent");
+                    // Cancel whatever connect `blec` still has pending.
+                    let _ = self.handler.disconnect().await;
+                    return Err(CallError::Other(
+                        "could not connect to the duck — is it close by and switched on?".into(),
+                    ));
+                }
+            };
+
+        if let Some(credential) = secure_credential.as_ref() {
+            match tokio::time::timeout(
+                Duration::from_secs(15),
+                secure_handshake(&link, &mut lines, credential),
+            )
+            .await
+            {
+                Ok(Ok(secure)) => *self.secure_session.lock().unwrap() = Some(secure),
+                other => {
+                    link.close().await;
+                    let reason = match other {
+                        Ok(Err(error)) => error,
+                        Err(_) => "secure BLE authentication timed out".into(),
+                        _ => unreachable!(),
+                    };
+                    return Err(CallError::Other(reason));
+                }
             }
-        };
+        }
 
         spawn_pump(
             lines,
             self.pending.clone(),
             self.events.clone(),
             self.dropped.clone(),
+            self.secure_session.clone(),
         );
         link::reached(&address);
         *guard = Some(link);
@@ -384,39 +523,41 @@ impl Session {
         // `authenticated: false` with the attempts left. Either way the link is
         // dropped — an unauthenticated one would refuse every call made on it —
         // and a refused PIN is forgotten, so the next attempt asks for one.
-        let auth = self
-            .request(&Call::SystemAuthenticate(AuthenticateParams { pin }))
-            .await?;
-        let accepted = auth
-            .get("result")
-            .and_then(|r| r.get("authenticated"))
-            .and_then(Value::as_bool);
-        if accepted != Some(true) {
-            // Dropped here, but **not necessarily on the radio**: macOS keeps
-            // the connection a while after it is let go and hands it back to
-            // the next connect, so `btd`'s count of tries carries over. Hence
-            // saying how many are left rather than promising a fresh three.
-            self.tear_down().await;
-            if accepted == Some(false) {
-                *self.pin.lock().unwrap() = None;
-                let left = auth
-                    .pointer("/result/attempts_remaining")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0);
-                return Err(CallError::Other(match left {
-                    0 => format!("{PIN_WRONG} It hung up; the next try reconnects."),
-                    1 => format!("{PIN_WRONG} One more try before it hangs up."),
-                    n => format!("{PIN_WRONG} {n} more tries before it hangs up."),
-                }));
+        if let Some(pin) = pin {
+            let auth = self
+                .request(&Call::SystemAuthenticate(AuthenticateParams { pin }))
+                .await?;
+            let accepted = auth
+                .get("result")
+                .and_then(|r| r.get("authenticated"))
+                .and_then(Value::as_bool);
+            if accepted != Some(true) {
+                // Dropped here, but **not necessarily on the radio**: macOS keeps
+                // the connection a while after it is let go and hands it back to
+                // the next connect, so `btd`'s count of tries carries over. Hence
+                // saying how many are left rather than promising a fresh three.
+                self.tear_down().await;
+                if accepted == Some(false) {
+                    *self.pin.lock().unwrap() = None;
+                    let left = auth
+                        .pointer("/result/attempts_remaining")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                    return Err(CallError::Other(match left {
+                        0 => format!("{PIN_WRONG} It hung up; the next try reconnects."),
+                        1 => format!("{PIN_WRONG} One more try before it hangs up."),
+                        n => format!("{PIN_WRONG} {n} more tries before it hangs up."),
+                    }));
+                }
+                let why = auth
+                    .get("error")
+                    .and_then(|e| e.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("no answer");
+                return Err(CallError::Other(format!(
+                    "the robot could not check the PIN: {why}"
+                )));
             }
-            let why = auth
-                .get("error")
-                .and_then(|e| e.get("message"))
-                .and_then(Value::as_str)
-                .unwrap_or("no answer");
-            return Err(CallError::Other(format!(
-                "the robot could not check the PIN: {why}"
-            )));
         }
 
         // **Introduce ourselves, and require an answer.**
@@ -544,11 +685,30 @@ impl Session {
     /// Put one line on the wire, holding the write lock for its chunks only.
     async fn write_line(&self, line: &str) -> Result<(), CallError> {
         let _writing = self.writing.lock().await;
+        let wire = {
+            let mut secure = self.secure_session.lock().unwrap();
+            match secure.as_mut() {
+                Some(session) => {
+                    if line.len() > MAX_CLIENT_CIPHERTEXT - 16 {
+                        return Err(CallError::Other(
+                            "BLE request is too large for an authenticated frame".into(),
+                        ));
+                    }
+                    let ciphertext = session
+                        .seal(line.as_bytes())
+                        .map_err(|e| CallError::Link(format!("secure BLE write failed: {e:?}")))?;
+                    Frame::Data(ciphertext)
+                        .encode(MAX_CLIENT_LINE)
+                        .map_err(|e| CallError::Other(format!("BLE request is too large: {e:?}")))?
+                }
+                None => line.to_owned(),
+            }
+        };
         let guard = self.link.lock().await;
         let Some(link) = guard.as_ref() else {
             return Err(CallError::Link("the link went away".into()));
         };
-        link.write_line(line).await.map_err(CallError::Link)
+        link.write_line(&wire).await.map_err(CallError::Link)
     }
 
     async fn is_ready(&self) -> bool {
@@ -560,6 +720,7 @@ impl Session {
     /// Forget the link without touching which robot we are bound to.
     async fn tear_down(&self) {
         self.ready.store(false, Ordering::Release);
+        *self.secure_session.lock().unwrap() = None;
         let mut guard = self.link.lock().await;
         let was_up = guard.is_some();
         if let Some(link) = guard.take() {
@@ -583,16 +744,77 @@ impl Session {
     }
 }
 
+async fn secure_handshake(
+    link: &Link,
+    lines: &mut tokio::sync::mpsc::UnboundedReceiver<String>,
+    credential: &SecureCredential,
+) -> Result<SecureSession, String> {
+    let (client, first) = ClientStart::begin(&credential.key, &credential.robot_id)
+        .map_err(|e| format!("cannot start secure BLE authentication: {e:?}"))?;
+    let start = Frame::Start(first)
+        .encode(MAX_CLIENT_LINE)
+        .map_err(|e| format!("authentication frame: {e:?}"))?;
+    link.write_line(&start).await?;
+    let challenge = lines
+        .recv()
+        .await
+        .ok_or("robot closed during secure authentication")?;
+    let Frame::Challenge(challenge) = Frame::decode(&challenge, MAX_ROBOT_LINE)
+        .map_err(|_| "robot did not answer secure authentication")?
+    else {
+        return Err("robot did not answer secure authentication".into());
+    };
+    let (client, proof) = client
+        .receive(&challenge)
+        .map_err(|_| "robot failed secure authentication")?;
+    let confirm = Frame::Confirm(proof)
+        .encode(MAX_CLIENT_LINE)
+        .map_err(|e| format!("authentication frame: {e:?}"))?;
+    link.write_line(&confirm).await?;
+    let ready = lines
+        .recv()
+        .await
+        .ok_or("robot closed during key confirmation")?;
+    let Frame::Ready(ready) =
+        Frame::decode(&ready, MAX_ROBOT_LINE).map_err(|_| "robot did not confirm the key")?
+    else {
+        return Err("robot did not confirm the key".into());
+    };
+    client
+        .receive(&ready)
+        .map_err(|_| "robot did not confirm the key".into())
+}
+
 /// Read lines until the link dies, handing each to whoever is waiting for it.
 fn spawn_pump(
     mut lines: tokio::sync::mpsc::UnboundedReceiver<String>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
     events: Arc<dyn Events>,
     dropped: Arc<AtomicBool>,
+    secure: Arc<Mutex<Option<SecureSession>>>,
 ) {
     tokio::spawn(async move {
         while let Some(line) = lines.recv().await {
-            let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            let plaintext = {
+                let mut guard = secure.lock().unwrap();
+                match guard.as_mut() {
+                    Some(session) => {
+                        let Ok(Frame::Data(ciphertext)) = Frame::decode(&line, MAX_ROBOT_LINE)
+                        else {
+                            break;
+                        };
+                        let Ok(bytes) = session.open(&ciphertext) else {
+                            break;
+                        };
+                        let Ok(text) = String::from_utf8(bytes) else {
+                            break;
+                        };
+                        text
+                    }
+                    None => line,
+                }
+            };
+            let Ok(value) = serde_json::from_str::<Value>(&plaintext) else {
                 // `btd` forwards bytes without parsing them, so a line this
                 // client cannot read is the robot's business rather than a
                 // reason to tear anything down.

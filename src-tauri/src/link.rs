@@ -85,12 +85,28 @@ pub fn reached(address: &str) {
 /// has been connected to, and it never has. Two sightings neither of which
 /// was ever reached stay as they are: there is nothing yet to tell them by.
 fn without_echoes(mut seen: Vec<Advertised>) -> Vec<Advertised> {
+    // This board's legacy advertising path cannot accept CSA#2 connections from iOS.
+    // Prefer its explicitly marked, connectable extended twin before address/name matching.
+    // Historical reachability must not turn a newly advertised extended twin into an echo.
+    let extended_names: Vec<String> = seen
+        .iter()
+        .filter(|d| d.extended && !d.busy && !d.name.is_empty())
+        .map(|d| d.name.clone())
+        .collect();
+    seen.retain(|d| d.extended || d.busy || !extended_names.contains(&d.name));
     let reached = REACHED.lock().unwrap();
     let is_robot = |d: &Advertised| d.connected || reached.contains(&d.address);
     let mut echoes = ECHOES.lock().unwrap();
+    echoes.retain(|address| !seen.iter().any(|d| d.extended && &d.address == address));
+    for busy in seen.iter().filter(|d| d.busy) {
+        if !echoes.contains(&busy.address) {
+            echoes.push(busy.address.clone());
+        }
+    }
     for robot in seen.iter().filter(|d| is_robot(d) && d.plausible()) {
         for echo in seen.iter() {
             if !is_robot(echo)
+                && !echo.extended
                 && echo.name == robot.name
                 && !robot.name.is_empty()
                 && !echoes.contains(&echo.address)
@@ -131,6 +147,11 @@ const ATT_HEADER: usize = 3;
 /// screen is a list, and a list that costs a bond and a PIN per row is not one.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Advertised {
+    /// Internal filter: a busy broadcast is not a GATT connection target.
+    #[serde(skip)]
+    pub busy: bool,
+    #[serde(skip)]
+    pub extended: bool,
     pub address: String,
     pub name: String,
     pub rssi: Option<i16>,
@@ -164,6 +185,8 @@ impl Advertised {
         // existed to take it away.
         let ipv4 = adv::address_in(&dev.manufacturer_data).map(|a| a.to_string());
         Self {
+            busy: adv::is_busy(&dev.manufacturer_data),
+            extended: adv::is_extended(&dev.manufacturer_data),
             address: dev.address.clone(),
             name: dev.name.clone(),
             rssi: dev.rssi,
@@ -357,6 +380,14 @@ impl Link {
     }
 
     pub async fn close(&self) {
+        // After an authentication failure BlueZ can retain the CCC subscription while Android
+        // keeps the bonded physical link alive. Reset it explicitly so the next subscribe starts
+        // a fresh robot session instead of writing into an abandoned notification subscription.
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            self.handler.unsubscribe(RPC_UUID),
+        )
+        .await;
         let _ = self.handler.disconnect().await;
     }
 }
@@ -396,6 +427,8 @@ mod tests {
 
     fn heard(address: &str, connected: bool) -> Advertised {
         Advertised {
+            busy: false,
+            extended: false,
             address: address.into(),
             name: "echo-test".into(),
             rssi: Some(-50),
@@ -404,6 +437,26 @@ mod tests {
             ipv4: None,
             connected,
         }
+    }
+
+    #[test]
+    fn a_busy_broadcast_is_not_offered_to_a_fresh_app_as_a_pairing_target() {
+        let mut busy = heard("explicit-busy-echo", false);
+        busy.busy = true;
+        assert!(without_echoes(vec![busy]).is_empty());
+    }
+
+    #[test]
+    fn a_connectable_extended_twin_wins_over_a_previously_reached_legacy_address() {
+        reached("old-legacy-path");
+        let mut legacy = heard("old-legacy-path", false);
+        legacy.name = "extended-recovery-test".into();
+        let mut extended = heard("new-extended-path", false);
+        extended.name = legacy.name.clone();
+        extended.extended = true;
+        let seen = without_echoes(vec![legacy, extended]);
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].address, "new-extended-path");
     }
 
     /// Recognised while connected, and still left out once the robot is free

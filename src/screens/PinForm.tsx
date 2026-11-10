@@ -7,9 +7,15 @@
  *
  * Kept as a string throughout — `042042` and `42042` are different PINs to
  * `btd`, which compares the text.
+ *
+ * **Or a setup code**, `md1:…`, for a robot in secure mode: pasted, or read
+ * off its label's QR on a phone. A scanned code connects straight away — there
+ * is nothing left to type.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import Scanner from './Scanner';
+import { canScan, isSetupCode, setupCodeOf } from '../robot/api';
 
 type Props = {
   name: string;
@@ -22,31 +28,58 @@ type Props = {
 
 export default function PinForm({ name, error, busy, onSubmit, onCancel }: Props) {
   const [pin, setPin] = useState('');
-  const ready = /^\d{6}$/.test(pin);
+  const [scanAvailable, setScanAvailable] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const ready = /^\d{6}$/.test(pin) || isSetupCode(pin);
+
+  useEffect(() => {
+    void canScan()
+      .then(setScanAvailable)
+      .catch(() => setScanAvailable(false));
+  }, []);
 
   return (
     <form
       className="pin-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready && !busy) onSubmit(pin);
+        if (ready && !busy) onSubmit(setupCodeOf(pin) ?? pin);
       }}
     >
-      <p className="row-main">PIN for {name}</p>
-      <p className="row-sub">The last six digits of the serial number on its label.</p>
+      <p className="row-main">Access code for {name}</p>
+      <p className="row-sub">
+        Enter the six-digit PIN, or {scanAvailable ? 'scan or paste' : 'paste'} the setup code on this robot’s label.
+      </p>
       <input
         className="pin"
         autoFocus
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="\d{6}"
-        maxLength={6}
-        placeholder="••••••"
-        aria-label={`PIN for ${name}`}
+        inputMode="text"
+        autoComplete="off"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        maxLength={200}
+        placeholder="PIN or md1 setup code"
+        aria-label={`Access code for ${name}`}
         value={pin}
         disabled={busy}
-        onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+        onChange={(e) => setPin(e.target.value.trim())}
       />
+      {scanAvailable && (
+        <button type="button" className="quiet" onClick={() => setScanning(true)} disabled={busy}>
+          Scan QR code
+        </button>
+      )}
+      {scanning && (
+        <Scanner
+          onCode={(code) => {
+            setScanning(false);
+            setPin(code);
+            onSubmit(code);
+          }}
+          onClose={() => setScanning(false)}
+        />
+      )}
       {error && <p className="error">{error}</p>}
       <button type="submit" className="primary" disabled={!ready || busy}>
         {busy ? 'Connecting…' : 'Connect'}

@@ -67,7 +67,8 @@ serde_json = "1"
 # No rev pinned. `main` is what the board runs, and a protocol change that
 # breaks this build is the signal this dependency exists to give.
 duck-ipc-proto = { git = "https://github.com/pollen-robotics/microduck" }
-duck-ble = { git = "https://github.com/pollen-robotics/microduck" }
+duck-ble = { git = "https://github.com/pollen-robotics/microduck", rev = "6ca1d79" }
+duck-auth = { git = "https://github.com/pollen-robotics/microduck", rev = "d915e1f" }
 
 # BLE central. Wraps `btleplug` and — the reason to use it rather than
 # `btleplug` bare — handles the Android BLE init and its runtime permissions.
@@ -84,10 +85,11 @@ duck-ble = { git = "https://github.com/pollen-robotics/microduck" }
 # lock-step problem that app documents — and it does not reach us, because the
 # webview never touches BLE. We drive the same handler from Rust.
 tauri-plugin-blec = "0.14"
+tauri-plugin-duck-bond = { path = "tauri-plugin-duck-bond" }
 
 # The UUID type the GATT surface is addressed by. `duck_ble::gatt` exports the two
 # constants; this is the type they are.
-uuid = "1"
+uuid = { version = "1", features = ["v4"] }
 
 # `timeout` around a reply that may never arrive, and an mpsc to carry
 # notification chunks out of the subscription callback. Tauri brings its own
@@ -97,13 +99,39 @@ uuid = "1"
 # blocking JNI call that lasts as long as the user takes to answer it, and that
 # wait belongs on a blocking thread rather than a runtime worker. Tauri already
 # turns the feature on, so this only stops the build from depending on that.
-tokio = { version = "1", features = ["time", "sync", "macros", "rt"] }
+tokio = { version = "1", features = ["time", "sync", "macros", "rt", "net", "io-util"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing = "0.1"
 tauri-plugin-opener = "~2.5.3"
 tauri-plugin-auth-session = "~0.2.2"
 
+# Where a robot's `md1:` setup code is kept (`setup_code.rs`): the iOS
+# Keychain and the Android Keystore, behind one API, from Rust — so the secret
+# never crosses into the webview, which a JS-side store plugin would require.
+# Tauri Mobile already initialises the Android context the Keystore store needs.
+keyring-core = "1"
+
+# Reading a robot's setup-code QR with the phone's camera (`Scanner.tsx`).
+# Mobile only: the plugin has no desktop implementation, and its permission
+# lives in `capabilities/mobile.json` for the same reason.
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-barcode-scanner = "2.5.3"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# `protected` is the Data Protection keychain, the only one iOS has.
+apple-native-keyring-store = { version = "1", features = ["protected"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The login keychain, for `npm run tauri dev`. `protected` would need a signed
+# build with a keychain entitlement, which a dev run is not.
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "1"
+
 [dev-dependencies]
+# An in-memory store that keeps what is set across entries, for the tests.
+keyring-core = { version = "1", features = ["sample"] }
 # `CharPropFlags`, to declare what the mock robot's characteristic does. The
 # same major `tauri-plugin-blec` 0.14 is built on, so it is the same type.
 btleplug = "0.13"

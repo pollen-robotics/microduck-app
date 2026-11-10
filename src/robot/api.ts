@@ -37,6 +37,22 @@ export type LinkState = 'down' | 'connecting' | 'up';
 export const selectRobot = (address: string, pin: string | null) =>
   invoke<void>('select_robot', { address, pin });
 
+/** A robot's setup code, `md1:<first name>:<64 hex>`, optionally after its
+ *  18-digit label serial and a `:` — the whole line is what the QR printed on
+ *  the robot carries, and what its ID EEPROM holds. Mirrors
+ *  `session::SecureCredential::parse`. */
+const SETUP_CODE = /^(?:\d{18}:)?(md1:([A-Za-z0-9._-]{1,128}):[0-9a-fA-F]{64})$/;
+export const isSetupCode = (text: string) => SETUP_CODE.test(text);
+/** The `md1:…` part of a scanned or pasted line, without the label serial, or
+ *  `null` for anything that is not a setup code. */
+export const setupCodeOf = (text: string) => SETUP_CODE.exec(text)?.[1] ?? null;
+/** The robot a setup code is for: its first name, `duck-xxxx`, which is also
+ *  what it advertises until somebody renames it. */
+export const setupCodeRobot = (code: string) => SETUP_CODE.exec(code)?.[2] ?? null;
+
+/** This build can read a setup-code QR with the camera: phones only. */
+export const canScan = () => invoke<boolean>('can_scan');
+
 /** Mirrors `session::PIN_NEEDED` and `session::PIN_WRONG`, which is how a
  *  screen knows to ask for the PIN rather than show an error. */
 export const PIN_NEEDED = 'This duck needs its PIN.';
@@ -44,7 +60,23 @@ export const PIN_WRONG = "That PIN is not this duck's.";
 export const isPinError = (e: unknown) => {
   const text = String(e);
   // The refusal goes on to say how many tries are left.
-  return text === PIN_NEEDED || text.startsWith(PIN_WRONG);
+  return text === PIN_NEEDED ||
+    text.startsWith(PIN_WRONG) ||
+    text.includes('secure authentication') ||
+    text.includes('secure BLE authentication') ||
+    text.includes('confirm the key') ||
+    text.includes('Bluetooth pairing failed:') ||
+    text.includes('Timeout during execution of write');
+};
+export const accessError = (e: unknown) => {
+  const text = String(e);
+  if (text.includes('secure BLE authentication timed out')) {
+    return 'Could not authenticate this duck. Check its setup code, keep the phone nearby, and try again.';
+  }
+  if (text.includes('Timeout during execution of write')) {
+    return 'Bluetooth pairing timed out. On Android, pair this duck in Settings → Connected devices → Pair new device, then return and tap Connect.';
+  }
+  return text;
 };
 export const linkMtu = () => invoke<number | null>('link_mtu');
 

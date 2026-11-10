@@ -8,6 +8,11 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>microduck talks to your robot over Bluetooth — to put it on a wifi network, update it, and check that it is well.</string>
 
+	<!-- Required for the setup-code scanner, or opening the camera kills the
+	     app. Shown in the permission prompt, so it is user-facing copy. -->
+	<key>NSCameraUsageDescription</key>
+	<string>microduck reads the QR code on your robot's label, so you do not have to type its setup code.</string>
+
 	<!-- **Required to reach the robot at all over wifi**, and the failure
 	     without it is silent rather than loud: since iOS 14 an app that
 	     contacts a local address gets nothing back until the user has allowed
@@ -46,15 +51,10 @@
 		<true/>
 	</dict>
 
-	<!-- **Every build would otherwise wait in App Store Connect** as
-	     "Missing Compliance" until somebody answered the export question by
-	     hand. The answer is "none": the app carries no cryptography of its
-	     own — `reqwest` comes in through tauri with no TLS backend, and no
-	     rustls, ring or OpenSSL is linked — and everything encrypted goes
-	     through Apple's: HTTPS in WebKit, WebRTC's DTLS/SRTP in WebKit, the
-	     sign-in sheet, Bluetooth. Adding a crate that encrypts changes this
-	     answer. -->
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
+	<!-- The authenticated path now bundles Noise/ChaChaPoly cryptography.
+	     Do not reuse the old "OS cryptography only" exemption declaration.
+	     Leave ITSAppUsesNonExemptEncryption unset until classification is
+	     reviewed through App Store Connect's encryption questionnaire:
+	     https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption -->
 </dict>
 </plist>

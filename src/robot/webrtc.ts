@@ -20,7 +20,9 @@
  * error.
  */
 
-/** `mediad`'s signalling port. */
+import { invoke } from '@tauri-apps/api/core';
+
+/** `mediad`'s signalling port for legacy development sessions. */
 const SIGNALLING_PORT = 8443;
 
 /** What a caller needs to know, in words rather than as a state machine. */
@@ -75,14 +77,28 @@ export class Session {
 
   connect(): void {
     this.closed = false;
-    const url = `ws://${this.host}:${SIGNALLING_PORT}`;
     this.events.onPhase('signalling');
+    void this.connectAsync();
+  }
+
+  private async connectAsync(): Promise<void> {
+    let url: string;
+    try {
+      const local = await invoke<{ port: number; token: string } | null>('open_secure_media', { host: this.host });
+      url = local
+        ? `ws://127.0.0.1:${local.port}/${local.token}`
+        : `ws://${this.host}:${SIGNALLING_PORT}`;
+    } catch (e) {
+      if (!this.closed) this.end('failed', `Could not prepare authenticated media: ${String(e)}`);
+      return;
+    }
+    if (this.closed) return;
 
     let ws: WebSocket;
     try {
       ws = new WebSocket(url);
     } catch (e) {
-      this.events.onPhase('failed', String(e));
+      this.end('failed', String(e));
       return;
     }
     this.ws = ws;
@@ -92,24 +108,33 @@ export class Session {
       // message would not suggest: iOS will not let an app touch a local
       // address until the user has allowed it, and a refusal looks exactly
       // like a robot that is not there.
-      this.events.onPhase(
+      this.end(
         'failed',
-        `No answer from ${url}. If this is the first time, iOS may be asking ` +
+        `No answer from ${this.host}. If this is the first time, iOS may be asking ` +
           `for permission to reach devices on your network — allow it and try ` +
           `again. Otherwise the robot may not be on this network, or mediad ` +
           `may not be running.`,
       );
     };
     ws.onclose = () => {
-      if (!this.closed) this.events.onPhase('closed');
+      if (!this.closed) this.end('closed');
     };
     ws.onmessage = (event) => {
-      void this.onSignalling(String(event.data));
+      void this.onSignalling(String(event.data)).catch(() => {
+        if (!this.closed) this.end('failed', 'The robot sent invalid media signalling.');
+      });
     };
   }
 
   close(): void {
+    this.end('idle');
+  }
+
+  private end(phase: Phase, detail?: string): void {
     this.closed = true;
+    if (this.ws) this.ws.onclose = this.ws.onerror = this.ws.onmessage = null;
+    if (this.pc) this.pc.onconnectionstatechange = this.pc.ondatachannel = this.pc.ontrack = this.pc.onicecandidate = null;
+    if (this.control) this.control.onclose = this.control.onerror = this.control.onopen = this.control.onmessage = null;
     this.control?.close();
     this.pc?.close();
     this.ws?.close();
@@ -117,7 +142,7 @@ export class Session {
     this.pc = null;
     this.ws = null;
     this.sessionId = null;
-    this.events.onPhase('idle');
+    this.events.onPhase(phase, detail);
   }
 
   private post(message: Record<string, unknown>): void {
@@ -125,6 +150,7 @@ export class Session {
   }
 
   private async onSignalling(raw: string): Promise<void> {
+    if (this.closed) return;
     const msg = JSON.parse(raw) as Record<string, any>;
 
     switch (msg.type) {
@@ -183,7 +209,7 @@ export class Session {
 
       case 'endSession':
       case 'error':
-        this.events.onPhase('failed', msg.details ?? 'the robot ended the session');
+        this.end('failed', msg.details ?? 'the robot ended the session');
         break;
 
       default:
@@ -224,7 +250,7 @@ export class Session {
     let mediaUp = false;
     let channelUp = false;
     const ready = () => {
-      if (mediaUp && channelUp) this.events.onPhase('connected');
+      if (!this.closed && mediaUp && channelUp) this.events.onPhase('connected');
     };
 
     pc.onconnectionstatechange = () => {
@@ -233,7 +259,10 @@ export class Session {
         ready();
       }
       if (pc.connectionState === 'failed') {
-        this.events.onPhase('failed', 'the media connection could not be established');
+        this.end('failed', 'the media connection could not be established');
+      }
+      if (pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
+        this.end('closed');
       }
     };
 
@@ -243,6 +272,8 @@ export class Session {
     // get a second, unrouted channel.
     pc.ondatachannel = (event) => {
       this.control = event.channel;
+      this.control.onclose = () => this.end('closed');
+      this.control.onerror = () => this.end('failed', 'The control channel failed.');
       if (this.control.readyState === 'open') channelUp = true;
       this.control.onopen = () => {
         channelUp = true;

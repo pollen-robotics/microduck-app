@@ -54,6 +54,7 @@ jobs:
       # exist before the Rust side will configure.
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
 
       - run: cargo fmt --check
@@ -78,6 +79,11 @@ jobs:
       # and the one that will go red the day it stops being needed to.
       - run: cargo build --release --target aarch64-apple-ios --lib
         working-directory: src-tauri
+
+      # Link the actual Xcode app too: a Rust library build cannot catch a missing Apple
+      # framework referenced by a native plugin (AuthenticationServices was one).
+      - run: npm run tauri ios init -- --ci
+      - run: npm run tauri ios build -- --no-sign --ci
 
   # **An APK somebody else can install**, which is the whole reason this job
   # exists. iOS needs TestFlight and an Apple account to put a build on another

@@ -17,14 +17,17 @@
 //! | [`session`] | the app's core: reconnect, re-authenticate, correlate by id |
 //! | [`commands`] | the short list the webview may call |
 //! | [`remembered`] | which robots this phone knows, and how each is checked |
+//! | [`setup_code`] | each robot's `md1:` code, in the Keychain or Keystore |
 //! | [`teleop`] | the lines the webview sends over WebRTC's datachannel |
 
 use tauri::Manager;
 
 mod commands;
 mod link;
+mod media_proxy;
 mod remembered;
 mod session;
+mod setup_code;
 mod teleop;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -42,8 +45,15 @@ pub fn run() {
     // Chrome Custom Tabs on Android. `opener` is the system browser, for the
     // desktops the first does not cover.
     let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_duck_bond::init())
         .plugin(tauri_plugin_auth_session::init())
         .plugin(tauri_plugin_opener::init());
+    // The camera, for a robot's setup-code QR. Phones only; `can_scan` tells
+    // the webview whether to offer it.
+    #[cfg(mobile)]
+    {
+        builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    }
     builder = match tauri_plugin_blec::try_init() {
         Ok(plugin) => builder.plugin(plugin),
         Err(e) => {
@@ -54,6 +64,8 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            // Before anything can look a robot's code up.
+            setup_code::init();
             // The session needs the handler and an `AppHandle` to emit link
             // state on, so it is built here rather than at plugin init.
             let handler = tauri_plugin_blec::get_handler()?;
@@ -64,6 +76,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::select_robot,
             commands::link_mtu,
+            media_proxy::open_secure_media,
             commands::system_info,
             commands::robot_health,
             commands::net_status,
@@ -106,6 +119,7 @@ pub fn run() {
             commands::robot_reboot_motors,
             commands::robot_enable,
             commands::robot_greeting,
+            commands::can_scan,
             teleop::teleop_move,
             teleop::teleop_stop,
             teleop::teleop_head,
