@@ -15,7 +15,7 @@
 
 import { useEffect, useState } from 'react';
 import Scanner from './Scanner';
-import { canScan, isSetupCode } from '../robot/api';
+import { canScan, isSetupCode, setupCodeOf } from '../robot/api';
 
 type Props = {
   name: string;
@@ -43,7 +43,7 @@ export default function PinForm({ name, error, busy, onSubmit, onCancel }: Props
       className="pin-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready && !busy) onSubmit(pin);
+        if (ready && !busy) onSubmit(setupCodeOf(pin) ?? pin);
       }}
     >
       <p className="row-main">Access code for {name}</p>

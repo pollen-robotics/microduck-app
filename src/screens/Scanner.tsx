@@ -22,7 +22,7 @@ import {
   requestPermissions,
   scan,
 } from '@tauri-apps/plugin-barcode-scanner';
-import { isSetupCode } from '../robot/api';
+import { setupCodeOf } from '../robot/api';
 
 type Props = {
   /** A setup code was read. The caller closes the scanner. */
@@ -54,9 +54,9 @@ export default function Scanner({ onCode, onClose }: Props) {
         while (live) {
           const { content } = await scan({ windowed: true, formats: [Format.QRCode] });
           if (!live) return;
-          const text = content.trim();
-          if (isSetupCode(text)) {
-            onCode(text);
+          const code = setupCodeOf(content.trim());
+          if (code) {
+            onCode(code);
             return;
           }
           setWrong(true);
