@@ -51,10 +51,11 @@
 		<true/>
 	</dict>
 
-	<!-- The authenticated path now bundles Noise/ChaChaPoly cryptography.
-	     Do not reuse the old "OS cryptography only" exemption declaration.
-	     Leave ITSAppUsesNonExemptEncryption unset until classification is
-	     reviewed through App Store Connect's encryption questionnaire:
+	<!-- The authenticated path bundles Noise/ChaChaPoly cryptography, so
+	     the old "OS cryptography only" answer (`ITSAppUsesNonExemptEncryption`
+	     = NO) would be false. The key stays unset; the `encryption` job in
+	     `testflight.yml` attaches the app's approved encryption declaration
+	     to each uploaded build instead, so none waits on a manual answer.
 	     https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption -->
 </dict>
 </plist>

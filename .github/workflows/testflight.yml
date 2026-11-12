@@ -156,3 +156,32 @@ jobs:
           name: microduck-ipa
           path: src-tauri/gen/apple/build/arm64/*.ipa
           if-no-files-found: warn
+
+  # **Answers the export-compliance question, so a build does not sit in
+  # TestFlight as "Missing Compliance" until somebody clicks through it.** The
+  # app ships its own cryptography, so the plist cannot say "none" (see
+  # `Info.ios.plist`); instead this attaches the encryption declaration already
+  # approved for the app to the build that was just uploaded.
+  #
+  # A separate job on Linux because most of it is waiting for App Store Connect
+  # to finish processing, and that wait costs ten times as much on macOS.
+  encryption:
+    needs: upload
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Attach the encryption declaration to the build
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          echo "$APPLE_API_KEY_P8" | base64 -d > "$APPLE_API_KEY_PATH"
+          bundle=$(node -p "require('./src-tauri/tauri.conf.json').identifier")
+          node scripts/asc-encryption.mjs "$bundle" ${{ github.run_number }}
