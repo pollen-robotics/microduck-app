@@ -53,3 +53,33 @@ open(path, "w").write(patched)
 PY
   echo "patched $MANIFEST to permit cleartext to the robot"
 fi
+
+# **No Auto Backup.**
+#
+# Android backs an app's files up to the user's Google account by default and restores them on
+# reinstall. Here that restores half an app: the remembered robots (`remembered.rs`, under
+# app_data_dir) come back, while the setup codes do not — they live in the Android Keystore, which
+# is never backed up. An uninstall/reinstall then starts out believing it knows a robot it can no
+# longer authenticate to, and a tester's "fresh install" is not one (cream-dvt, 2026-11-12: the
+# reinstalled app proposed the robot's old name during setup). Nothing the app stores is worth
+# restoring without its key, so nothing is backed up.
+if grep -q 'android:allowBackup' "$MANIFEST"; then
+  sed -i.bak -E 's/android:allowBackup="[^"]*"/android:allowBackup="false"/' "$MANIFEST" && rm -f "$MANIFEST.bak"
+  echo "backup already declared; forced off"
+else
+  python3 - "$MANIFEST" <<'PY2'
+import re, sys
+path = sys.argv[1]
+text = open(path).read()
+patched, count = re.subn(
+    r'(<application\b)',
+    r'\1\n        android:allowBackup="false"\n        android:fullBackupContent="false"',
+    text,
+    count=1,
+)
+if count != 1:
+    sys.exit("could not find the <application> tag to patch")
+open(path, "w").write(patched)
+PY2
+  echo "patched $MANIFEST to disable Auto Backup"
+fi

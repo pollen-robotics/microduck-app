@@ -32,3 +32,16 @@ pub async fn ensure_bond(address: &str) -> Result<(), String> {
         .await
         .map_err(|e| format!("Bluetooth pairing failed: {e}"))
 }
+
+/// Ask Android for the local network permission the robot's LAN address needs (API 37+), and wait
+/// for the answer. A refusal comes back as the sentence to show the user.
+#[cfg(target_os = "android")]
+pub async fn ensure_local_network() -> Result<(), String> {
+    let handle = HANDLE
+        .get()
+        .ok_or("Bluetooth bonding plugin is unavailable")?;
+    handle
+        .run_mobile_plugin_async::<()>("ensureLocalNetwork", ())
+        .await
+        .map_err(|e| e.to_string())
+}

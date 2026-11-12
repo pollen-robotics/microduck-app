@@ -11,8 +11,11 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import app.tauri.PermissionState
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.Plugin
@@ -20,8 +23,23 @@ import app.tauri.plugin.Plugin
 @InvokeArg
 class BondArgs { var address: String = "" }
 
+/** The runtime permission Android 17 puts in front of every LAN connection. A string rather than
+ *  `Manifest.permission.ACCESS_LOCAL_NETWORK` because this plugin compiles against an SDK that
+ *  predates it. */
+private const val ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+
+/** The API level that enforces it, for apps that target it. Below, INTERNET implies it. */
+private const val LOCAL_NETWORK_SDK = 37
+
+/** Said by the app as the drive screen's error, so it names where the switch is. */
+const val LOCAL_NETWORK_DENIED =
+    "Android is blocking MicroDuck from the local network, so it cannot reach the robot. Allow it in " +
+        "Settings → Apps → MicroDuck → Permissions → Nearby devices, then try again."
+
 /** Requests the system pairing dialog; it never accepts a pairing prompt for the user. */
-@TauriPlugin
+@TauriPlugin(
+    permissions = [Permission(strings = [ACCESS_LOCAL_NETWORK], alias = "localNetwork")]
+)
 class DuckBondPlugin(private val activity: Activity) : Plugin(activity) {
     private val main = Handler(Looper.getMainLooper())
     private var pending: Invoke? = null
@@ -36,6 +54,34 @@ class DuckBondPlugin(private val activity: Activity) : Plugin(activity) {
         receiver?.let { activity.unregisterReceiver(it) }
         receiver = null
         if (error == null) invoke.resolve() else invoke.reject(error)
+    }
+
+    /**
+     * Make sure this app may reach the robot over the LAN, asking the user if it has not been
+     * decided. Resolves when granted; rejects with what to do when it is not.
+     *
+     * It lives in the "Nearby devices" group with the Bluetooth permissions, so a user who granted
+     * those is usually not prompted again — but the permission still has to be declared and
+     * requested, or Android drops every connection to a local address without a word.
+     */
+    @Command
+    fun ensureLocalNetwork(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT < LOCAL_NETWORK_SDK ||
+            getPermissionState("localNetwork") == PermissionState.GRANTED
+        ) {
+            invoke.resolve()
+            return
+        }
+        requestPermissionForAlias("localNetwork", invoke, "localNetworkAnswered")
+    }
+
+    @PermissionCallback
+    private fun localNetworkAnswered(invoke: Invoke) {
+        if (getPermissionState("localNetwork") == PermissionState.GRANTED) {
+            invoke.resolve()
+        } else {
+            invoke.reject(LOCAL_NETWORK_DENIED)
+        }
     }
 
     @SuppressLint("MissingPermission") // blec requests Nearby devices before discovery.
