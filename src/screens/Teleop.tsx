@@ -20,6 +20,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  ensureLocalNetwork,
   moveLine,
   netStatus,
   stopLine,
@@ -117,8 +118,12 @@ export default function Teleop() {
   useEffect(() => {
     if (!address || opened.current) return;
     opened.current = true;
-    connect();
+    void connect();
   }, [address]);
+
+  // `connect` awaits a permission dialog, which can outlast the screen.
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
 
   // The repeat loop. It runs whenever a session is open and sends whatever the
   // current twist is — including zeros, which is what stops the robot promptly
@@ -139,9 +144,19 @@ export default function Teleop() {
     return () => clearInterval(timer);
   }, [phase]);
 
-  function connect() {
+  async function connect() {
     if (!address) return;
     setDetail(null);
+    // Before the session exists: the permission dialog hides the page, and hiding closes the
+    // session (the visibility effect above). See `ensureLocalNetwork`.
+    try {
+      await ensureLocalNetwork();
+    } catch (e) {
+      setDetail(String(e));
+      setPhase('failed');
+      return;
+    }
+    if (!mounted.current) return;
     const s = new Session(address, {
       onPhase: (p, d) => {
         if (p !== 'connected') drive.current = STILL;
@@ -262,7 +277,7 @@ export default function Teleop() {
       {live ? (
         <button onClick={disconnect}>Disconnect</button>
       ) : (
-        <button onClick={connect} disabled={!address}>
+        <button onClick={() => void connect()} disabled={!address}>
           Connect
         </button>
       )}

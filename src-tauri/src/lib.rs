@@ -77,6 +77,7 @@ pub fn run() {
             commands::select_robot,
             commands::link_mtu,
             media_proxy::open_secure_media,
+            media_proxy::ensure_local_network,
             commands::system_info,
             commands::robot_health,
             commands::net_status,

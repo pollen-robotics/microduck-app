@@ -271,6 +271,11 @@ export type Network = {
 };
 
 export const netStatus = () => invoke<NetStatus>('net_status');
+/** Android 17's local network permission, asked for **before** a media session exists. Asked
+ *  inside the session instead, the system dialog hid the page, the screen's visibility handler
+ *  closed the session it was opening, and the first Drive came up with no video. Resolves at once
+ *  where the permission does not exist or is already granted; rejects with what to do if denied. */
+export const ensureLocalNetwork = () => invoke<void>('ensure_local_network');
 export const netScan = () => invoke<{ networks: Network[] }>('net_scan');
 export const netConnect = (ssid: string, passphrase: string) =>
   invoke<unknown>('net_connect', { ssid, passphrase });

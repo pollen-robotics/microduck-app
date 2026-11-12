@@ -23,6 +23,16 @@ pub struct LocalMedia {
     token: String,
 }
 
+/// Ask Android for local network access, and wait for the answer. The screens call this before
+/// they open a session: the system dialog hides the page, and a screen closes its session when
+/// hidden, so asking from inside `open_secure_media` lost the first Drive. Elsewhere, nothing to do.
+#[tauri::command]
+pub async fn ensure_local_network() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    tauri_plugin_duck_bond::ensure_local_network().await?;
+    Ok(())
+}
+
 /// Start one local tunnel for the currently authenticated robot.
 /// Legacy PIN sessions return `None` and keep their existing direct LAN path.
 ///

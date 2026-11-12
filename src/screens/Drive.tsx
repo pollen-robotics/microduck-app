@@ -28,6 +28,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  ensureLocalNetwork,
   moveLine,
   netStatus,
   robotDo,
@@ -112,8 +113,12 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (address) connect();
+    if (address) void connect();
   }, [address]);
+
+  // `connect` awaits a permission dialog, which can outlast the screen.
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
 
   async function readSitting() {
     try {
@@ -140,9 +145,19 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     return () => clearInterval(timer);
   }, [phase]);
 
-  function connect() {
+  async function connect() {
     if (!address) return;
     session.current?.close();
+    // Before the session exists: the permission dialog hides the page, and hiding closes the
+    // session (the visibility effect above). See `ensureLocalNetwork`.
+    try {
+      await ensureLocalNetwork();
+    } catch (e) {
+      setError(String(e));
+      setPhase('failed');
+      return;
+    }
+    if (!mounted.current) return;
     const s = new Session(address, {
       onPhase: (p, detail) => {
         if (p !== 'connected') twist.current = STILL;
@@ -282,7 +297,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
       {said && <p className="sub center">{said}</p>}
       {error && <p className="error">{error}</p>}
       {(phase === 'failed' || phase === 'closed' || phase === 'idle') && (
-        <button className="quiet" onClick={connect}>
+        <button className="quiet" onClick={() => void connect()}>
           Try the video again
         </button>
       )}
