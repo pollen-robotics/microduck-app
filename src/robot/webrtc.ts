@@ -89,7 +89,9 @@ export class Session {
         ? `ws://127.0.0.1:${local.port}/${local.token}`
         : `ws://${this.host}:${SIGNALLING_PORT}`;
     } catch (e) {
-      if (!this.closed) this.end('failed', `Could not prepare authenticated media: ${String(e)}`);
+      // The Rust side reached and authenticated the robot before answering, so a failure here is
+      // already the specific sentence — no permission, wrong network, no gateway, wrong code.
+      if (!this.closed) this.end('failed', String(e));
       return;
     }
     if (this.closed) return;

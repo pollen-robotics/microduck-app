@@ -23,8 +23,24 @@ pub struct LocalMedia {
     token: String,
 }
 
+/// Ask Android for local network access, and wait for the answer. The screens call this before
+/// they open a session: the system dialog hides the page, and a screen closes its session when
+/// hidden, so asking from inside `open_secure_media` lost the first Drive. Elsewhere, nothing to do.
+#[tauri::command]
+pub async fn ensure_local_network() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    tauri_plugin_duck_bond::ensure_local_network().await?;
+    Ok(())
+}
+
 /// Start one local tunnel for the currently authenticated robot.
 /// Legacy PIN sessions return `None` and keep their existing direct LAN path.
+///
+/// **The robot is reached and authenticated here, before a port is returned**, not later when
+/// the webview connects. The webview can only ever see its local socket close, so a failure found
+/// after this returns could only be reported as "No answer" — which is what every cause used to
+/// look like: a phone Android would not let onto the LAN, a phone on the wrong network, a robot
+/// with no gateway, and a wrong setup code. Found here, each comes back as its own sentence.
 #[tauri::command]
 pub async fn open_secure_media(
     host: String,
@@ -38,6 +54,12 @@ pub async fn open_secure_media(
             .map_err(|_| "invalid robot address")?,
         GATEWAY_PORT,
     );
+    // Before the first LAN connection: on Android 17 an app without this permission has every
+    // connection to a local address dropped on the phone, so the robot never sees a packet.
+    #[cfg(target_os = "android")]
+    tauri_plugin_duck_bond::ensure_local_network().await?;
+
+    let (remote, secure) = authenticate(address, &robot_id, &key).await?;
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| e.to_string())?;
@@ -50,34 +72,68 @@ pub async fn open_secure_media(
         else {
             return;
         };
-        if let Err(error) = tunnel(local, address, &robot_id, &key, &secret).await {
-            tracing::debug!(%error, "secure media tunnel ended");
+        if let Err(error) = tunnel(local, remote, secure, &secret).await {
+            tracing::warn!(%error, "secure media tunnel ended");
         }
     });
     Ok(Some(LocalMedia { port, token }))
 }
 
-async fn tunnel(
-    mut local: TcpStream,
+/// Reach the robot's gateway and prove the setup code, saying in words which step failed.
+async fn authenticate(
     address: SocketAddr,
     robot_id: &str,
     key: &[u8; 32],
+) -> Result<(TcpStream, duck_auth::Session), String> {
+    let host = address.ip();
+    let mut remote = tokio::time::timeout(Duration::from_secs(8), TcpStream::connect(address))
+        .await
+        .map_err(|_| {
+            // Android 17 drops a blocked connection rather than refusing it, so a timeout here is
+            // also what a missing permission looks like if it was revoked mid-session.
+            format!(
+                "No answer from the robot at {host}. Is this phone on the same Wi-Fi as the \
+                 robot? (Mobile data, a VPN, or a guest network that isolates devices all stop \
+                 it.) On iOS, also allow Local Network for MicroDuck in Settings."
+            )
+        })?
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::ConnectionRefused => format!(
+                "The robot at {host} is on the network but its media gateway is not running. \
+                 Restarting the robot usually brings it back."
+            ),
+            std::io::ErrorKind::PermissionDenied => format!(
+                "This phone is not allowing MicroDuck onto the local network, so it cannot reach \
+                 {host}. Allow Nearby devices (Android) or Local Network (iOS) for MicroDuck in \
+                 Settings, then try again."
+            ),
+            _ => format!("Could not reach the robot at {host}: {e}"),
+        })?;
+    let secure = tokio::time::timeout(
+        Duration::from_secs(10),
+        tcp::app_handshake(&mut remote, key, robot_id),
+    )
+    .await
+    .map_err(|_| format!("The robot at {host} answered but did not finish authenticating."))?
+    .map_err(|_| {
+        format!(
+            "The robot at {host} did not accept this phone's setup code. If the robot was reset \
+             or reflashed with a different setup code, forget it in the app and set it up again \
+             from its QR code."
+        )
+    })?;
+    Ok((remote, secure))
+}
+
+async fn tunnel(
+    mut local: TcpStream,
+    mut remote: TcpStream,
+    mut secure: duck_auth::Session,
     token: &str,
 ) -> Result<(), String> {
     let request = tokio::time::timeout(Duration::from_secs(10), read_upgrade(&mut local, token))
         .await
         .map_err(|_| "local WebSocket timed out")??;
-    let mut remote = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(address))
-        .await
-        .map_err(|_| "robot media gateway timed out")?
-        .map_err(|_| "robot media gateway is unavailable")?;
-    let mut secure = tokio::time::timeout(
-        Duration::from_secs(10),
-        tcp::app_handshake(&mut remote, key, robot_id),
-    )
-    .await
-    .map_err(|_| "robot media authentication timed out")?
-    .map_err(|_| "robot media authentication failed")?;
     let ciphertext = secure
         .seal(&request)
         .map_err(|_| "could not protect WebSocket upgrade")?;

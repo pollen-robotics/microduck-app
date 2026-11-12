@@ -1,3 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Android 17 (API 37) gates every connection to a LAN address behind this runtime
+         permission, for apps targeting 37+. Without it the drive screen's tunnel to the robot's
+         gateway never leaves the phone: no packet reaches the robot, and Chrome on the same phone
+         reports ERR_LOCAL_NETWORK_PERMISSION_MISSING. Requested at runtime by ensureLocalNetwork. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 </manifest>
