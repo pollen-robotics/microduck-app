@@ -24,6 +24,7 @@ import {
   type PadStatus,
   type UnitState,
 } from "../robot/api";
+import ErrorNote from "./ErrorNote";
 
 /** How often to re-read the pads, so switching one on shows up. */
 const POLL_MS = 4000;
@@ -179,7 +180,7 @@ export default function Gamepad() {
         </section>
       )}
 
-      {problem && <p className="error">{problem}</p>}
+      {problem && <ErrorNote text={problem} />}
 
       <section className="card-block accent">
         <span className="stat-label">Pair a gamepad</span>
@@ -237,7 +238,7 @@ export default function Gamepad() {
         </section>
       )}
 
-      {error && status && <p className="error">{error}</p>}
+      {error && status && <ErrorNote text={error} />}
 
       {pads.length > 0 && (
         <>

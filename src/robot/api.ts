@@ -10,6 +10,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { withDetail } from './say';
 
 /** A robot as its advertisement describes it — no connection involved. */
 export type Advertised = {
@@ -54,9 +55,10 @@ export const setupCodeRobot = (code: string) => SETUP_CODE.exec(code)?.[2] ?? nu
 export const canScan = () => invoke<boolean>('can_scan');
 
 /** Mirrors `session::PIN_NEEDED` and `session::PIN_WRONG`, which is how a
- *  screen knows to ask for the PIN rather than show an error. */
-export const PIN_NEEDED = 'This duck needs its PIN.';
-export const PIN_WRONG = "That PIN is not this duck's.";
+ *  screen knows to ask for the code rather than show an error.
+ *  `tests/access-words.test.mjs` fails if these and the Rust ones drift. */
+export const PIN_NEEDED = 'This duck needs its code.';
+export const PIN_WRONG = 'That code does not match this duck.';
 export const isPinError = (e: unknown) => {
   const text = String(e);
   // The refusal goes on to say how many tries are left.
@@ -70,11 +72,25 @@ export const isPinError = (e: unknown) => {
 };
 export const accessError = (e: unknown) => {
   const text = String(e);
-  if (text.includes('secure BLE authentication timed out')) {
-    return 'Could not authenticate this duck. Check its setup code, keep the phone nearby, and try again.';
-  }
   if (text.includes('Timeout during execution of write')) {
-    return 'Bluetooth pairing timed out. On Android, pair this duck in Settings → Connected devices → Pair new device, then return and tap Connect.';
+    return withDetail(
+      'Bluetooth pairing timed out. On Android, pair this duck in Settings → Connected devices → Pair new device, then return and tap Connect.',
+      text,
+    );
+  }
+  // Every way the secure handshake fails — no answer, a key not confirmed, a
+  // frame that would not decode — asks the same thing of the person holding
+  // the phone, so it is said once, with the step that failed as the detail.
+  if (
+    text.includes('secure') ||
+    text.includes('authentication frame') ||
+    text.includes('confirm the key') ||
+    text.includes('Bluetooth pairing failed:')
+  ) {
+    return withDetail(
+      'Could not check this duck’s QR code. Scan it again with the phone close to the duck.',
+      text,
+    );
   }
   return text;
 };

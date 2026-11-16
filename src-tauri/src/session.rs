@@ -46,11 +46,15 @@ use crate::link::{self, Link};
 
 /// What a call says when the session has no PIN for the robot it is bound
 /// to. The screens match on these two sentences to ask for one, so they are
-/// mirrored in `api.ts` and must change together.
-pub const PIN_NEEDED: &str = "This duck needs its PIN.";
+/// mirrored in `api.ts` — `tests/access-words.test.mjs` fails if the two drift.
+///
+/// **"Code", never "PIN".** A person is meant to know only the QR on the
+/// duck's label; the six digits are its typed backup, and both are "the code"
+/// to somebody holding the phone.
+pub const PIN_NEEDED: &str = "This duck needs its code.";
 /// What a call says when the robot refused the PIN it was given. The start of
 /// the sentence: the rest says how many tries are left.
-pub const PIN_WRONG: &str = "That PIN is not this duck's.";
+pub const PIN_WRONG: &str = "That code does not match this duck.";
 
 #[derive(Clone, PartialEq, Eq)]
 struct SecureCredential {
@@ -411,9 +415,9 @@ impl Session {
         match self.call_once(call).await {
             Err(CallError::Link(_)) => {
                 self.tear_down().await;
-                self.call_once(call).await.map_err(CallError::into_string)
+                self.call_once(call).await.map_err(CallError::into_sentence)
             }
-            other => other.map_err(CallError::into_string),
+            other => other.map_err(CallError::into_sentence),
         }
     }
 
@@ -432,7 +436,9 @@ impl Session {
         }
 
         let Some(address) = self.bound_to() else {
-            return Err(CallError::Other("no robot selected".into()));
+            return Err(CallError::Other(
+                "No duck is selected. Go back to My ducks and pick one.".into(),
+            ));
         };
         // Asked for before connecting: a connect and a bond is seconds of
         // radio to learn something already known here.
@@ -554,8 +560,9 @@ impl Session {
                     .and_then(|e| e.get("message"))
                     .and_then(Value::as_str)
                     .unwrap_or("no answer");
-                return Err(CallError::Other(format!(
-                    "the robot could not check the PIN: {why}"
+                return Err(CallError::Other(crate::say::with_detail(
+                    "The duck could not check the code. Try again in a moment.",
+                    format!("the robot could not check the PIN: {why}"),
                 )));
             }
         }
@@ -673,10 +680,9 @@ impl Session {
             Ok(Err(_)) => Err(CallError::Link("the link closed while waiting".into())),
             Err(_) => {
                 self.pending.lock().unwrap().remove(&id);
-                Err(CallError::Other(format!(
-                    "{} did not answer within {:?}",
+                Err(CallError::Other(crate::say::timeout(
                     call.method(),
-                    budget(call)
+                    budget(call),
                 )))
             }
         }
@@ -856,9 +862,13 @@ enum CallError {
 }
 
 impl CallError {
-    fn into_string(self) -> String {
+    /// What a screen is told. A dead link is said as one, in words, with the
+    /// stack's own kept as the detail; everything else is already the
+    /// sentence it should be.
+    fn into_sentence(self) -> String {
         match self {
-            CallError::Link(e) | CallError::Other(e) => e,
+            CallError::Link(e) => crate::say::link(e),
+            CallError::Other(e) => e,
         }
     }
 }

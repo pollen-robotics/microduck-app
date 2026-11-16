@@ -267,9 +267,12 @@ did not compose.
 
 **Where the app opens depends on what the phone knows.** With no known robot it
 opens on the setup wizard (`Wizard.tsx`): find a robot that is switched on,
-type its **PIN** — the last six digits of the serial on its label, since
-daemon 0.18.8 — hear it quack to be sure it is the right one, put it on wifi,
-name it, and optionally sign it in. The PIN is remembered with the robot, so
+**scan the QR code on its label**, hear it quack to be sure it is the right
+one, put it on wifi, name it, and optionally sign it in. The QR is the only
+thing a person is meant to know about; the **PIN** — the last six digits of the
+serial on the same label, since daemon 0.18.8 — is its typed backup, one quiet
+tap away on a phone and the whole form on a desktop with no camera. Both are
+"the code" in everything the app says. It is remembered with the robot, so
 opening it again is one tap; a card asks again only if the robot refuses it.
 Signing in copies the device code and opens Hugging Face's page over the app
 (`tauri-plugin-auth-session`: ASWebAuthenticationSession, Chrome Custom Tabs),

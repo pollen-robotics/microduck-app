@@ -16,6 +16,8 @@
     "ios:sim": "tauri ios build --debug --target aarch64-sim --no-sign"
   },
   "dependencies": {
+    "@fontsource/anton": "^5.3.0",
+    "@fontsource/dm-sans": "^5.3.0",
     "@tauri-apps/api": "~2.12.4",
     "@tauri-apps/plugin-barcode-scanner": "~2.5.3",
     "@tauri-apps/plugin-opener": "~2.5.3",

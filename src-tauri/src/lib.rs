@@ -26,6 +26,7 @@ mod commands;
 mod link;
 mod media_proxy;
 mod remembered;
+mod say;
 mod session;
 mod setup_code;
 mod teleop;

@@ -19,6 +19,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { osApply, osCheck, osStatus, osSwitch, type OsBuild, type OsStatus } from '../robot/api';
+import ErrorNote from './ErrorNote';
 
 /** Phases, in words rather than in the script's vocabulary. */
 const PHASE: Record<string, string> = {
@@ -180,7 +181,7 @@ export default function Software() {
       <div className="software">
         <h1>Software</h1>
         {busy && <p className="sub">Reading…</p>}
-        {error && <p className="error">{error}</p>}
+        {error && <ErrorNote text={error} />}
       </div>
     );
   }
@@ -272,7 +273,7 @@ export default function Software() {
         </>
       )}
 
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
 
       {!running && (
         <>

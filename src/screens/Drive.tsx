@@ -48,6 +48,7 @@ import {
 } from '../robot/api';
 import { Session, type Phase } from '../robot/webrtc';
 import Joystick, { type Vector } from './Joystick';
+import ErrorNote from './ErrorNote';
 
 /** How often a held stick repeats its twist, ms. Well inside the deadman. */
 const REPEAT_MS = 100;
@@ -302,7 +303,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
       </button>
 
       {said && <p className="sub center">{said}</p>}
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
       {(phase === 'failed' || phase === 'closed' || phase === 'idle') && (
         <button className="quiet" onClick={() => void connect()}>
           Try the video again

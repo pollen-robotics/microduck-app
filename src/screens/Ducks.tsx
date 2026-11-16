@@ -34,6 +34,8 @@ import {
   type Remembered,
   type Sighting,
 } from '../robot/api';
+import ErrorNote from './ErrorNote';
+import DuckMark from './DuckMark';
 
 type Props = {
   /** A known robot has answered with its serial; open it. */
@@ -148,7 +150,7 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
       </div>
       <p className="sub">{looking ? 'Looking around…' : 'Tap a duck to connect.'}</p>
 
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
 
       <ul className="duck-cards">
         {cards.map(({ sighting, swept }) => {
@@ -177,9 +179,7 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
                     disabled={editing || !here || opening !== null}
                     onClick={() => void open(sighting)}
                   >
-                    <span className="duck" aria-hidden>
-                      🦆
-                    </span>
+                    <DuckMark />
                     <span className="duck-card-text">
                       <span className="row-main">{sighting.robot.name || 'a duck'}</span>
                       <span className="row-sub">
@@ -198,7 +198,7 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
                       Forget
                     </button>
                   )}
-                  {failed?.key === key && <p className="error">{failed.why}</p>}
+                  {failed?.key === key && <ErrorNote text={failed.why} />}
                   {asking?.key === key && !editing && (
                     <PinForm
                       name={sighting.robot.name || 'this duck'}

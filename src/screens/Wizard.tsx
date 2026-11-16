@@ -41,6 +41,8 @@ import {
   type SystemInfo,
 } from '../robot/api';
 import { settle } from '../robot/settle';
+import ErrorNote from './ErrorNote';
+import DuckMark from './DuckMark';
 
 type Step = 'find' | 'hello' | 'wifi' | 'name' | 'account' | 'done';
 
@@ -124,9 +126,9 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
           }}
         />
       )}
-      {step === 'wifi' && <Wifi onDone={() => setStep('name')} />}
+      {step === 'wifi' && <WifiStep onDone={() => setStep('name')} />}
       {step === 'name' && robot && (
-        <Name
+        <NameStep
           current={robot.info.name}
           onDone={(name) => {
             setRobot({ ...robot, info: { ...robot.info, name } });
@@ -138,9 +140,7 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
       {step === 'done' && robot && (
         <>
           <div className="hero">
-            <span className="duck big" aria-hidden>
-              🦆
-            </span>
+            <DuckMark big />
             <h1>{robot.info.name} is ready</h1>
             <p className="sub">
               Next time, it is one tap from My ducks whenever it is switched on nearby.
@@ -258,12 +258,10 @@ function Find({
   if (asking) {
     return (
       <>
-        <h1>Enter its access code</h1>
+        <h1>Check it is yours</h1>
         <p className="sub">So only somebody with the duck in hand can set it up.</p>
         <div className="duck-card static">
-          <span className="duck" aria-hidden>
-            🦆
-          </span>
+          <DuckMark />
           <span className="duck-card-text">
             <span className="row-main">{asking.name}</span>
           </span>
@@ -292,7 +290,11 @@ function Find({
       </p>
 
       {scanAvailable && !scanned && (
-        <button className="quiet" onClick={() => setScanning(true)} disabled={connecting !== null}>
+        <button
+          className="primary"
+          onClick={() => setScanning(true)}
+          disabled={connecting !== null}
+        >
           Scan the QR code on its label
         </button>
       )}
@@ -315,7 +317,7 @@ function Find({
       )}
 
       {searching && !error && <p className="pulse">Looking for ducks…</p>}
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
 
       {fresh && fresh.length > 0 && (
         <>
@@ -329,9 +331,7 @@ function Find({
                     disabled={connecting !== null}
                     onClick={() => (scanned ? void connect(seen, scanned) : setAsking(seen))}
                   >
-                    <span className="duck" aria-hidden>
-                      🦆
-                    </span>
+                    <DuckMark />
                     <span className="duck-card-text">
                       <span className="row-main">{seen.name}</span>
                       <span className="row-sub">
@@ -396,9 +396,7 @@ function Hello({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: (
   return (
     <>
       <div className="hero">
-        <span className="duck big" aria-hidden>
-          🦆
-        </span>
+        <DuckMark big quacking={quacked === 'yes'} />
         <h1>Did it quack?</h1>
         <p className="sub">
           {quacked === 'no'
@@ -421,7 +419,20 @@ function Hello({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: (
 
 // ── 3. wifi ──────────────────────────────────────────────────────────────────
 
-function Wifi({ onDone }: { onDone: () => void }) {
+/** Where a step is shown. **`wizard`**: one of the set-up questions, with a
+ *  way past it. **`settings`**: changing it later, from the robot's settings,
+ *  where leaving is the back button and finishing says so. Same step either
+ *  way, so a robot set up without wifi is put on it by the screen it would
+ *  have seen on the first day. */
+export type StepMode = 'wizard' | 'settings';
+
+export function WifiStep({
+  onDone,
+  mode = 'wizard',
+}: {
+  onDone: () => void;
+  mode?: StepMode;
+}) {
   const [status, setStatus] = useState<NetStatus | null>(null);
   const [networks, setNetworks] = useState<Network[] | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -572,12 +583,12 @@ function Wifi({ onDone }: { onDone: () => void }) {
       )}
 
       {busy === 'joining' && !joining && <p className="pulse">Joining…</p>}
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
 
       {online ? (
         <>
           <button className="primary" onClick={onDone}>
-            Continue
+            {mode === 'wizard' ? 'Continue' : 'Done'}
           </button>
           <button
             className="quiet"
@@ -590,7 +601,8 @@ function Wifi({ onDone }: { onDone: () => void }) {
           </button>
         </>
       ) : (
-        !joining && (
+        !joining &&
+        mode === 'wizard' && (
           <button className="quiet" onClick={onDone}>
             Skip for now
           </button>
@@ -609,7 +621,15 @@ function bars(signal: number): string {
 
 // ── 4. name ──────────────────────────────────────────────────────────────────
 
-function Name({ current, onDone }: { current: string; onDone: (name: string) => void }) {
+export function NameStep({
+  current,
+  onDone,
+  mode = 'wizard',
+}: {
+  current: string;
+  onDone: (name: string) => void;
+  mode?: StepMode;
+}) {
   const [naming, setNaming] = useState(current.startsWith('duck-') ? '' : current);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -632,7 +652,10 @@ function Name({ current, onDone }: { current: string; onDone: (name: string) => 
   return (
     <>
       <h1>Give it a name</h1>
-      <p className="sub">It is how you will find it in My ducks. You can change it later.</p>
+      <p className="sub">
+        It is how you will find it in My ducks.
+        {mode === 'wizard' && ' You can change it later, in its settings.'}
+      </p>
       <input
         value={naming}
         maxLength={40}
@@ -641,9 +664,15 @@ function Name({ current, onDone }: { current: string; onDone: (name: string) => 
         onChange={(e) => setNaming(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && void save()}
       />
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
       <button className="primary" disabled={busy} onClick={() => void save()}>
-        {busy ? 'Saving…' : naming.trim() ? 'Continue' : `Keep "${current}"`}
+        {busy
+          ? 'Saving…'
+          : !naming.trim()
+            ? `Keep "${current}"`
+            : mode === 'wizard'
+              ? 'Continue'
+              : 'Save'}
       </button>
     </>
   );
@@ -657,7 +686,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
       <h1>Sign it in</h1>
       <p className="sub">
         With a Hugging Face account, you can reach your duck from anywhere and share it.
-        This is optional, and you can do it later.
+        This is optional, and you can do it later from its settings.
       </p>
       <Account onDone={onDone} />
     </>

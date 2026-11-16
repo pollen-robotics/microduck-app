@@ -37,6 +37,8 @@ import {
   type SystemInfo,
 } from '../robot/api';
 import { versionOf } from './Software';
+import ErrorNote from './ErrorNote';
+import DuckMark from './DuckMark';
 
 /** How often to read `robot.health` while the screen is open. */
 const POLL_MS = 3000;
@@ -76,7 +78,12 @@ function Stat({
 }) {
   const Tag = onClick ? 'button' : 'div';
   return (
-    <Tag className={`stat ${tone}${onClick ? ' tappable' : ''}`} onClick={onClick}>
+    // No class for the quiet tone: `stat quiet` on a button matched
+    // `button.quiet` and lost the tile's padding.
+    <Tag
+      className={`stat${tone !== 'quiet' ? ` ${tone}` : ''}${onClick ? ' tappable' : ''}`}
+      onClick={onClick}
+    >
       {onClick && (
         <span className="chev" aria-hidden>
           ›
@@ -101,10 +108,16 @@ export default function Status({
   onDrive,
   onSoftware,
   onGamepad,
+  onJoinWifi,
+  onSettings,
 }: {
   onDrive: () => void;
   onSoftware: () => void;
   onGamepad: () => void;
+  /** Straight to the wifi step: the one setting this page has a reason to
+   *  send somebody to, since Drive needs it. */
+  onJoinWifi: () => void;
+  onSettings: () => void;
 }) {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
@@ -222,9 +235,7 @@ export default function Status({
   return (
     <div className="status">
       <section className={`hero-card ${verdict?.tone ?? 'quiet'}`}>
-        <span className="duck big" aria-hidden>
-          🦆
-        </span>
+        <DuckMark big />
         <div className="hero-text">
           <span className="verdict">
             <span className={`dot ${fresh ? 'live' : 'stale'}`} />
@@ -243,9 +254,14 @@ export default function Status({
         Drive
       </button>
       {net && !onWifi && (
-        <p className="sub center">
-          Driving streams video over wifi, and this duck is not on a network.
-        </p>
+        <>
+          <p className="sub center">
+            Driving streams video over wifi, and this duck is not on a network.
+          </p>
+          <button className="secondary" onClick={onJoinWifi}>
+            Connect it to wifi
+          </button>
+        </>
       )}
 
       {(update || updating) && (
@@ -349,6 +365,8 @@ export default function Status({
                 ? 'not connected'
                 : undefined
           }
+          tone={net && !net.ip4 ? 'warn' : 'quiet'}
+          onClick={onJoinWifi}
         />
         <Stat
           label="Gamepad"
@@ -380,7 +398,10 @@ export default function Status({
         />
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
+      <button className="secondary settings" onClick={onSettings}>
+        Settings
+      </button>
       {info?.serial && <p className="sub center foot">serial {info.serial}</p>}
     </div>
   );

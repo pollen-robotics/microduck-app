@@ -25,7 +25,7 @@ export default class Fallback extends Component<Props, State> {
       <div className="hero">
         <h1>Something went wrong</h1>
         <p className="sub">This screen could not be drawn. The robot is not affected.</p>
-        <p className="error">{String(this.state.error.message || this.state.error)}</p>
+        <pre className="error-detail">{String(this.state.error.message || this.state.error)}</pre>
         <button
           onClick={() => {
             this.setState({ error: null });
