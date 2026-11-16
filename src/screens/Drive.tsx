@@ -124,8 +124,18 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   }, [address]);
 
   // `connect` awaits a permission dialog, which can outlast the screen.
+  //
+  // **Set on mount, not only at creation.** StrictMode in development mounts,
+  // unmounts and mounts again; a ref that only ever went false stayed false
+  // after that first pass, so every connect stopped right here with no error —
+  // the video "paused" and "Waiting for the robot…" forever, in dev builds only.
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   async function readSitting() {
     try {

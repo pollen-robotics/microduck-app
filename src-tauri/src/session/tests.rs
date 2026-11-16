@@ -201,8 +201,15 @@ impl FakeRobot {
                     { "authenticated": ok, "attempts_remaining": left } }));
                 continue;
             }
-            if let Some(result) = answer(&method) {
-                self.reply(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+            match answer(&method) {
+                // A refusal, staged with [`refusal`].
+                Some(Value::Object(o)) if o.contains_key(REFUSAL) => {
+                    self.reply(json!({ "jsonrpc": "2.0", "id": id, "error": o[REFUSAL] }));
+                }
+                Some(result) => {
+                    self.reply(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+                }
+                None => {}
             }
         }
     }
@@ -231,6 +238,14 @@ async fn with_robot<T>(
             () = tokio::time::sleep(Duration::from_millis(2)) => {}
         }
     }
+}
+
+/// Marks an `answer` as an error reply rather than a result.
+const REFUSAL: &str = "__refusal";
+
+/// An `answer` that the fake robot sends back as a JSON-RPC error.
+fn refusal(code: i32, message: &str) -> Value {
+    json!({ REFUSAL: { "code": code, "message": message } })
 }
 
 /// A robot this app supports, answering everything it is asked.
@@ -643,7 +658,13 @@ async fn a_robot_that_will_not_say_hello_is_refused() {
     // saying so here is the point: the alternative is every screen above
     // hedging about what an older robot might have sent, and a failure four
     // screens later from a method that does not exist.
-    let answer = |method: &str| -> Option<Value> { (method != "hello").then(|| json!({})) };
+    let answer = |method: &str| -> Option<Value> {
+        Some(if method == "hello" {
+            refusal(duck_ipc_proto::code::METHOD_NOT_FOUND, "method not found")
+        } else {
+            json!({})
+        })
+    };
     let out = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
 
     let refusal = out.expect_err("a robot that cannot introduce itself must not be served");
@@ -652,6 +673,55 @@ async fn a_robot_that_will_not_say_hello_is_refused() {
         refusal.contains("duckctl"),
         "the way out has to be in the message: {refusal}"
     );
+}
+
+/// **A greeting that goes unanswered is not a robot that is too old.** Every
+/// daemon answers `hello`, so silence is the radio or a busy robot — and
+/// calling it "too old" sent people to update a duck that was up to date.
+#[tokio::test(start_paused = true)]
+async fn a_greeting_that_times_out_is_not_called_too_old() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    let mut robot = FakeRobot::new(a_robot(world));
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    session.bind(&discover().await, Some(PIN.into())).await;
+
+    let answer = |method: &str| -> Option<Value> { (method != "hello").then(|| json!({})) };
+    let out = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
+
+    let error = out.expect_err("no greeting, no service");
+    assert!(!error.contains("too old"), "{error}");
+    assert!(
+        error.contains("hello"),
+        "say which call went quiet: {error}"
+    );
+}
+
+/// Any refusal but `METHOD_NOT_FOUND` is the robot's to explain.
+#[tokio::test(start_paused = true)]
+async fn a_greeting_refused_for_another_reason_says_why() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    let mut robot = FakeRobot::new(a_robot(world));
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    session.bind(&discover().await, Some(PIN.into())).await;
+
+    let answer = |method: &str| -> Option<Value> {
+        Some(if method == "hello" {
+            refusal(duck_ipc_proto::code::INTERNAL_ERROR, "robotd is restarting")
+        } else {
+            json!({})
+        })
+    };
+    let out = with_robot(&mut robot, answer, session.call(&Call::NetStatus)).await;
+
+    let error = out.expect_err("a refused greeting is not served");
+    assert!(!error.contains("too old"), "{error}");
+    assert!(error.contains("robotd is restarting"), "{error}");
 }
 
 #[tokio::test(start_paused = true)]
