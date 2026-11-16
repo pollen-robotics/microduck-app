@@ -101,10 +101,16 @@ export default function Status({
   onDrive,
   onSoftware,
   onGamepad,
+  onJoinWifi,
+  onSettings,
 }: {
   onDrive: () => void;
   onSoftware: () => void;
   onGamepad: () => void;
+  /** Straight to the wifi step: the one setting this page has a reason to
+   *  send somebody to, since Drive needs it. */
+  onJoinWifi: () => void;
+  onSettings: () => void;
 }) {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
@@ -243,9 +249,14 @@ export default function Status({
         Drive
       </button>
       {net && !onWifi && (
-        <p className="sub center">
-          Driving streams video over wifi, and this duck is not on a network.
-        </p>
+        <>
+          <p className="sub center">
+            Driving streams video over wifi, and this duck is not on a network.
+          </p>
+          <button className="secondary" onClick={onJoinWifi}>
+            Connect it to wifi
+          </button>
+        </>
       )}
 
       {(update || updating) && (
@@ -349,6 +360,8 @@ export default function Status({
                 ? 'not connected'
                 : undefined
           }
+          tone={net && !net.ip4 ? 'warn' : 'quiet'}
+          onClick={onJoinWifi}
         />
         <Stat
           label="Gamepad"
@@ -381,6 +394,9 @@ export default function Status({
       </div>
 
       {error && <p className="error">{error}</p>}
+      <button className="secondary settings" onClick={onSettings}>
+        Settings
+      </button>
       {info?.serial && <p className="sub center foot">serial {info.serial}</p>}
     </div>
   );

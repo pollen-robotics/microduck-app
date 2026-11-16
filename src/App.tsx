@@ -19,6 +19,7 @@ import Drive from './screens/Drive';
 import Fallback from './screens/Fallback';
 import Software from './screens/Software';
 import Gamepad from './screens/Gamepad';
+import { SettingsMenu, SettingsStep, type SettingsPage } from './screens/Settings';
 import Status from './screens/Status';
 import Wizard from './screens/Wizard';
 import {
@@ -36,7 +37,7 @@ import './App.css';
  * is it alright, and drive it. Moves, the Hub, wifi, logs and the rest of the
  * machinery are still in `screens/` (`Play`, `Setup`, `Robot`), unreachable
  * from here until they are given the same treatment. */
-type Page = 'status' | 'drive' | 'software' | 'gamepad';
+type Page = 'status' | 'drive' | 'software' | 'gamepad' | 'settings' | SettingsPage;
 
 /** Whichever robot the app is pointed at, however it got there. */
 type Chosen = { name: string; address: string };
@@ -50,6 +51,10 @@ type View =
 export default function App() {
   const [view, setView] = useState<View>({ at: 'starting' });
   const [page, setPage] = useState<Page>('status');
+  /** Where a settings step goes back to: the menu it was picked from, or the
+   *  status page when it was reached straight from there (the wifi tile, the
+   *  "no network" line under Drive). */
+  const [returnTo, setReturnTo] = useState<'status' | 'settings'>('status');
   const [link, setLink] = useState<LinkState>('down');
 
   useEffect(() => {
@@ -82,6 +87,7 @@ export default function App() {
 
   function opened(robot: Chosen) {
     setPage('status');
+    setReturnTo('status');
     setView({ at: 'robot', robot });
   }
 
@@ -110,6 +116,18 @@ export default function App() {
 
   const { robot } = view;
 
+  /** Open a settings step, remembering where it was opened from. */
+  function step(to: SettingsPage, from: 'status' | 'settings') {
+    setReturnTo(from);
+    setPage(to);
+  }
+
+  const pill = (
+    <span className={`link-pill ${link}`}>
+      {link === 'up' ? 'connected' : link === 'connecting' ? 'connecting…' : 'reconnecting…'}
+    </span>
+  );
+
   if (page === 'drive')
     return (
       <main className="wide">
@@ -119,6 +137,43 @@ export default function App() {
       </main>
     );
 
+  if (page === 'settings')
+    return (
+      <main>
+        <div className="robot-top">
+          <button className="quiet back" onClick={() => setPage('status')}>
+            ← {robot.name || 'status'}
+          </button>
+          {pill}
+        </div>
+        <Fallback onBack={() => setPage('status')}>
+          <SettingsMenu onOpen={(to) => step(to, 'settings')} />
+        </Fallback>
+      </main>
+    );
+
+  if (page === 'wifi' || page === 'name' || page === 'account') {
+    const done = () => setPage(returnTo);
+    return (
+      <main>
+        <div className="robot-top">
+          <button className="quiet back" onClick={done}>
+            ← {returnTo === 'settings' ? 'settings' : robot.name || 'status'}
+          </button>
+          {pill}
+        </div>
+        <Fallback onBack={done}>
+          <SettingsStep
+            page={page}
+            current={robot.name}
+            onDone={done}
+            onRenamed={(name) => setView({ at: 'robot', robot: { ...robot, name } })}
+          />
+        </Fallback>
+      </main>
+    );
+  }
+
   if (page === 'software' || page === 'gamepad')
     return (
       <main>
@@ -126,9 +181,7 @@ export default function App() {
           <button className="quiet back" onClick={() => setPage('status')}>
             ← {robot.name || 'status'}
           </button>
-          <span className={`link-pill ${link}`}>
-            {link === 'up' ? 'connected' : link === 'connecting' ? 'connecting…' : 'reconnecting…'}
-          </span>
+          {pill}
         </div>
         <Fallback onBack={() => setPage('status')}>
           {page === 'software' ? <Software /> : <Gamepad />}
@@ -144,9 +197,7 @@ export default function App() {
         </button>
         {/* Bluetooth, which everything on this page is read over. Reconnects
             on its own; this only says it is doing so. */}
-        <span className={`link-pill ${link}`}>
-          {link === 'up' ? 'connected' : link === 'connecting' ? 'connecting…' : 'reconnecting…'}
-        </span>
+        {pill}
       </div>
       <h1>{robot.name || robot.address}</h1>
       <Fallback onBack={() => setView({ at: 'ducks' })}>
@@ -154,6 +205,8 @@ export default function App() {
           onDrive={() => setPage('drive')}
           onSoftware={() => setPage('software')}
           onGamepad={() => setPage('gamepad')}
+          onJoinWifi={() => step('wifi', 'status')}
+          onSettings={() => setPage('settings')}
         />
       </Fallback>
     </main>

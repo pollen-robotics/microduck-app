@@ -124,9 +124,9 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
           }}
         />
       )}
-      {step === 'wifi' && <Wifi onDone={() => setStep('name')} />}
+      {step === 'wifi' && <WifiStep onDone={() => setStep('name')} />}
       {step === 'name' && robot && (
-        <Name
+        <NameStep
           current={robot.info.name}
           onDone={(name) => {
             setRobot({ ...robot, info: { ...robot.info, name } });
@@ -421,7 +421,20 @@ function Hello({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: (
 
 // ── 3. wifi ──────────────────────────────────────────────────────────────────
 
-function Wifi({ onDone }: { onDone: () => void }) {
+/** Where a step is shown. **`wizard`**: one of the set-up questions, with a
+ *  way past it. **`settings`**: changing it later, from the robot's settings,
+ *  where leaving is the back button and finishing says so. Same step either
+ *  way, so a robot set up without wifi is put on it by the screen it would
+ *  have seen on the first day. */
+export type StepMode = 'wizard' | 'settings';
+
+export function WifiStep({
+  onDone,
+  mode = 'wizard',
+}: {
+  onDone: () => void;
+  mode?: StepMode;
+}) {
   const [status, setStatus] = useState<NetStatus | null>(null);
   const [networks, setNetworks] = useState<Network[] | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -577,7 +590,7 @@ function Wifi({ onDone }: { onDone: () => void }) {
       {online ? (
         <>
           <button className="primary" onClick={onDone}>
-            Continue
+            {mode === 'wizard' ? 'Continue' : 'Done'}
           </button>
           <button
             className="quiet"
@@ -590,7 +603,8 @@ function Wifi({ onDone }: { onDone: () => void }) {
           </button>
         </>
       ) : (
-        !joining && (
+        !joining &&
+        mode === 'wizard' && (
           <button className="quiet" onClick={onDone}>
             Skip for now
           </button>
@@ -609,7 +623,15 @@ function bars(signal: number): string {
 
 // ── 4. name ──────────────────────────────────────────────────────────────────
 
-function Name({ current, onDone }: { current: string; onDone: (name: string) => void }) {
+export function NameStep({
+  current,
+  onDone,
+  mode = 'wizard',
+}: {
+  current: string;
+  onDone: (name: string) => void;
+  mode?: StepMode;
+}) {
   const [naming, setNaming] = useState(current.startsWith('duck-') ? '' : current);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -632,7 +654,10 @@ function Name({ current, onDone }: { current: string; onDone: (name: string) => 
   return (
     <>
       <h1>Give it a name</h1>
-      <p className="sub">It is how you will find it in My ducks. You can change it later.</p>
+      <p className="sub">
+        It is how you will find it in My ducks.
+        {mode === 'wizard' && ' You can change it later, in its settings.'}
+      </p>
       <input
         value={naming}
         maxLength={40}
@@ -643,7 +668,13 @@ function Name({ current, onDone }: { current: string; onDone: (name: string) => 
       />
       {error && <p className="error">{error}</p>}
       <button className="primary" disabled={busy} onClick={() => void save()}>
-        {busy ? 'Saving…' : naming.trim() ? 'Continue' : `Keep "${current}"`}
+        {busy
+          ? 'Saving…'
+          : !naming.trim()
+            ? `Keep "${current}"`
+            : mode === 'wizard'
+              ? 'Continue'
+              : 'Save'}
       </button>
     </>
   );
@@ -657,7 +688,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
       <h1>Sign it in</h1>
       <p className="sub">
         With a Hugging Face account, you can reach your duck from anywhere and share it.
-        This is optional, and you can do it later.
+        This is optional, and you can do it later from its settings.
       </p>
       <Account onDone={onDone} />
     </>

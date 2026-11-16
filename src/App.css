@@ -1392,3 +1392,10 @@ html.scanning #root {
   position: relative;
   width: min(100%, 320px);
 }
+
+/* ── robot: settings ─────────────────────────────────────────────────────── */
+
+/* Under the tiles, apart from them: somewhere to go, not a reading. */
+.status button.settings {
+  margin-top: 20px;
+}
