@@ -36,7 +36,7 @@ npm run tauri dev
 On an iPhone, once per clone:
 
 ```bash
-npm run tauri ios init
+./scripts/ios-init.sh
 ```
 
 ```bash
@@ -60,6 +60,17 @@ Everything under `src-tauri/gen/apple/` therefore reproduces from those two
 files and is gitignored. Delete it and re-run `ios init` whenever the config
 changes: the team and the framework are baked into the Xcode project at
 generation time, so an already-generated project will not pick them up.
+
+**The app icon** is `app-icon.png` (the microduck head sticker on a square
+canvas). Everything in `src-tauri/icons/` is generated from it:
+
+```bash
+npx tauri icon app-icon.png --ios-color '#ffffff'
+```
+
+Then flatten `src-tauri/icons/ios/*.png` to opaque RGB — `tauri icon` leaves an
+alpha channel on them, and App Store Connect rejects an icon that has one. The
+init scripts copy `icons/ios/` and `icons/android/` into the generated projects.
 
 **iOS 27 needs the scene manifest in `Info.ios.plist`.** Built with the iOS 27
 SDK, an app that has not adopted the scene lifecycle is stopped by UIKit as it
