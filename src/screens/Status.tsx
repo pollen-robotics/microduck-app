@@ -38,6 +38,7 @@ import {
 } from '../robot/api';
 import { versionOf } from './Software';
 import ErrorNote from './ErrorNote';
+import DuckMark from './DuckMark';
 
 /** How often to read `robot.health` while the screen is open. */
 const POLL_MS = 3000;
@@ -77,7 +78,12 @@ function Stat({
 }) {
   const Tag = onClick ? 'button' : 'div';
   return (
-    <Tag className={`stat ${tone}${onClick ? ' tappable' : ''}`} onClick={onClick}>
+    // No class for the quiet tone: `stat quiet` on a button matched
+    // `button.quiet` and lost the tile's padding.
+    <Tag
+      className={`stat${tone !== 'quiet' ? ` ${tone}` : ''}${onClick ? ' tappable' : ''}`}
+      onClick={onClick}
+    >
       {onClick && (
         <span className="chev" aria-hidden>
           ›
@@ -229,9 +235,7 @@ export default function Status({
   return (
     <div className="status">
       <section className={`hero-card ${verdict?.tone ?? 'quiet'}`}>
-        <span className="duck big" aria-hidden>
-          🦆
-        </span>
+        <DuckMark big />
         <div className="hero-text">
           <span className="verdict">
             <span className={`dot ${fresh ? 'live' : 'stale'}`} />

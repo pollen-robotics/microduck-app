@@ -42,6 +42,7 @@ import {
 } from '../robot/api';
 import { settle } from '../robot/settle';
 import ErrorNote from './ErrorNote';
+import DuckMark from './DuckMark';
 
 type Step = 'find' | 'hello' | 'wifi' | 'name' | 'account' | 'done';
 
@@ -139,9 +140,7 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
       {step === 'done' && robot && (
         <>
           <div className="hero">
-            <span className="duck big" aria-hidden>
-              🦆
-            </span>
+            <DuckMark big />
             <h1>{robot.info.name} is ready</h1>
             <p className="sub">
               Next time, it is one tap from My ducks whenever it is switched on nearby.
@@ -262,9 +261,7 @@ function Find({
         <h1>Check it is yours</h1>
         <p className="sub">So only somebody with the duck in hand can set it up.</p>
         <div className="duck-card static">
-          <span className="duck" aria-hidden>
-            🦆
-          </span>
+          <DuckMark />
           <span className="duck-card-text">
             <span className="row-main">{asking.name}</span>
           </span>
@@ -334,9 +331,7 @@ function Find({
                     disabled={connecting !== null}
                     onClick={() => (scanned ? void connect(seen, scanned) : setAsking(seen))}
                   >
-                    <span className="duck" aria-hidden>
-                      🦆
-                    </span>
+                    <DuckMark />
                     <span className="duck-card-text">
                       <span className="row-main">{seen.name}</span>
                       <span className="row-sub">
@@ -401,9 +396,7 @@ function Hello({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: (
   return (
     <>
       <div className="hero">
-        <span className="duck big" aria-hidden>
-          🦆
-        </span>
+        <DuckMark big quacking={quacked === 'yes'} />
         <h1>Did it quack?</h1>
         <p className="sub">
           {quacked === 'no'

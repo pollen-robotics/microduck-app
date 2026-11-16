@@ -35,6 +35,7 @@ import {
   type Sighting,
 } from '../robot/api';
 import ErrorNote from './ErrorNote';
+import DuckMark from './DuckMark';
 
 type Props = {
   /** A known robot has answered with its serial; open it. */
@@ -178,9 +179,7 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
                     disabled={editing || !here || opening !== null}
                     onClick={() => void open(sighting)}
                   >
-                    <span className="duck" aria-hidden>
-                      🦆
-                    </span>
+                    <DuckMark />
                     <span className="duck-card-text">
                       <span className="row-main">{sighting.robot.name || 'a duck'}</span>
                       <span className="row-sub">

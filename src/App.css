@@ -5,13 +5,33 @@
  * code rather than rediscover on a notched screen.
  */
 
+/*
+ * **The look is pollen-robotics.com/microduck's**: near-black, cream type, four
+ * loud accents, square corners and hard offset shadows — a sticker sheet
+ * rather than a settings app. Anton for headlines and the numbers that matter,
+ * DM Sans for everything read; both are bundled (`main.tsx`), because the app
+ * is often used where the phone's only network is the duck.
+ */
 :root {
-  --bg: #14161a;
-  --fg: #e8e6e3;
-  --dim: #8a8f98;
-  --ok: #4ade80;
-  --bad: #f87171;
-  --line: #262a31;
+  --bg: #08080c;
+  --surface: #101018;
+  --surface-2: #181824;
+  --line: #2c2c3c;
+  --fg: #faf8f2;
+  --dim: #a8a59c;
+  --ink: #101018;
+  --paper: #faf8f2;
+  --orange: #ff7a2f;
+  --yellow: #ffd23f;
+  --pink: #ff2fa8;
+  --cyan: #2ff0e6;
+  --lilac: #9d87e8;
+  --ok: var(--cyan);
+  --warn: var(--yellow);
+  --bad: #ff5f57;
+  --card: var(--surface);
+  --display: 'Anton', 'Impact', sans-serif;
+  --body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   color-scheme: dark;
 }
 
@@ -23,7 +43,8 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  font: 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font: 15px/1.45 var(--body);
+  -webkit-font-smoothing: antialiased;
 }
 
 main {
@@ -36,22 +57,23 @@ main {
 
 h1 {
   margin: 0;
-  font-size: 26px;
-  letter-spacing: -0.02em;
+  font: 400 34px/1.05 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
 }
 
 .sub {
-  margin: 4px 0 20px;
+  margin: 6px 0 20px;
   color: var(--dim);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 h2 {
-  margin: 24px 0 8px;
+  margin: 26px 0 10px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   color: var(--dim);
 }
 
@@ -62,25 +84,76 @@ h2 {
   letter-spacing: 0;
 }
 
+/* Every button starts as nothing: rows, cards and tiles are buttons too, and
+   each draws itself. */
 button {
   width: 100%;
   padding: 14px;
   border: 0;
-  border-radius: 10px;
-  background: #3b82f6;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 600;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* **The actions**, as the site draws them: uppercase, a thick ink border and
+   a hard shadow that the button presses into. Orange with a cream shadow is
+   the one thing to do; cream with an orange shadow is the other. */
+button:not([class]),
+button.primary,
+button.secondary,
+button.danger,
+button.drive-action {
+  border: 3px solid var(--ink);
+  background: var(--orange);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  box-shadow: 5px 5px 0 var(--paper);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+button:not([class]):active:not(:disabled),
+button.primary:active:not(:disabled),
+button.secondary:active:not(:disabled),
+button.danger:active:not(:disabled),
+button.drive-action:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 2px 2px 0 var(--paper);
+}
+
+button.secondary {
+  background: var(--paper);
+  box-shadow: 5px 5px 0 var(--orange);
+}
+
+button.secondary:active:not(:disabled) {
+  box-shadow: 2px 2px 0 var(--orange);
 }
 
 button:disabled {
-  background: #2a3340;
+  cursor: default;
+}
+
+button:not([class]):disabled,
+button.primary:disabled,
+button.secondary:disabled,
+button.danger:disabled,
+button.drive-action:disabled {
+  border-color: var(--line);
+  background: var(--surface-2);
   color: var(--dim);
+  box-shadow: none;
 }
 
 .error {
   color: var(--bad);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .robot {
@@ -180,7 +253,7 @@ pre {
 }
 
 .row-main {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .row-sub {
@@ -188,13 +261,15 @@ pre {
   font-size: 12px;
 }
 
+/* The ways out and the second thoughts: small caps, no box. */
 button.quiet {
   width: auto;
   padding: 8px 0;
-  background: none;
   color: var(--dim);
-  font-size: 13px;
-  font-weight: 400;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .back {
@@ -208,7 +283,7 @@ button.quiet {
    as `.mini.bad`, which asks the other destructive question. */
 button.danger {
   background: var(--bad);
-  color: #1a0a0a;
+  color: var(--ink);
 }
 
 .link-up {
@@ -221,9 +296,9 @@ button.danger {
 
 .ask {
   margin-top: 16px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  padding: 16px;
+  border: 2px solid var(--line);
+  background: var(--surface);
 }
 
 .ask h2 {
@@ -232,13 +307,18 @@ button.danger {
 
 input {
   width: 100%;
-  margin-bottom: 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #0e1014;
+  margin-bottom: 12px;
+  padding: 13px 12px;
+  border: 2px solid var(--line);
+  border-radius: 0;
+  background: var(--bg);
   color: var(--fg);
-  font-size: 16px; /* 16px or iOS zooms the page on focus. */
+  font: 500 16px var(--body); /* 16px or iOS zooms the page on focus. */
+}
+
+input:focus {
+  border-color: var(--orange);
+  outline: none;
 }
 
 /* A download's progress. Only downloads have a percentage; every other phase
@@ -693,10 +773,11 @@ nav button[aria-current='true'] {
 button.link {
   width: auto;
   padding: 4px 0;
-  background: none;
-  color: #60a5fa;
-  font-size: 15px;
-  font-weight: 500;
+  color: var(--orange);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 button.link.danger-text {
@@ -718,9 +799,14 @@ button.link.danger-text {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #1a1d23;
+  border: 2px solid var(--line);
+  background: var(--surface);
+}
+
+/* Here, so tappable: lifted off the page like a sticker. */
+.duck-card.here {
+  border-color: var(--paper);
+  box-shadow: 5px 5px 0 var(--orange);
 }
 
 .duck-card.ask {
@@ -735,11 +821,16 @@ button.link.danger-text {
 }
 
 .duck-card.away {
-  opacity: 0.55;
+  opacity: 0.5;
+}
+
+.duck-card.away .duck img {
+  filter: grayscale(1);
 }
 
 .duck-card.connecting {
-  border-color: #3b82f6;
+  border-color: var(--orange);
+  box-shadow: 5px 5px 0 var(--paper);
 }
 
 .duck-card-main {
@@ -778,7 +869,7 @@ button.link.danger-text {
 .duck-card .row-sub {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   font-size: 13px;
 }
 
@@ -788,29 +879,30 @@ button.link.danger-text {
   padding: 0 14px 12px;
 }
 
+/* The sticker head (`DuckMark.tsx`). Wider than tall, as the sticker is. */
 .duck {
-  display: grid;
+  display: block;
   flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: #262b34;
-  font-size: 24px;
+  width: 64px;
+}
+
+.duck img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .duck.big {
-  width: 88px;
-  height: 88px;
-  margin: 0 auto 16px;
-  font-size: 48px;
+  width: 176px;
+  margin: 0 auto 18px;
 }
 
 .dot {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
   background: var(--dim);
 }
 
@@ -820,21 +912,30 @@ button.link.danger-text {
 
 .dot.connecting,
 .dot.looking {
-  background: #60a5fa;
+  background: var(--orange);
   animation: pulse 1.2s ease-in-out infinite;
 }
 
+/* News: a yellow slab with ink type, the site's ticker colour. */
 .banner {
-  margin: 0 0 16px;
-  padding: 14px;
-  border: 1px solid #3b82f6;
-  border-radius: 14px;
-  background: #172033;
+  margin: 4px 0 20px;
+  padding: 16px;
+  border: 3px solid var(--ink);
+  background: var(--yellow);
+  color: var(--ink);
+  box-shadow: 5px 5px 0 var(--paper);
 }
 
 .banner .row-main {
   display: block;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+  font-size: 16px;
+}
+
+.banner button:not([class]) {
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: 4px 4px 0 var(--orange);
 }
 
 .actions {
@@ -843,18 +944,30 @@ button.link.danger-text {
 }
 
 button.primary {
-  margin-top: 8px;
+  margin-top: 12px;
   padding: 16px;
-  border-radius: 14px;
-  font-size: 17px;
+  font-size: 16px;
 }
 
 .wizard button.quiet {
   display: block;
   width: 100%;
   padding: 12px 0;
-  font-size: 15px;
+  font-size: 13px;
   text-align: center;
+}
+
+/* Clear of the shadow of the button above. */
+.wizard button.primary + button.quiet,
+.pin-form button.primary + button.quiet {
+  margin-top: 10px;
+}
+
+.duck-card .chev {
+  padding-right: 4px;
+  color: var(--orange);
+  font-size: 24px;
+  font-weight: 700;
 }
 
 .wizard button.quiet.back {
@@ -888,20 +1001,18 @@ button.primary {
 }
 
 .dots li {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  width: 10px;
+  height: 10px;
   background: var(--line);
 }
 
 .dots li.past {
-  background: #3b82f6;
+  background: var(--orange);
 }
 
 .dots li.now {
-  width: 22px;
-  border-radius: 4px;
-  background: #3b82f6;
+  width: 26px;
+  background: var(--orange);
 }
 
 .hero {
@@ -936,11 +1047,10 @@ button.primary {
 /* ── the code: QR first, six digits behind it ────────────────────────────── */
 
 .pin-form {
-  margin-top: 12px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #1a1d23;
+  margin-top: 14px;
+  padding: 16px;
+  border: 2px solid var(--line);
+  background: var(--surface);
 }
 
 .pin-form .row-sub {
@@ -948,10 +1058,15 @@ button.primary {
 }
 
 input.pin {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 26px;
-  letter-spacing: 0.4em;
+  font: 400 30px var(--display);
+  letter-spacing: 0.3em;
   text-align: center;
+}
+
+input.pin::placeholder {
+  color: var(--dim);
+  font: 500 16px var(--body);
+  letter-spacing: 0.04em;
 }
 
 .pin-form .error {
@@ -971,16 +1086,10 @@ input.pin {
   width: 100%;
   margin: 0;
   border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0 0 14px 14px;
+  border-top: 2px solid var(--line);
 }
 
 /* ── robot: status ───────────────────────────────────────────────────────── */
-
-:root {
-  --warn: #fbbf24;
-  --card: #1a1d23;
-}
 
 .robot-top,
 .drive-top {
@@ -992,8 +1101,11 @@ input.pin {
 }
 
 .link-pill {
-  font-size: 12px;
   color: var(--dim);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .link-pill.up {
@@ -1008,37 +1120,34 @@ input.pin {
   margin-top: 16px;
 }
 
+/* The verdict, in the colour of what it says: the card's border and its hard
+   shadow both take the tone, so the state reads from across the room. */
 .hero-card {
+  --tone: var(--line);
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: linear-gradient(160deg, #1f232b, var(--card));
+  gap: 14px;
+  padding: 16px;
+  border: 3px solid var(--tone);
+  background: var(--surface);
+  box-shadow: 6px 6px 0 var(--tone);
 }
 
-.hero-card .duck.big {
-  width: 64px;
-  height: 64px;
-  margin: 0;
-  font-size: 34px;
+.hero-card.ok {
+  --tone: var(--ok);
 }
 
-.hero-card.ok .duck.big {
-  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.35);
-}
-
-.hero-card.warn .duck.big {
-  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.4);
+.hero-card.warn {
+  --tone: var(--warn);
 }
 
 .hero-card.bad {
-  border-color: rgba(248, 113, 113, 0.5);
+  --tone: var(--bad);
 }
 
-.hero-card.bad .duck.big {
-  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.45);
+.hero-card .duck.big {
+  width: 96px;
+  margin: 0;
 }
 
 .hero-text {
@@ -1051,10 +1160,10 @@ input.pin {
 .verdict {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 21px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  gap: 9px;
+  font: 400 28px/1.05 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
 }
 
 .hero-card.ok .verdict {
@@ -1071,7 +1180,7 @@ input.pin {
 
 .reason {
   color: var(--dim);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .dot.live {
@@ -1084,9 +1193,8 @@ input.pin {
 }
 
 button.primary.drive {
-  margin: 16px 0 6px;
+  margin: 24px 0 8px;
   padding: 18px;
-  border-radius: 14px;
   font-size: 18px;
 }
 
@@ -1094,7 +1202,7 @@ button.primary.drive {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 18px;
+  margin-top: 22px;
 }
 
 .stat {
@@ -1103,34 +1211,32 @@ button.primary.drive {
   gap: 2px;
   min-width: 0;
   padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  border: 2px solid var(--line);
   background: var(--card);
 }
 
 .stat-label {
   color: var(--dim);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .stat-value {
   overflow: hidden;
-  font-size: 24px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  margin-top: 2px;
+  font: 400 30px/1.15 var(--display);
+  letter-spacing: 0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 .stat-unit {
-  margin-left: 3px;
+  margin-left: 4px;
   color: var(--dim);
-  font-size: 14px;
-  font-weight: 500;
+  font: 500 14px var(--body);
 }
 
 .stat-sub {
@@ -1142,7 +1248,7 @@ button.primary.drive {
 }
 
 .stat.bad {
-  border-color: rgba(248, 113, 113, 0.5);
+  border-color: var(--bad);
 }
 
 .stat.bad .stat-value {
@@ -1155,17 +1261,15 @@ button.primary.drive {
 
 .gauge {
   display: block;
-  height: 5px;
+  height: 6px;
   margin: 6px 0 4px;
   overflow: hidden;
-  border-radius: 3px;
   background: var(--line);
 }
 
 .gauge span {
   display: block;
   height: 100%;
-  border-radius: 3px;
   background: var(--ok);
   transition: width 0.4s ease;
 }
@@ -1184,19 +1288,22 @@ main.wide {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  padding: 5px 10px;
+  border: 2px solid var(--line);
   background: var(--card);
-  font-size: 13px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .chip.ok {
-  border-color: rgba(74, 222, 128, 0.4);
+  border-color: var(--ok);
+  color: var(--ok);
 }
 
 .chip.bad {
-  border-color: rgba(248, 113, 113, 0.5);
+  border-color: var(--bad);
   color: var(--bad);
 }
 
@@ -1205,18 +1312,18 @@ main.wide {
 }
 
 .drive-screen .stream {
-  border-radius: 16px;
+  border: 3px solid var(--paper);
 }
 
 button.drive-action {
-  margin-top: 8px;
+  margin-top: 14px;
   padding: 18px;
-  border-radius: 14px;
   font-size: 18px;
 }
 
 button.drive-action.stop:not(:disabled) {
-  background: #dc2626;
+  background: var(--paper);
+  box-shadow: 5px 5px 0 var(--bad);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1241,21 +1348,25 @@ button.stat.tappable {
 
 button.stat.tappable .chev {
   position: absolute;
-  top: 12px;
-  right: 14px;
-  color: var(--dim);
-  font-size: 18px;
+  top: 10px;
+  right: 12px;
+  color: var(--orange);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+button.stat.tappable:active {
+  border-color: var(--orange);
 }
 
 button.banner.update {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 14px 0 0;
-  border-color: rgba(251, 191, 36, 0.55);
-  background: rgba(251, 191, 36, 0.08);
-  color: var(--warn);
-  font-weight: 600;
+  margin: 18px 0 0;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   text-align: left;
 }
 
@@ -1271,16 +1382,15 @@ button.banner.update .row-main {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
   padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  border: 2px solid var(--line);
   background: var(--card);
 }
 
 .card-block.accent {
-  border-color: rgba(59, 130, 246, 0.55);
-  background: linear-gradient(160deg, #172033, var(--card));
+  border: 3px solid var(--orange);
+  box-shadow: 6px 6px 0 var(--orange);
 }
 
 .card-block button.primary {
@@ -1288,18 +1398,12 @@ button.banner.update .row-main {
 }
 
 .big-version {
-  font-size: 30px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-button.secondary {
-  background: #262b34;
-  color: var(--fg);
+  font: 400 34px/1.1 var(--display);
+  letter-spacing: 0.01em;
 }
 
 .slot-card.booted {
-  border: 2px solid var(--fg);
+  border: 2px solid var(--paper);
 }
 
 .slot-card.standby {
@@ -1317,12 +1421,12 @@ button.secondary {
 }
 
 .card-block.uptodate {
-  border-color: rgba(74, 222, 128, 0.45);
+  border-color: var(--ok);
 }
 
 .card-block.uptodate .verdict {
   color: var(--ok);
-  font-size: 19px;
+  font-size: 24px;
 }
 
 .card-block .stat-sub {
@@ -1382,8 +1486,7 @@ html.scanning #root {
   width: min(70vw, 280px);
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
-  border: 3px solid #fff;
-  border-radius: 16px;
+  border: 4px solid var(--orange);
   /* Dims everything outside the frame. */
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
 }
@@ -1419,15 +1522,15 @@ html.scanning #root {
 button.link.error-more {
   width: auto;
   padding: 0;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--dim);
 }
 
 .error-detail {
   margin: 4px 0 0;
   padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--line);
+  border-left: 3px solid var(--bad);
+  background: var(--surface-2);
   color: var(--dim);
   font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: pre-wrap;
