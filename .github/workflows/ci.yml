@@ -82,7 +82,7 @@ jobs:
 
       # Link the actual Xcode app too: a Rust library build cannot catch a missing Apple
       # framework referenced by a native plugin (AuthenticationServices was one).
-      - run: npm run tauri ios init -- --ci
+      - run: ./scripts/ios-init.sh --ci
       - run: npm run tauri ios build -- --no-sign --ci
 
   # **An APK somebody else can install**, which is the whole reason this job

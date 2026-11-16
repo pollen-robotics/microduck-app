@@ -83,3 +83,12 @@ open(path, "w").write(patched)
 PY2
   echo "patched $MANIFEST to disable Auto Backup"
 fi
+
+# **The app icon.**
+#
+# The template ships Tauri's own launcher icon. The real one lives in
+# `src-tauri/icons/android/` (made by `tauri icon`, see the README), laid out
+# like `res/`, so it is copied over the template's as is.
+RES=src-tauri/gen/android/app/src/main/res
+cp -R src-tauri/icons/android/. "$RES/"
+echo "copied the app icon into $RES"
