@@ -933,7 +933,7 @@ button.primary {
   display: none;
 }
 
-/* ── PIN ─────────────────────────────────────────────────────────────────── */
+/* ── the code: QR first, six digits behind it ────────────────────────────── */
 
 .pin-form {
   margin-top: 12px;
@@ -956,6 +956,15 @@ input.pin {
 
 .pin-form .error {
   margin: 0 0 10px;
+}
+
+/* The ways out of the form — the other way in, and Cancel — as full-width
+   lines under the main button, wherever the form is drawn. */
+.pin-form button.quiet {
+  display: block;
+  width: 100%;
+  padding: 10px 0;
+  text-align: center;
 }
 
 .duck-card .pin-form {

@@ -55,9 +55,10 @@ export const setupCodeRobot = (code: string) => SETUP_CODE.exec(code)?.[2] ?? nu
 export const canScan = () => invoke<boolean>('can_scan');
 
 /** Mirrors `session::PIN_NEEDED` and `session::PIN_WRONG`, which is how a
- *  screen knows to ask for the PIN rather than show an error. */
-export const PIN_NEEDED = 'This duck needs its PIN.';
-export const PIN_WRONG = "That PIN is not this duck's.";
+ *  screen knows to ask for the code rather than show an error.
+ *  `tests/access-words.test.mjs` fails if these and the Rust ones drift. */
+export const PIN_NEEDED = 'This duck needs its code.';
+export const PIN_WRONG = 'That code does not match this duck.';
 export const isPinError = (e: unknown) => {
   const text = String(e);
   // The refusal goes on to say how many tries are left.
@@ -87,7 +88,7 @@ export const accessError = (e: unknown) => {
     text.includes('Bluetooth pairing failed:')
   ) {
     return withDetail(
-      'Could not authenticate this duck. Check its setup code, keep the phone nearby, and try again.',
+      'Could not check this duck’s QR code. Scan it again with the phone close to the duck.',
       text,
     );
   }

@@ -259,7 +259,7 @@ function Find({
   if (asking) {
     return (
       <>
-        <h1>Enter its access code</h1>
+        <h1>Check it is yours</h1>
         <p className="sub">So only somebody with the duck in hand can set it up.</p>
         <div className="duck-card static">
           <span className="duck" aria-hidden>
@@ -293,7 +293,11 @@ function Find({
       </p>
 
       {scanAvailable && !scanned && (
-        <button className="quiet" onClick={() => setScanning(true)} disabled={connecting !== null}>
+        <button
+          className="primary"
+          onClick={() => setScanning(true)}
+          disabled={connecting !== null}
+        >
           Scan the QR code on its label
         </button>
       )}

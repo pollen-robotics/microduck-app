@@ -178,13 +178,13 @@ export default function Scanner({ onCode, onClose }: Props) {
     miss === 'photo-none'
       ? 'No QR code found in that photo. Try one where the code is sharp and fills more of the picture.'
       : miss === 'photo-other'
-        ? 'The QR in that photo is not a duck setup code.'
+        ? 'The QR code in that photo is not a duck’s. Choose a photo of the one on its label.'
         : phase === 'denied'
-          ? 'Camera access is off for microduck. Allow it in Settings to scan, choose a photo of the code, or paste the code instead.'
+          ? 'Camera access is off for microduck. Allow it in Settings to scan, or choose a photo of the QR code instead.'
           : phase === 'photo'
             ? 'Choose a photo of the QR code on your duck’s label.'
             : miss === 'camera-other'
-              ? 'That is not a duck setup code. Point at the QR on its label.'
+              ? 'That QR code is not a duck’s. Point at the one on its label.'
               : 'Point the camera at the QR code on your duck’s label.';
 
   return createPortal(

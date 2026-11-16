@@ -46,11 +46,15 @@ use crate::link::{self, Link};
 
 /// What a call says when the session has no PIN for the robot it is bound
 /// to. The screens match on these two sentences to ask for one, so they are
-/// mirrored in `api.ts` and must change together.
-pub const PIN_NEEDED: &str = "This duck needs its PIN.";
+/// mirrored in `api.ts` — `tests/access-words.test.mjs` fails if the two drift.
+///
+/// **"Code", never "PIN".** A person is meant to know only the QR on the
+/// duck's label; the six digits are its typed backup, and both are "the code"
+/// to somebody holding the phone.
+pub const PIN_NEEDED: &str = "This duck needs its code.";
 /// What a call says when the robot refused the PIN it was given. The start of
 /// the sentence: the rest says how many tries are left.
-pub const PIN_WRONG: &str = "That PIN is not this duck's.";
+pub const PIN_WRONG: &str = "That code does not match this duck.";
 
 #[derive(Clone, PartialEq, Eq)]
 struct SecureCredential {
@@ -556,8 +560,9 @@ impl Session {
                     .and_then(|e| e.get("message"))
                     .and_then(Value::as_str)
                     .unwrap_or("no answer");
-                return Err(CallError::Other(format!(
-                    "the robot could not check the PIN: {why}"
+                return Err(CallError::Other(crate::say::with_detail(
+                    "The duck could not check the code. Try again in a moment.",
+                    format!("the robot could not check the PIN: {why}"),
                 )));
             }
         }
