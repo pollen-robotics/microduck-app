@@ -65,12 +65,13 @@ generation time, so an already-generated project will not pick them up.
 canvas). Everything in `src-tauri/icons/` is generated from it:
 
 ```bash
-npx tauri icon app-icon.png --ios-color '#ffffff'
+uv run --with pillow scripts/make-icons.py
 ```
 
-Then flatten `src-tauri/icons/ios/*.png` to opaque RGB — `tauri icon` leaves an
-alpha channel on them, and App Store Connect rejects an icon that has one. The
-init scripts copy `icons/ios/` and `icons/android/` into the generated projects.
+It runs `tauri icon`, then flattens the iOS icons (App Store Connect rejects an
+alpha channel) and shrinks the Android foreground into the adaptive icon's safe
+zone (launchers crop it to a circle). The init scripts copy `icons/ios/` and
+`icons/android/` into the generated projects.
 
 **iOS 27 needs the scene manifest in `Info.ios.plist`.** Built with the iOS 27
 SDK, an app that has not adopted the scene lifecycle is stopped by UIKit as it
