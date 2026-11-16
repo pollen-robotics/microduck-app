@@ -156,6 +156,34 @@ const TOO_OLD: &str =
     "This robot is too old for this app, which needs robot 0.18.5 or newer. Update it with \
      `duckctl os apply` and try again.";
 
+/// The greeting in a `hello` reply, or why there is none.
+///
+/// `METHOD_NOT_FOUND` is the one answer that means the robot predates the
+/// greeting, and so this app. Any other refusal is passed on in the robot's
+/// words; a result of a shape this build cannot read is a robot it cannot make
+/// promises about, which is the floor again.
+fn greeting_of(reply: &Value) -> Result<HelloResult, CallError> {
+    if let Some(error) = reply.get("error") {
+        if error.get("code").and_then(Value::as_i64)
+            == Some(i64::from(duck_ipc_proto::code::METHOD_NOT_FOUND))
+        {
+            return Err(CallError::Other(TOO_OLD.to_string()));
+        }
+        let why = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("no reason given");
+        return Err(CallError::Other(format!(
+            "the robot refused to say hello: {why}"
+        )));
+    }
+    reply
+        .get("result")
+        .cloned()
+        .and_then(|r| serde_json::from_value(r).ok())
+        .ok_or_else(|| CallError::Other(TOO_OLD.to_string()))
+}
+
 /// How long a call may take, **decided by the daemon's own lane table**.
 ///
 /// One budget for everything was wrong, and wrong in the direction that looks
@@ -573,19 +601,20 @@ impl Session {
         // the check, so a robot that is too old can be *named* — "this one
         // speaks v28" is a sentence somebody can act on, where "it did not
         // work" is not.
-        let greeting: HelloResult = match self
+        //
+        // **Only the robot saying it does not know `hello` means too old.**
+        // Every daemon this app could meet has answered `hello` since its
+        // first API versions, so a greeting that fails for any other reason
+        // is the radio, not the release. A link that drops mid-greeting —
+        // the usual thing during a reconnect — goes up as a `Link` error, so
+        // `call` retries it without a word, where reading it as "too old"
+        // used to flash a false alarm until the next call got through.
+        let reply = self
             .request(&Call::Hello(HelloParams {
                 api_version: API_VERSION,
             }))
-            .await
-        {
-            Ok(reply) => reply
-                .get("result")
-                .cloned()
-                .and_then(|r| serde_json::from_value(r).ok())
-                .ok_or_else(|| CallError::Other(TOO_OLD.to_string()))?,
-            Err(_) => return Err(CallError::Other(TOO_OLD.to_string())),
-        };
+            .await?;
+        let greeting: HelloResult = greeting_of(&reply)?;
         let spoken = greeting.api_version;
         *self.greeting.lock().unwrap() = Some(greeting);
 
