@@ -11,7 +11,12 @@
  * toggle). `robot.state` already says which state it is in, five times a
  * second, so the button can say the next step instead:
  *
- * - **fallen or limp** → *Stand up* (`robot.init`).
+ * - **fallen or limp**, nothing driving → *Stand up*: `robot.enable` with
+ *   `on: true`, the pad's second Start. Not `robot.init`: that ramps the joints
+ *   home, but a duck lying on its side stays on its side and `fallen` — read
+ *   from gravity — stays true, so the button offered `init` again forever and
+ *   somebody had to stand the duck up by hand. The enable hands it to the
+ *   standing policy, which gets it up; `robotd` never refuses it for being down.
  * - **held** — up, nothing driving → *Start walking* (`robot.enable`).
  * - **walking** — the policy is driving and the duck is on its feet → the
  *   stick is live, and the button is *Sit down*: the `sit_toggle` skill, the
@@ -33,8 +38,8 @@ import {
   netStatus,
   robotDo,
   robotEnable,
-  robotInit,
   robotPolicies,
+  startDriving,
   stopLine,
   subscribeLine,
   videoLine,
@@ -64,8 +69,9 @@ type Mode = 'unknown' | 'down' | 'up' | 'sitting' | 'walking';
 
 function modeOf(state: RobotState | null, sitting: boolean | null): Mode {
   if (!state) return 'unknown';
-  if (state.safety.fallen || state.safety.limp) return 'down';
-  if (state.policy === 'held') return 'up';
+  // Fallen only matters while nothing drives: once the standing policy has it,
+  // it is on its way up and the duck is the policy's, not the button's.
+  if (state.policy === 'held') return state.safety.fallen || state.safety.limp ? 'down' : 'up';
   return sitting ? 'sitting' : 'walking';
 }
 
@@ -212,7 +218,8 @@ export default function Drive({ onBack }: { onBack: () => void }) {
         const reply = await robotEnable();
         if (!reply.accepted) setSaid(reply.reason ?? 'it would not start');
       } else {
-        await robotInit();
+        const reply = await startDriving();
+        if (!reply.accepted) setSaid(reply.reason ?? 'it would not get up');
       }
       await readSitting();
     } catch (e) {
