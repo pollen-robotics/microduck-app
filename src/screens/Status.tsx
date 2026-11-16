@@ -37,6 +37,7 @@ import {
   type SystemInfo,
 } from '../robot/api';
 import { versionOf } from './Software';
+import ErrorNote from './ErrorNote';
 
 /** How often to read `robot.health` while the screen is open. */
 const POLL_MS = 3000;
@@ -393,7 +394,7 @@ export default function Status({
         />
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
       <button className="secondary settings" onClick={onSettings}>
         Settings
       </button>

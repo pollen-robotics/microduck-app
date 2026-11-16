@@ -411,9 +411,9 @@ impl Session {
         match self.call_once(call).await {
             Err(CallError::Link(_)) => {
                 self.tear_down().await;
-                self.call_once(call).await.map_err(CallError::into_string)
+                self.call_once(call).await.map_err(CallError::into_sentence)
             }
-            other => other.map_err(CallError::into_string),
+            other => other.map_err(CallError::into_sentence),
         }
     }
 
@@ -432,7 +432,9 @@ impl Session {
         }
 
         let Some(address) = self.bound_to() else {
-            return Err(CallError::Other("no robot selected".into()));
+            return Err(CallError::Other(
+                "No duck is selected. Go back to My ducks and pick one.".into(),
+            ));
         };
         // Asked for before connecting: a connect and a bond is seconds of
         // radio to learn something already known here.
@@ -673,10 +675,9 @@ impl Session {
             Ok(Err(_)) => Err(CallError::Link("the link closed while waiting".into())),
             Err(_) => {
                 self.pending.lock().unwrap().remove(&id);
-                Err(CallError::Other(format!(
-                    "{} did not answer within {:?}",
+                Err(CallError::Other(crate::say::timeout(
                     call.method(),
-                    budget(call)
+                    budget(call),
                 )))
             }
         }
@@ -856,9 +857,13 @@ enum CallError {
 }
 
 impl CallError {
-    fn into_string(self) -> String {
+    /// What a screen is told. A dead link is said as one, in words, with the
+    /// stack's own kept as the detail; everything else is already the
+    /// sentence it should be.
+    fn into_sentence(self) -> String {
         match self {
-            CallError::Link(e) | CallError::Other(e) => e,
+            CallError::Link(e) => crate::say::link(e),
+            CallError::Other(e) => e,
         }
     }
 }

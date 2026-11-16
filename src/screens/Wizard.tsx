@@ -41,6 +41,7 @@ import {
   type SystemInfo,
 } from '../robot/api';
 import { settle } from '../robot/settle';
+import ErrorNote from './ErrorNote';
 
 type Step = 'find' | 'hello' | 'wifi' | 'name' | 'account' | 'done';
 
@@ -315,7 +316,7 @@ function Find({
       )}
 
       {searching && !error && <p className="pulse">Looking for ducks…</p>}
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
 
       {fresh && fresh.length > 0 && (
         <>
@@ -585,7 +586,7 @@ export function WifiStep({
       )}
 
       {busy === 'joining' && !joining && <p className="pulse">Joining…</p>}
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
 
       {online ? (
         <>
@@ -666,7 +667,7 @@ export function NameStep({
         onChange={(e) => setNaming(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && void save()}
       />
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
       <button className="primary" disabled={busy} onClick={() => void save()}>
         {busy
           ? 'Saving…'

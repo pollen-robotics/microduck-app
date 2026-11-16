@@ -9,19 +9,20 @@
 //! carry is `btd/src/route.rs` and nothing here widens it.
 
 use duck_ipc_proto::{
-    AccountLoginParams, AccountStatusResult, Call, DoParams, EnableParams, HealthResult,
-    IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams, NetForgetParams,
-    NetScanResult, NetStatusResult, OsApplyParams, OsStatus, OsSwitchParams, PadForgetParams,
-    PadForgetResult, PadPairParams, PadStatusResult, PoliciesResult, PolicyCheckResult,
-    PolicyFetchParams, PolicyFetchResult, PolicyInstallParams, PolicyInstallResult,
-    PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit, SetNameParams,
-    SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams, SoundTag,
-    SystemInfoResult, MAX_LOG_LINES,
+    AccountLoginParams, AccountStatusResult, Call, ConnectResult, DoParams, EnableParams,
+    HealthResult, IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams,
+    NetForgetParams, NetScanResult, NetStatusResult, OsApplyParams, OsStatus, OsSwitchParams,
+    PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult, PoliciesResult,
+    PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
+    PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
+    SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
+    SoundTag, SystemInfoResult, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
 
 use crate::remembered::{self, Nearby, Remembered};
+use crate::say;
 use crate::session::Session;
 use crate::setup_code;
 
@@ -32,21 +33,22 @@ use crate::setup_code;
 /// what `app-path-design.md` §3 says makes proceeding across a version
 /// difference safe rather than merely optimistic. So the message is surfaced
 /// rather than flattened into "failed".
+///
+/// **A code is a number on the wire** (`duck_ipc_proto::Error::code`), and
+/// the few that say more than their message get a sentence of their own in
+/// [`say::refusal`]. A name in its place — what a hand-written reply might
+/// send — is still kept beside the message.
 fn result_of(envelope: Value) -> Result<Value, String> {
     if let Some(error) = envelope.get("error") {
         let message = error
             .get("message")
             .and_then(Value::as_str)
             .unwrap_or("the robot refused the call");
-        let code = error
-            .get("code")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        return Err(if code.is_empty() {
-            message.to_string()
-        } else {
-            format!("{code}: {message}")
-        });
+        let code = error.get("code");
+        if let Some(name) = code.and_then(Value::as_str) {
+            return Err(format!("{name}: {message}"));
+        }
+        return Err(say::refusal(code.and_then(Value::as_i64), message));
     }
     Ok(envelope.get("result").cloned().unwrap_or(Value::Null))
 }
@@ -58,8 +60,7 @@ fn result_of(envelope: Value) -> Result<Value, String> {
 /// daemon fails this build. A client that kept its own struct would keep
 /// compiling and start being wrong.
 fn typed<T: serde::de::DeserializeOwned>(envelope: Value) -> Result<T, String> {
-    serde_json::from_value(result_of(envelope)?)
-        .map_err(|e| format!("the robot's reply was not the shape this app expects: {e}"))
+    serde_json::from_value(result_of(envelope)?).map_err(say::shape)
 }
 
 /// Choose a robot. Connecting is deferred to the first call that needs it,
@@ -319,11 +320,22 @@ pub async fn net_connect(
     // spells that — sending `""` would have NetworkManager try to authenticate
     // with an empty key instead.
     let psk = (!passphrase.is_empty()).then_some(passphrase);
-    result_of(
+    joined(typed(
         session
             .call(&Call::NetConnect(NetConnectParams { ssid, psk }))
             .await?,
-    )
+    )?)
+}
+
+/// **A failed join is a reply, not an error**, on the wire: `outcome: failed`
+/// with a reason. Passed on as a success it was ignored — the screen waited
+/// fifteen seconds for an address that was never coming, then showed nothing
+/// at all for a mistyped password. So it becomes the error it is, in words.
+fn joined(result: ConnectResult) -> Result<Value, String> {
+    match result {
+        ConnectResult::Failed { reason, detail } => Err(say::wifi(&reason, detail.as_deref())),
+        connected => serde_json::to_value(connected).map_err(|e| e.to_string()),
+    }
 }
 
 /// Forget a network the robot knows.
@@ -571,7 +583,7 @@ pub async fn account_logout(session: State<'_, Session>) -> Result<Value, String
 
 #[cfg(test)]
 mod tests {
-    use super::{is_the_expected_robot, result_of, typed};
+    use super::{is_the_expected_robot, joined, result_of, typed};
     use duck_ipc_proto::{NetScanResult, NetStatusResult, SystemInfoResult};
     use serde_json::json;
 
@@ -644,6 +656,39 @@ mod tests {
         let message = result_of(envelope).unwrap_err();
         assert!(message.contains("METHOD_NOT_FOUND"), "{message}");
         assert!(message.contains("no such method"), "{message}");
+    }
+
+    /// A code as the wire carries it, a number, and one that says more than
+    /// its message: the sentence first, the robot's words kept after it.
+    #[test]
+    fn a_numeric_code_that_means_something_gets_a_sentence() {
+        let envelope = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "error": { "code": duck_ipc_proto::code::BUSY, "message": "an update is running" },
+        });
+        let message = result_of(envelope).unwrap_err();
+        assert!(message.starts_with("The duck is busy"), "{message}");
+        assert!(message.ends_with("an update is running"), "{message}");
+    }
+
+    /// A wrong password comes back as a reply, and has to leave as an error.
+    #[test]
+    fn a_failed_join_is_an_error_in_words() {
+        use duck_ipc_proto::{ConnectFailure, ConnectResult};
+        let refused = joined(ConnectResult::Failed {
+            reason: ConnectFailure::BadKey,
+            detail: None,
+        });
+        assert_eq!(
+            refused.unwrap_err(),
+            "Wrong password. Check it and try again."
+        );
+        let ok = joined(ConnectResult::Connected {
+            ssid: "home".into(),
+            ip4: None,
+        });
+        assert!(ok.is_ok());
     }
 
     /// An error with no code still has to say something a person can act on.

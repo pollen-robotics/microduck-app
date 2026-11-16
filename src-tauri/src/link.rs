@@ -224,7 +224,13 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
     handler
         .discover(Some(tx), SCAN_MS, ScanFilter::None, false)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            crate::say::with_detail(
+                "Could not look for ducks over Bluetooth. Turn Bluetooth off and on again, then \
+                 try again.",
+                e,
+            )
+        })?;
 
     // Each tick carries the whole cumulative list, so the last one is the
     // answer rather than something to accumulate.
@@ -271,14 +277,19 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
 /// opens the app's own settings page behind a toast, which is worth having
 /// because android shows the dialog once and silently denies afterwards —
 /// settings is the only place that decision can be undone.
+/// When asking for the Bluetooth permission itself fails, rather than being refused.
+const PERMISSION_FAILED: &str =
+    "Could not ask for permission to use Bluetooth. Check microduck is allowed Bluetooth (or \
+     Nearby devices) in the phone's settings.";
+
 async fn permission_ready() -> Result<(), String> {
     // The call blocks until the dialog is answered, which is as long as the
     // user takes to notice it. `spawn_blocking` so that is not a runtime
     // worker, and a sweep on a phone is already a four-second affair.
     let granted = tokio::task::spawn_blocking(|| tauri_plugin_blec::check_permissions(true))
         .await
-        .map_err(|e| format!("could not ask for Bluetooth permission: {e}"))?
-        .map_err(|e| format!("could not ask for Bluetooth permission: {e}"))?;
+        .map_err(|e| crate::say::with_detail(PERMISSION_FAILED, e))?
+        .map_err(|e| crate::say::with_detail(PERMISSION_FAILED, e))?;
     if granted {
         return Ok(());
     }

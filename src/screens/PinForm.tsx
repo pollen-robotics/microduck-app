@@ -16,6 +16,7 @@
 import { useEffect, useState } from 'react';
 import Scanner from './Scanner';
 import { canScan, isSetupCode, setupCodeOf } from '../robot/api';
+import ErrorNote from './ErrorNote';
 
 type Props = {
   name: string;
@@ -80,7 +81,7 @@ export default function PinForm({ name, error, busy, onSubmit, onCancel }: Props
           onClose={() => setScanning(false)}
         />
       )}
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
       <button type="submit" className="primary" disabled={!ready || busy}>
         {busy ? 'Connecting…' : 'Connect'}
       </button>

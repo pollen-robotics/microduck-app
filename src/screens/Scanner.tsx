@@ -34,6 +34,8 @@ import {
   scan,
 } from '@tauri-apps/plugin-barcode-scanner';
 import { setupCodeOf } from '../robot/api';
+import ErrorNote from './ErrorNote';
+import { withDetail } from '../robot/say';
 
 type Props = {
   /** A setup code was read. The caller closes the scanner. */
@@ -94,7 +96,7 @@ export default function Scanner({ onCode, onClose }: Props) {
     } catch (e) {
       // Cancelling rejects the pending scan; that is this run being stopped,
       // not an error worth showing.
-      if (current()) setError(String(e));
+      if (current()) setError(withDetail('The camera stopped before it read a code. Try again, or type the code.', e));
     }
   }
 
@@ -119,7 +121,7 @@ export default function Scanner({ onCode, onClose }: Props) {
         granted.current = true;
         await startCamera();
       } catch (e) {
-        if (current()) setError(String(e));
+        if (current()) setError(withDetail('Could not start the camera. Check microduck is allowed to use it in the phone\'s settings, or type the code.', e));
       }
     })();
     // Dismissing the picker fires `cancel` on the input where the webview
@@ -167,7 +169,7 @@ export default function Scanner({ onCode, onClose }: Props) {
       }
       setMiss(content ? 'photo-other' : 'photo-none');
     } catch (e) {
-      if (live.current) setError(String(e));
+      if (live.current) setError(withDetail('Could not read that photo. Try another one, or type the code.', e));
     }
     afterPhoto();
   }
@@ -189,7 +191,7 @@ export default function Scanner({ onCode, onClose }: Props) {
     <div className={`scanner ${phase}`}>
       {phase === 'scanning' && <div className="scanner-frame" aria-hidden />}
       <p className="scanner-hint">{hint}</p>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
       {phase === 'denied' && (
         <button className="primary" onClick={() => void openAppSettings()}>
           Open Settings

@@ -33,6 +33,8 @@ import {
   type AccountLogin,
   type AccountStatus,
 } from '../robot/api';
+import ErrorNote from './ErrorNote';
+import { withDetail } from '../robot/say';
 
 /** How often to re-ask while a code is outstanding. The robot polls Hugging
  *  Face itself; this is only how quickly the screen notices it succeeded. */
@@ -131,11 +133,11 @@ export default function Account({ onDone }: { onDone?: () => void } = {}) {
         try {
           await openUrl(url);
         } catch (err) {
-          setError(`Could not open the browser: ${String(err)}`);
+          setError(withDetail('Could not open the browser for signing in.', err));
         }
         return;
       }
-      setError(`Could not open the sign-in page: ${why}`);
+      setError(withDetail('Could not open the sign-in page. Try again.', why));
     }
   }
 
@@ -192,9 +194,9 @@ export default function Account({ onDone }: { onDone?: () => void } = {}) {
       )}
 
       {started && status?.last_error && !pending && (
-        <p className="error">That did not work: {status.last_error}</p>
+        <ErrorNote text={withDetail('Signing in did not work. Try again.', status.last_error)} />
       )}
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote text={error} />}
 
       {/* **One obvious next step for each state.** Signed in: carry on. Not
           signed in: sign in. Taking the duck over for another account is

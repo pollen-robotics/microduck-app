@@ -100,7 +100,9 @@ export class Session {
     try {
       ws = new WebSocket(url);
     } catch (e) {
-      this.end('failed', String(e));
+      // A sentence, a blank line, then what was thrown — `say.ts`'s shape,
+      // spelled out because this file is compiled alone by its test.
+      this.end('failed', `Could not start the video. Try again.\n\n${String(e)}`);
       return;
     }
     this.ws = ws;
