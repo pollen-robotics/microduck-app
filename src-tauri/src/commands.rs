@@ -994,6 +994,31 @@ pub async fn robot_enable(session: State<'_, Session>) -> Result<IntentResult, S
     )
 }
 
+/// Start the policy driving. Not a toggle — this only ever starts.
+///
+/// **How a duck lying on the floor gets back up.** `robot.init` ramps the joints
+/// to the home pose, but a duck on its side is still on its side afterwards:
+/// `fallen` is read from gravity, not from the joints, so it stays true and a
+/// screen keyed on it offers `init` again forever. The pad gets out of this with
+/// its second Start, the enable, and `robotd` says that is the intended route —
+/// enable is never refused for being down, it brings the robot up and hands it to
+/// the standing policy.
+///
+/// Not the toggle, because the screen asking cannot be sure the policy is off: a
+/// robot mid limp-fall reads `held` while still enabled, and a toggle then would
+/// turn it off. `on: true` is idempotent.
+#[tauri::command]
+pub async fn start_driving(session: State<'_, Session>) -> Result<IntentResult, String> {
+    typed(
+        session
+            .call(&Call::RobotEnable(EnableParams {
+                on: true,
+                toggle: false,
+            }))
+            .await?,
+    )
+}
+
 /// Stop the policy driving. Not a toggle — this only ever stops.
 ///
 /// **A stop must not be able to start anything.** `robot.enable`'s `toggle` is

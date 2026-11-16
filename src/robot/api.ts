@@ -624,6 +624,13 @@ export const rebootMotors = () => invoke<Intent>('robot_reboot_motors');
  *  moves the robot. */
 export const robotEnable = () => invoke<Intent>('robot_enable');
 
+/** Start the policy driving. **Not a toggle** — it only ever starts.
+ *
+ * **How a fallen duck stands back up.** [`robotInit`] ramps the joints home but
+ * leaves a duck on its side lying there, still `fallen`; the enable is what
+ * hands it to the standing policy, which gets it up — the pad's second Start. */
+export const startDriving = () => invoke<Intent>('start_driving');
+
 /** Stop the policy driving. **Not a toggle** — it only ever stops.
  *
  * The toggle above is the pad's Start and is right for a control that means
