@@ -19,6 +19,7 @@
     "@tauri-apps/api": "~2.12.4",
     "@tauri-apps/plugin-barcode-scanner": "~2.5.3",
     "@tauri-apps/plugin-opener": "~2.5.3",
+    "jsqr": "~1.4.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "tauri-plugin-auth-session-api": "~0.2.2"
