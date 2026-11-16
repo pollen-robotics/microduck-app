@@ -123,7 +123,13 @@ export default function Teleop() {
 
   // `connect` awaits a permission dialog, which can outlast the screen.
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  // Set on mount too: StrictMode's second mount must see it true again (see Drive.tsx).
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // The repeat loop. It runs whenever a session is open and sends whatever the
   // current twist is — including zeros, which is what stops the robot promptly
