@@ -1387,6 +1387,7 @@ html.scanning #root {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
 .scanner .primary,
+.scanner-photo,
 .scanner-cancel {
   position: relative;
   width: min(100%, 320px);
