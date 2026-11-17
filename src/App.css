@@ -509,6 +509,55 @@ nav button[aria-current='true'] {
   font-size: 18px;
 }
 
+/* The volume: a slider in the menu itself, with the level beside it in the
+   display face — square thumb and track, like everything else here. */
+.volume-row {
+  gap: 8px;
+}
+
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.volume input[type='range'] {
+  flex: 1;
+  height: 28px;
+  margin: 0;
+  background: none;
+  accent-color: var(--orange);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.volume input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  background: var(--line);
+}
+
+.volume input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border: 2px solid var(--ink);
+  background: var(--orange);
+  box-shadow: 2px 2px 0 var(--paper);
+}
+
+.volume-value {
+  min-width: 3.2em;
+  font-family: var(--display);
+  font-size: 20px;
+  text-align: right;
+}
+
+.row-sub.error {
+  color: var(--bad);
+}
+
 /* **The moves, as things to press.**
  *
  * Thumb-sized and square-ish because this is the one screen somebody who is

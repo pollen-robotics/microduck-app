@@ -104,6 +104,8 @@ pub fn run() {
             commands::robot_chirp,
             commands::system_logs,
             commands::set_name,
+            commands::robot_volume,
+            commands::set_volume,
             commands::system_reboot,
             commands::robot_policies,
             commands::policy_check,

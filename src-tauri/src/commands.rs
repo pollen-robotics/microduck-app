@@ -16,7 +16,7 @@ use duck_ipc_proto::{
     PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
     SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
-    SoundTag, SystemInfoResult, MAX_LOG_LINES,
+    SoundTag, SystemInfoResult, VolumeParams, VolumeResult, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -494,6 +494,24 @@ pub async fn set_name(name: String, session: State<'_, Session>) -> Result<SetNa
     typed(
         session
             .call(&Call::SystemSetName(SetNameParams { name }))
+            .await?,
+    )
+}
+
+/// The duck's speaker level, percent. A robot older than API v66 answers
+/// METHOD_NOT_FOUND, and the settings screen reads that as "no volume row".
+#[tauri::command]
+pub async fn robot_volume(session: State<'_, Session>) -> Result<VolumeResult, String> {
+    typed(session.call(&Call::RobotVolume).await?)
+}
+
+/// Set the speaker level: heard at once, and kept across a restart. The level
+/// as *stored* comes back — show that rather than the slider's own value.
+#[tauri::command]
+pub async fn set_volume(volume: u8, session: State<'_, Session>) -> Result<VolumeResult, String> {
+    typed(
+        session
+            .call(&Call::RobotSetVolume(VolumeParams { volume }))
             .await?,
     )
 }

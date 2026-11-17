@@ -12,12 +12,25 @@
  * Each row carries its current answer, so the menu says what it is set to
  * before anybody taps. A read that fails leaves its row blank rather than
  * blocking the others; the step behind it reports the failure in its words.
+ *
+ * **The volume is the one row that is not a step**: a slider in the menu
+ * itself, because a level is chosen by ear and the duck is right there. Each
+ * move is sent as it happens — one call in flight, the newest level next — so
+ * the duck gets louder under the thumb. A robot too old to have a volume
+ * (before API v66) has no such row.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Account from './Account';
 import { NameStep, WifiStep } from './Wizard';
-import { accountStatus, netStatus, systemInfo } from '../robot/api';
+import {
+  accountStatus,
+  netStatus,
+  robotVolume,
+  setVolume,
+  systemInfo,
+  type Volume,
+} from '../robot/api';
 
 export type SettingsPage = 'wifi' | 'name' | 'account';
 
@@ -26,6 +39,7 @@ export function SettingsMenu({ onOpen }: { onOpen: (page: SettingsPage) => void 
   const [network, setNetwork] = useState<string | null>(null);
   const [named, setNamed] = useState<string | null>(null);
   const [owner, setOwner] = useState<string | null>(null);
+  const [volume, setVolumeRead] = useState<Volume | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -46,6 +60,12 @@ export function SettingsMenu({ onOpen }: { onOpen: (page: SettingsPage) => void 
         setOwner(now.account ? now.account.username : 'not signed in');
       } catch {
         setOwner(null);
+      }
+      try {
+        setVolumeRead(await robotVolume());
+      } catch {
+        // An older robot: no volume to set, so no row.
+        setVolumeRead(null);
       }
     })();
   }, []);
@@ -71,8 +91,75 @@ export function SettingsMenu({ onOpen }: { onOpen: (page: SettingsPage) => void 
             </button>
           </li>
         ))}
+        {volume && <VolumeRow initial={volume} />}
       </ul>
     </>
+  );
+}
+
+/** The speaker level, as a slider: sent while it moves, one call at a time,
+ *  the newest level next — so a drag is heard without queueing every step. */
+function VolumeRow({ initial }: { initial: Volume }) {
+  const [level, setLevel] = useState(initial.volume);
+  const [applies, setApplies] = useState(initial.applies);
+  const [error, setError] = useState<string | null>(null);
+  const wanted = useRef<number | null>(null);
+  const busy = useRef(false);
+
+  const send = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      while (wanted.current !== null) {
+        const next = wanted.current;
+        wanted.current = null;
+        try {
+          const stored = await setVolume(next);
+          setApplies(stored.applies);
+          setError(null);
+          // Only when nothing newer is waiting: the thumb is ahead of the robot.
+          if (wanted.current === null) setLevel(stored.volume);
+        } catch (e) {
+          setError(String(e));
+        }
+      }
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  return (
+    <li>
+      <div className="row volume-row">
+        <span className="row-main">Volume</span>
+        <div className="volume">
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={level}
+            aria-label="Speaker volume"
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              setLevel(next);
+              wanted.current = next;
+              void send();
+            }}
+          />
+          <span className="volume-value">{level === 0 ? 'muted' : `${level}%`}</span>
+        </div>
+        {error ? (
+          <span className="row-sub error">{error}</span>
+        ) : (
+          !applies && (
+            <span className="row-sub">
+              This duck's speaker has no volume control — the level is kept but changes nothing.
+            </span>
+          )
+        )}
+      </div>
+    </li>
   );
 }
 

@@ -226,6 +226,21 @@ export const systemServices = () => invoke<ServiceUnit[]>('system_services');
  *  this rather than the input. */
 export const setName = (name: string) => invoke<{ name: string }>('set_name', { name });
 
+/** Mirrors `duck_ipc_proto::VolumeResult`. */
+export type Volume = {
+  /** Percent, 0–100; 0 is muted. */
+  volume: number;
+  /** False on a board without the mixer the level is written to: the level is
+   *  kept, and changes nothing anybody can hear. */
+  applies: boolean;
+};
+
+/** The speaker level. Rejects on a robot older than API v66. */
+export const robotVolume = () => invoke<Volume>('robot_volume');
+
+/** Set it — heard at once, and kept. Resolves to the level as stored. */
+export const setVolume = (volume: number) => invoke<Volume>('set_volume', { volume });
+
 /** Restarts the robot. The link goes with it; the session reconnects when it
  *  comes back, the same as through an update. */
 export const systemReboot = () => invoke<unknown>('system_reboot');
