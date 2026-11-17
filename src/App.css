@@ -932,6 +932,18 @@ button.link.danger-text {
   display: block;
   flex: none;
   width: 64px;
+  /* The shut head's shape (454 × 269), so the open beak changes nothing
+     around it: it hangs out of the box rather than growing it. */
+  aspect-ratio: 454 / 269;
+  /* Without this the ratio is only a minimum: content taller than it
+     stretches the box, which is the very thing this is here to stop. */
+  min-height: 0;
+}
+
+/* The open head is 460 × 333 at the same scale as the shut one. */
+.duck img.open {
+  width: calc(100% * 460 / 454);
+  max-width: none;
 }
 
 .duck img {
