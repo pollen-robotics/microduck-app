@@ -29,11 +29,27 @@
  *
  * The button's calls go over Bluetooth, like everything but the video and the
  * stick, so it works even while WebRTC is still connecting.
+ *
+ * **The play modes live here too** — laser chase, soccer, the duck on its own,
+ * and sing and light on a robot whose `btd` does not route them. Each walks
+ * the robot or needs the camera, and `btd` keeps those off the radio, so the
+ * datachannel is the one transport that may switch them. A chip is lit by
+ * `robot.state`, never by the tap: the duck can be switched by an NFC tag or
+ * the pad while this screen is open, and a chip that believed its own tap
+ * would argue with the duck. The light is the exception, since the state does
+ * not report it, so its chip says only what the last answer said.
+ *
+ * Leaving the screen stops the stick and leaves the modes as they are: "on its
+ * own" is something to switch on and walk away from.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import {
   ensureLocalNetwork,
+  MODE_ID_BASE,
+  MODE_ORDER,
+  modeIsOn,
+  modeLine,
   moveLine,
   netStatus,
   robotDo,
@@ -43,6 +59,7 @@ import {
   stopLine,
   subscribeLine,
   videoLine,
+  type PlayMode,
   type RobotState,
   type VideoInfo,
 } from '../robot/api';
@@ -76,7 +93,28 @@ function modeOf(state: RobotState | null, sitting: boolean | null): Mode {
   return sitting ? 'sitting' : 'walking';
 }
 
-export default function Drive({ onBack }: { onBack: () => void }) {
+/** The chips, in words. */
+const MODE_WORDS: Record<PlayMode, string> = {
+  laser: 'Laser chase',
+  soccer: 'Soccer by hand',
+  soccer_auto: 'Soccer',
+  autonomous: 'On its own',
+  theremin: 'Sing',
+  flashlight: 'Light',
+};
+
+/** The chips this screen offers. Soccer by hand is the pad's mode, so it is
+ *  shown only while it is on (to switch it off), never offered. */
+const OFFERED: PlayMode[] = ['laser', 'soccer_auto', 'autonomous', 'theremin', 'flashlight'];
+
+export default function Drive({
+  onBack,
+  start = null,
+}: {
+  onBack: () => void;
+  /** A mode to switch on as soon as the video connection is up. */
+  start?: PlayMode | null;
+}) {
   const video = useRef<HTMLVideoElement | null>(null);
   const session = useRef<Session | null>(null);
   const twist = useRef<Twist>(STILL);
@@ -90,6 +128,12 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What the light's last answer said, the one mode `robot.state` omits. */
+  const [lit, setLit] = useState(false);
+  /** The modes asked for and not yet answered. */
+  const [asking, setAsking] = useState<PlayMode[]>([]);
+  /** `start` is sent once per screen, not on every reconnect. */
+  const started = useRef(false);
 
   useEffect(() => {
     const pause = () => {
@@ -155,6 +199,10 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     if (phase !== 'connected') return;
     void subscribeLine(5).then((line) => session.current?.send(line));
     void videoLine().then((line) => session.current?.send(line));
+    if (start && !started.current) {
+      started.current = true;
+      toggle(start, true);
+    }
     const timer = setInterval(() => {
       const { vx, vy, vyaw } = twist.current;
       void moveLine(vx, vy, vyaw).then((line) => session.current?.send(line));
@@ -193,11 +241,51 @@ export default function Drive({ onBack }: { onBack: () => void }) {
           setInfo(line.params as VideoInfo);
         } else if (line?.result && (line.result as VideoInfo).rotate !== undefined) {
           setInfo(line.result as VideoInfo);
+        } else {
+          answered(value);
         }
       },
     });
     session.current = s;
     s.connect();
+  }
+
+  /** A mode's answer, by the id `teleop.rs` gave its request. */
+  function answered(value: unknown) {
+    const line = value as {
+      id?: number;
+      result?: { accepted?: boolean; reason?: string | null };
+      error?: { message?: string };
+    };
+    if (typeof line?.id !== 'number') return;
+    const mode = MODE_ORDER[line.id - MODE_ID_BASE];
+    if (!mode) return;
+    setAsking((was) => was.filter((m) => m !== mode));
+    if (line.error) {
+      setSaid(line.error.message ?? `${MODE_WORDS[mode]} was refused.`);
+    } else if (line.result?.accepted === false) {
+      setSaid(line.result.reason ?? `${MODE_WORDS[mode]} was refused.`);
+    } else if (mode === 'flashlight') {
+      setLit((was) => !was);
+    }
+  }
+
+  /** Switch a mode, by what the robot says it is now. */
+  function toggle(mode: PlayMode, on: boolean) {
+    setSaid(null);
+    setAsking((was) => [...was.filter((m) => m !== mode), mode]);
+    void modeLine(mode, on).then((line) => session.current?.send(line));
+  }
+
+  function isOn(mode: PlayMode): boolean {
+    return modeIsOn(state, mode) ?? lit;
+  }
+
+  /** Every mode that is on, off. The light only if this screen lit it. */
+  function stopAll() {
+    for (const mode of MODE_ORDER) {
+      if (mode === 'flashlight' ? lit : modeIsOn(state, mode)) toggle(mode, false);
+    }
   }
 
   /** Up is forward, right turns right — `vyaw` negated, since positive yaw
@@ -278,7 +366,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     <div className="drive-screen">
       <div className="drive-top">
         <button className="quiet back" onClick={onBack}>
-          ← status
+          ← home
         </button>
         <span className={`chip ${chip.tone}`}>
           <span className={`dot ${live ? 'live' : 'stale'}`} />
@@ -312,6 +400,29 @@ export default function Drive({ onBack }: { onBack: () => void }) {
         {busy ? '…' : label}
       </button>
 
+      <div className="mode-chips" role="group" aria-label="Play modes">
+        {OFFERED.concat(modeIsOn(state, 'soccer') ? ['soccer'] : []).map((mode) => {
+          const on = isOn(mode);
+          return (
+            <button
+              key={mode}
+              className={`mode-chip${on ? ' on' : ''}`}
+              aria-pressed={on}
+              disabled={!live || asking.includes(mode)}
+              onClick={() => toggle(mode, !on)}
+            >
+              {asking.includes(mode) ? '…' : MODE_WORDS[mode]}
+            </button>
+          );
+        })}
+        {MODE_ORDER.some((m) => (m === 'flashlight' ? lit : modeIsOn(state, m))) && (
+          <button className="mode-chip stop" disabled={!live} onClick={stopAll}>
+            Stop all
+          </button>
+        )}
+      </div>
+      {state?.laser && <p className="sub center">Laser: {state.laser.camera}</p>}
+      {state?.soccer?.autonomous && <p className="sub center">Soccer: {state.soccer.phase}</p>}
       {said && <p className="sub center">{said}</p>}
       {error && <ErrorNote text={error} />}
       {(phase === 'failed' || phase === 'closed' || phase === 'idle') && (

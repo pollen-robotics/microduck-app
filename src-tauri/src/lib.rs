@@ -102,6 +102,9 @@ pub fn run() {
             commands::open_known,
             commands::forget_robot,
             commands::robot_chirp,
+            commands::robot_sound,
+            commands::robot_theremin,
+            commands::robot_flashlight,
             commands::system_logs,
             commands::set_name,
             commands::robot_volume,
@@ -138,6 +141,7 @@ pub fn run() {
             teleop::teleop_look,
             teleop::teleop_subscribe,
             teleop::teleop_video,
+            teleop::teleop_mode,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

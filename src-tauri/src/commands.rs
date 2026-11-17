@@ -10,13 +10,13 @@
 
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, Call, ConnectResult, DoParams, EnableParams,
-    HealthResult, IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams,
-    NetForgetParams, NetScanResult, NetStatusResult, OsApplyParams, OsStatus, OsSwitchParams,
-    PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult, PoliciesResult,
-    PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
+    FlashlightColor, FlashlightParams, HealthResult, IntentResult, LoadPolicyParams, LogsParams,
+    LogsResult, NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, OsApplyParams,
+    OsStatus, OsSwitchParams, PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult,
+    PoliciesResult, PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
     SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
-    SoundTag, SystemInfoResult, VolumeParams, VolumeResult, MAX_LOG_LINES,
+    SoundTag, SystemInfoResult, ThereminParams, VolumeParams, VolumeResult, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -277,6 +277,88 @@ pub async fn robot_chirp(session: State<'_, Session>) -> Result<Value, String> {
             .call(&Call::RobotSound(SoundParams {
                 tag: SoundTag::Chirp,
                 hold: None,
+            }))
+            .await?,
+    )
+}
+
+/// Play one of the duck's sounds: a quack, a hello, a honk…
+///
+/// Over Bluetooth on every robot (`btd` routes `robot.sound`), awake or asleep:
+/// a sound needs no motors, which is what makes it the first thing on the home
+/// screen. The tag is the daemon's own enum, so a name it does not have fails
+/// to deserialise here rather than reaching the robot.
+#[tauri::command]
+pub async fn robot_sound(tag: SoundTag, session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::RobotSound(SoundParams { tag, hold: None }))
+            .await?,
+    )
+}
+
+/// What a play call over Bluetooth came to.
+///
+/// **`over_ble: false` is not a failure.** Until `btd` routes `robot.theremin`
+/// and `robot.flashlight`, it refuses them with `PERMISSION_DENIED` — "this
+/// method exists, this transport may not use it". The same call goes through
+/// over the video connection, so the screen sends the person there instead of
+/// showing an error, and a robot with the newer `btd` simply answers here.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OverBle {
+    pub over_ble: bool,
+    pub accepted: bool,
+    pub reason: Option<String>,
+}
+
+/// Read a reply to a call that some robots refuse over Bluetooth.
+fn over_ble(envelope: Value) -> Result<OverBle, String> {
+    let code = envelope
+        .get("error")
+        .and_then(|e| e.get("code"))
+        .and_then(Value::as_i64);
+    if code == Some(i64::from(duck_ipc_proto::code::PERMISSION_DENIED)) {
+        return Ok(OverBle {
+            over_ble: false,
+            accepted: false,
+            reason: None,
+        });
+    }
+    let reply = result_of(envelope)?;
+    Ok(OverBle {
+        over_ble: true,
+        // `ThereminResult` and `IntentResult` both read a missing `accepted` as true.
+        accepted: reply
+            .get("accepted")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        reason: reply
+            .get("reason")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+/// Pick the theremin up or put it down: a hand in front of the beak sings.
+#[tauri::command]
+pub async fn robot_theremin(active: bool, session: State<'_, Session>) -> Result<OverBle, String> {
+    over_ble(
+        session
+            .call(&Call::RobotTheremin(ThereminParams { active }))
+            .await?,
+    )
+}
+
+/// Flip the face light. **A toggle on the wire**, so nothing here has to know
+/// whether it is on.
+#[tauri::command]
+pub async fn robot_flashlight(session: State<'_, Session>) -> Result<OverBle, String> {
+    over_ble(
+        session
+            .call(&Call::RobotFlashlight(FlashlightParams {
+                toggle: true,
+                color: FlashlightColor::Cyan,
+                ..FlashlightParams::default()
             }))
             .await?,
     )
@@ -606,9 +688,47 @@ pub async fn account_logout(session: State<'_, Session>) -> Result<Value, String
 
 #[cfg(test)]
 mod tests {
-    use super::{is_the_expected_robot, joined, result_of, typed};
+    use super::{is_the_expected_robot, joined, over_ble, result_of, typed, OverBle};
     use duck_ipc_proto::{NetScanResult, NetStatusResult, SystemInfoResult};
     use serde_json::json;
+
+    /// An older `btd` refuses sing and light by transport: the screen is told
+    /// to use the video connection, not shown an error.
+    #[test]
+    fn refused_over_bluetooth_is_an_answer_not_an_error() {
+        let refused = json!({
+            "jsonrpc": "2.0", "id": 1,
+            "error": { "code": duck_ipc_proto::code::PERMISSION_DENIED,
+                       "message": "robot.theremin is not available over Bluetooth" }
+        });
+        assert_eq!(
+            over_ble(refused).unwrap(),
+            OverBle {
+                over_ble: false,
+                accepted: false,
+                reason: None
+            }
+        );
+    }
+
+    /// A robot that routes it answers here, yes or no; any other error is
+    /// still an error.
+    #[test]
+    fn a_robot_that_routes_it_answers_here() {
+        let took = json!({ "jsonrpc": "2.0", "id": 1, "result": { "accepted": true } });
+        assert!(over_ble(took).unwrap().over_ble);
+        let declined = json!({
+            "jsonrpc": "2.0", "id": 1,
+            "result": { "accepted": false, "reason": "no voice" }
+        });
+        let said = over_ble(declined).unwrap();
+        assert!(said.over_ble && !said.accepted);
+        assert_eq!(said.reason.as_deref(), Some("no voice"));
+        let other = json!({
+            "jsonrpc": "2.0", "id": 1, "error": { "code": -32601, "message": "nope" }
+        });
+        assert!(over_ble(other).is_err());
+    }
 
     fn info(name: &str, serial: Option<&str>) -> SystemInfoResult {
         SystemInfoResult {

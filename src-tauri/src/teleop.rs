@@ -23,7 +23,10 @@
 //! commands still use `Request::call` — "refused, and here is why" is an answer
 //! the caller needs.
 
-use duck_ipc_proto::{Call, HeadParams, Id, LookParams, MoveParams, Request, SubscribeParams};
+use duck_ipc_proto::{
+    AutonomyParams, Call, FlashlightColor, FlashlightParams, HeadParams, Id, LaserTrackParams,
+    LookParams, MoveParams, Request, SoccerParams, SubscribeParams, ThereminParams,
+};
 
 /// Serialise a notification, or say why it could not be.
 ///
@@ -145,6 +148,81 @@ pub fn teleop_video() -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
+/// The play modes the video connection may switch, and the one-line names
+/// the webview uses for them.
+///
+/// **Why these ride the datachannel.** `btd` refuses laser chase, soccer and
+/// the duck on its own over Bluetooth because each walks the robot, and the
+/// radio is not a control transport (`btd/src/route.rs`); `mediad` routes them
+/// all. Sing and light are asked over Bluetooth first (`commands.rs`), and come
+/// here only when the robot's `btd` predates routing them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayMode {
+    /// Follow a laser dot on the floor.
+    Laser,
+    /// Soccer mode by hand: the pad's bumpers kick.
+    Soccer,
+    /// Soccer on its own: find the purple ball, walk to it, kick it.
+    SoccerAuto,
+    /// The duck on its own (`autod`).
+    Autonomous,
+    /// The ToF theremin.
+    Theremin,
+    /// The face light. A toggle on the wire, so `on` is ignored.
+    Flashlight,
+}
+
+/// Where each mode's answer comes back: a fixed id per mode, after the
+/// subscription's and `media.video`'s, so the screen can tell which tap the
+/// robot is answering.
+pub const MODE_ID_BASE: u64 = 10;
+
+impl PlayMode {
+    fn id(self) -> u64 {
+        MODE_ID_BASE
+            + match self {
+                PlayMode::Laser => 0,
+                PlayMode::Soccer => 1,
+                PlayMode::SoccerAuto => 2,
+                PlayMode::Autonomous => 3,
+                PlayMode::Theremin => 4,
+                PlayMode::Flashlight => 5,
+            }
+    }
+
+    fn call(self, on: bool) -> Call {
+        match self {
+            PlayMode::Laser => Call::RobotLaserTrack(LaserTrackParams { active: on }),
+            PlayMode::Soccer => Call::RobotSoccer(SoccerParams {
+                active: on,
+                autonomous: false,
+            }),
+            // Off means soccer off altogether: the person asked for the ball
+            // game to stop, not for it to fall back to hand-driven soccer.
+            PlayMode::SoccerAuto => Call::RobotSoccer(SoccerParams {
+                active: on,
+                autonomous: on,
+            }),
+            PlayMode::Autonomous => Call::RobotAutonomous(AutonomyParams { active: on }),
+            PlayMode::Theremin => Call::RobotTheremin(ThereminParams { active: on }),
+            PlayMode::Flashlight => Call::RobotFlashlight(FlashlightParams {
+                toggle: true,
+                color: FlashlightColor::Cyan,
+                ..FlashlightParams::default()
+            }),
+        }
+    }
+}
+
+/// Switch a play mode on or off. **A request**, answered under the mode's id:
+/// "refused, and here is why" is what the screen shows under the chips.
+#[tauri::command]
+pub fn teleop_mode(mode: PlayMode, on: bool) -> Result<String, String> {
+    serde_json::to_string(&Request::call(Id::Number(mode.id()), &mode.call(on)))
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,5 +281,55 @@ mod tests {
         assert_eq!(sent["method"], "media.video");
         assert_eq!(sent["id"], VIDEO_ID);
         assert!(sent["params"].is_object());
+    }
+
+    /// Each mode is the daemon's own method, asked as a request under its own id.
+    #[test]
+    fn each_mode_is_the_method_the_daemon_defines() {
+        let cases = [
+            (PlayMode::Laser, "robot.laserTrack"),
+            (PlayMode::Soccer, "robot.soccer"),
+            (PlayMode::SoccerAuto, "robot.soccer"),
+            (PlayMode::Autonomous, "robot.autonomous"),
+            (PlayMode::Theremin, "robot.theremin"),
+            (PlayMode::Flashlight, "robot.flashlight"),
+        ];
+        let mut ids = std::collections::HashSet::new();
+        for (mode, method) in cases {
+            let sent: serde_json::Value =
+                serde_json::from_str(&teleop_mode(mode, true).unwrap()).unwrap();
+            assert_eq!(sent["method"], method);
+            assert!(
+                ids.insert(sent["id"].as_i64().unwrap()),
+                "{method}: ids must differ"
+            );
+        }
+    }
+
+    /// Soccer on its own is both switches; switching it off ends soccer.
+    #[test]
+    fn soccer_on_its_own_sets_both_switches() {
+        let on: serde_json::Value =
+            serde_json::from_str(&teleop_mode(PlayMode::SoccerAuto, true).unwrap()).unwrap();
+        assert_eq!(on["params"]["active"], true);
+        assert_eq!(on["params"]["autonomous"], true);
+        let off: serde_json::Value =
+            serde_json::from_str(&teleop_mode(PlayMode::SoccerAuto, false).unwrap()).unwrap();
+        assert_eq!(off["params"]["active"], false);
+    }
+
+    /// The light flips, whatever `on` says.
+    #[test]
+    fn the_light_is_a_toggle() {
+        let sent: serde_json::Value =
+            serde_json::from_str(&teleop_mode(PlayMode::Flashlight, false).unwrap()).unwrap();
+        assert_eq!(sent["params"]["toggle"], true);
+    }
+
+    /// The webview names modes in snake_case.
+    #[test]
+    fn modes_are_named_as_the_webview_sends_them() {
+        let mode: PlayMode = serde_json::from_str("\"soccer_auto\"").unwrap();
+        assert_eq!(mode, PlayMode::SoccerAuto);
     }
 }

@@ -549,6 +549,18 @@ export const forgetRobot = (robot: Remembered) =>
 /** Make it quack, so it can be told from the others. */
 export const robotChirp = () => invoke<unknown>('robot_chirp');
 
+/** The duck's voice bank, by kind of sound — `duck_ipc_proto::SoundTag`. The
+ *  robot picks a random variant each time, so two quacks differ. */
+export type SoundTag = 'chirp' | 'greet' | 'alarm' | 'coo' | 'inquire';
+export const robotSound = (tag: SoundTag) => invoke<unknown>('robot_sound', { tag });
+
+/** What a sing or light tap over Bluetooth came to. `over_ble: false` is a
+ *  robot whose `btd` does not route it yet: not a failure, the same call works
+ *  over the video connection. */
+export type OverBle = { over_ble: boolean; accepted: boolean; reason: string | null };
+export const robotTheremin = (active: boolean) => invoke<OverBle>('robot_theremin', { active });
+export const robotFlashlight = () => invoke<OverBle>('robot_flashlight');
+
 // ── gaits ────────────────────────────────────────────────────────────────────
 
 /** Mirrors `duck_ipc_proto::PolicySlot`. */
@@ -806,7 +818,41 @@ export type RobotState = {
   safety: { fallen: boolean; limp: boolean };
   loop: { hz: number; missed: number };
   policy: string;
+  /** Each present only while that mode is on, so absent is off — or a robot
+   *  too old to have the mode, which reads the same to a chip. */
+  theremin?: { note_hz?: number | null } | null;
+  laser?: { camera: string } | null;
+  soccer?: { autonomous: boolean; phase: string } | null;
+  autonomous?: boolean;
 };
+
+/** A play mode the video connection switches — `teleop.rs`'s `PlayMode`. */
+export type PlayMode = 'laser' | 'soccer' | 'soccer_auto' | 'autonomous' | 'theremin' | 'flashlight';
+/** The id each mode's answer comes back under: `teleop.rs`'s `MODE_ID_BASE`. */
+export const MODE_ID_BASE = 10;
+export const MODE_ORDER: PlayMode[] = ['laser', 'soccer', 'soccer_auto', 'autonomous', 'theremin', 'flashlight'];
+/** Switch a mode, as a line for the datachannel. The light flips whatever `on` says. */
+export const modeLine = (mode: PlayMode, on: boolean) => invoke<string>('teleop_mode', { mode, on });
+
+/** Is this mode on, by the robot's own state? `null` for the light, which the
+ *  state does not report. */
+export function modeIsOn(state: RobotState | null, mode: PlayMode): boolean | null {
+  if (!state) return false;
+  switch (mode) {
+    case 'laser':
+      return !!state.laser;
+    case 'soccer':
+      return !!state.soccer && !state.soccer.autonomous;
+    case 'soccer_auto':
+      return !!state.soccer?.autonomous;
+    case 'autonomous':
+      return !!state.autonomous;
+    case 'theremin':
+      return !!state.theremin;
+    case 'flashlight':
+      return null;
+  }
+}
 
 /** Ask what the video is — and **how far the camera is mounted from upright**.
  *

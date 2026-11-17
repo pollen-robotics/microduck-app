@@ -18,6 +18,10 @@
  * move is sent as it happens — one call in flight, the newest level next — so
  * the duck gets louder under the thumb. A robot too old to have a volume
  * (before API v66) has no such row.
+ *
+ * **The machinery lives here too**: the duck's health (what used to be the
+ * page a duck opened on), its software and its gamepad. The home screen is for
+ * playing; this is where somebody fixing a duck looks.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -34,8 +38,17 @@ import {
 
 export type SettingsPage = 'wifi' | 'name' | 'account';
 
+/** The pages the menu opens that are not setup steps. */
+export type MachineryPage = 'health' | 'software' | 'gamepad';
+
 /** The menu. */
-export function SettingsMenu({ onOpen }: { onOpen: (page: SettingsPage) => void }) {
+export function SettingsMenu({
+  onOpen,
+  onGo,
+}: {
+  onOpen: (page: SettingsPage) => void;
+  onGo: (page: MachineryPage) => void;
+}) {
   const [network, setNetwork] = useState<string | null>(null);
   const [named, setNamed] = useState<string | null>(null);
   const [owner, setOwner] = useState<string | null>(null);
@@ -80,6 +93,7 @@ export function SettingsMenu({ onOpen }: { onOpen: (page: SettingsPage) => void 
     <>
       <h1>Settings</h1>
       <ul className="rows menu">
+        <MenuRow what="Duck health" value="battery, motors, sensors" onClick={() => onGo('health')} />
         {rows.map((row) => (
           <li key={row.page}>
             <button className="row" onClick={() => onOpen(row.page)}>
@@ -92,8 +106,24 @@ export function SettingsMenu({ onOpen }: { onOpen: (page: SettingsPage) => void 
           </li>
         ))}
         {volume && <VolumeRow initial={volume} />}
+        <MenuRow what="Software" value="updates and versions" onClick={() => onGo('software')} />
+        <MenuRow what="Gamepad" value="pair a pad" onClick={() => onGo('gamepad')} />
       </ul>
     </>
+  );
+}
+
+function MenuRow({ what, value, onClick }: { what: string; value: string; onClick: () => void }) {
+  return (
+    <li>
+      <button className="row" onClick={onClick}>
+        <span className="row-main">{what}</span>
+        <span className="row-sub">{value}</span>
+        <span className="chev" aria-hidden>
+          ›
+        </span>
+      </button>
+    </li>
   );
 }
 
