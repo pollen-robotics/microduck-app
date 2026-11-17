@@ -66,10 +66,7 @@ serde_json = "1"
 #
 # No rev pinned. `main` is what the board runs, and a protocol change that
 # breaks this build is the signal this dependency exists to give.
-#
-# TEMPORARY: `pad-battery` until microduck#609 (`Pad.battery`, API v65) is
-# merged; then this goes back to following `main`, which has the photo calls now.
-duck-ipc-proto = { git = "https://github.com/pollen-robotics/microduck", branch = "pad-battery" }
+duck-ipc-proto = { git = "https://github.com/pollen-robotics/microduck" }
 # A photo comes from the duck base64 in a JSON line, and goes to the webview as a `data:` URL.
 base64 = "0.22"
 duck-ble = { git = "https://github.com/pollen-robotics/microduck", rev = "6ca1d79" }
