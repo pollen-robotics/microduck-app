@@ -24,6 +24,10 @@
  *   needs wifi. Its `robot.mode` is refused too, so the lit tile is then what
  *   this phone last switched.
  *
+ * - *Take a photo*: `photo.take` (v68), over Bluetooth. Shown only to a robot
+ *   whose greeting says it has it — there is no asking an older one without
+ *   it taking the picture, so the version is the test.
+ *
  * **No moves here, for now.** Skills (`robot.do`) are not safe enough yet to
  * sit one tap from the home screen; `Play.tsx` keeps the grid, unreachable.
  */
@@ -35,6 +39,9 @@ import {
   robotHealth,
   robotPolicies,
   robotSound,
+  photoTake,
+  PHOTO_TAKE_SINCE,
+  robotGreeting,
   robotMode,
   robotPlay,
   onLinkState,
@@ -117,6 +124,8 @@ export default function Home({
   /** `robot.mode`, polled; `null` until read, or from a `btd` that will not say. */
   const [now, setNow] = useState<ModeNow | null>(null);
   /** What this phone last switched: the lit tile when the robot cannot say. */
+  /** The robot's API version, from its greeting: what it can be asked. */
+  const [api, setApi] = useState<number | null>(null);
   const [belief, setBelief] = useState<{ game: Game | null; lit: boolean }>({ game: null, lit: false });
 
   async function readAll() {
@@ -133,6 +142,11 @@ export default function Home({
       setOs(await osStatus());
     } catch {
       setOs(null);
+    }
+    try {
+      setApi((await robotGreeting())?.api_version ?? null);
+    } catch {
+      setApi(null);
     }
     await readMode();
   }
@@ -263,6 +277,20 @@ export default function Home({
       setBelief((b) => ({ ...b, game: want }));
       if (want === 'theremin') setSaid('Move a hand in front of its beak.');
       await readMode();
+    });
+  }
+
+  function takePhoto() {
+    void run('photo', async () => {
+      const reply = await photoTake();
+      if (!reply.accepted) {
+        setSaid(reply.reason ?? 'It would not take a photo.');
+        return;
+      }
+      setSaid('Smile! It counts down with its light.');
+      // The sequence is about seven seconds; the watch would find it anyway,
+      // this only makes it show up as soon as it is kept.
+      window.setTimeout(() => void photos.refresh(), 9000);
     });
   }
 
@@ -415,6 +443,11 @@ export default function Home({
       {said && <p className="sub center home-said">{said}</p>}
       {error && <ErrorNote text={error} />}
 
+      {api !== null && api >= PHOTO_TAKE_SINCE && (
+        <button className="secondary home-snap" disabled={!!busy} onClick={takePhoto}>
+          {busy === 'photo' ? 'Posing…' : 'Take a photo'}
+        </button>
+      )}
       <button className="home-photos" onClick={onPhotos}>
         <span className="row-main">Photos</span>
         <span className="row-sub">

@@ -130,6 +130,7 @@ pub fn run() {
             commands::robot_greeting,
             commands::can_scan,
             photos::photo_list,
+            photos::photo_take,
             photos::photo_fetch,
             photos::photo_delete,
             photos::photo_native,

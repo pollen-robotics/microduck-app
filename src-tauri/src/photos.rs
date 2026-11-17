@@ -53,6 +53,18 @@ pub async fn photo_list(session: State<'_, Session>) -> Result<PhotoListResult, 
     typed(session.call(&Call::PhotoList).await?)
 }
 
+/// The duck takes a photo: it looks up, counts down with its light and shoots
+/// (`photo.take`, v68). Answered when the sequence starts, not when the picture
+/// is kept — that arrives in `photo.list` a few seconds later, where the photo
+/// watch finds it. A robot older than v68 is never asked: the screen hides the
+/// button by the greeting's version.
+#[tauri::command]
+pub async fn photo_take(
+    session: State<'_, Session>,
+) -> Result<duck_ipc_proto::IntentResult, String> {
+    typed(session.call(&Call::PhotoTake).await?)
+}
+
 /// A photo, or its preview, as a `data:` URL: from what this phone kept if it has it, from the
 /// duck otherwise. `bytes` is the size `photo.list` gave, so a kept picture of another size is
 /// fetched again.

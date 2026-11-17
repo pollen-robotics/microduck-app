@@ -351,6 +351,12 @@ export type Photo = { name: string; bytes: number; taken_s: number };
 export type PhotoProgress = { name: string; done: number; total: number };
 
 export const photoList = () => invoke<{ photos: Photo[] }>('photo_list');
+/** The API version `photo.take` arrived in: below it, no button. */
+export const PHOTO_TAKE_SINCE = 68;
+/** The duck poses, counts down with its light and shoots. Answered when it
+ *  starts; the photo lands in `photo.list` a few seconds later. */
+export const photoTake = () =>
+  invoke<{ accepted: boolean; reason?: string | null }>('photo_take');
 /** A photo, or its small preview, as a `data:` URL — from what this phone
  *  kept if it has it, over Bluetooth otherwise. A whole photo is tens of
  *  chunks over the radio; {@link onPhotoProgress} says how far it got. */
