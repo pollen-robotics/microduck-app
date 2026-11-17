@@ -168,7 +168,13 @@ fn kept_path(
         .ok_or("no duck is open")?;
     let duck: String = duck
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let dir = app
         .path()
