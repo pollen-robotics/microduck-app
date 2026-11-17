@@ -79,21 +79,6 @@ const apps = await asc("GET", `/apps?filter[bundleId]=${encodeURIComponent(bundl
 const app = apps.data[0];
 if (!app) throw new Error(`no app with bundle id ${bundleId}`);
 
-let declarationId = process.env.ASC_ENCRYPTION_DECLARATION_ID;
-if (!declarationId) {
-  const decls = await asc("GET", `/appEncryptionDeclarations?filter[app]=${app.id}&limit=200`);
-  const approved = decls.data
-    .filter((d) => d.attributes.appEncryptionDeclarationState === "APPROVED")
-    .sort((a, b) => (b.attributes.createdDate ?? "").localeCompare(a.attributes.createdDate ?? ""));
-  if (!approved.length) {
-    throw new Error(
-      "no approved encryption declaration for this app — answer the questionnaire once in App Store Connect",
-    );
-  }
-  declarationId = approved[0].id;
-}
-console.log(`declaration ${declarationId}`);
-
 // The build is not visible to the API until App Store Connect has picked the
 // upload up, and a declaration cannot be attached while it is processing.
 const started = Date.now();
@@ -109,10 +94,31 @@ for (;;) {
   await sleep(POLL_MS);
 }
 
+// Answered already — by hand in App Store Connect, or by an earlier attempt of
+// this job. Nothing left to do, and no declaration is needed for it.
 if (build.attributes.usesNonExemptEncryption != null) {
   console.log(`already answered (usesNonExemptEncryption=${build.attributes.usesNonExemptEncryption})`);
   process.exit(0);
 }
+
+let declarationId = process.env.ASC_ENCRYPTION_DECLARATION_ID;
+if (!declarationId) {
+  const decls = await asc("GET", `/appEncryptionDeclarations?filter[app]=${app.id}&limit=200`);
+  for (const d of decls.data) {
+    console.log(`declaration ${d.id}: ${d.attributes.appEncryptionDeclarationState} (${d.attributes.createdDate ?? "no date"})`);
+  }
+  const approved = decls.data
+    .filter((d) => d.attributes.appEncryptionDeclarationState === "APPROVED")
+    .sort((a, b) => (b.attributes.createdDate ?? "").localeCompare(a.attributes.createdDate ?? ""));
+  if (!approved.length) {
+    throw new Error(
+      `no approved encryption declaration for this app (${decls.data.length} found, listed above) — ` +
+        "answer the questionnaire once in App Store Connect, or set ASC_ENCRYPTION_DECLARATION_ID",
+    );
+  }
+  declarationId = approved[0].id;
+}
+console.log(`declaration ${declarationId}`);
 
 await asc("PATCH", `/builds/${build.id}/relationships/appEncryptionDeclaration`, {
   data: { type: "appEncryptionDeclarations", id: declarationId },

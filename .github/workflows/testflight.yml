@@ -180,6 +180,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          ASC_ENCRYPTION_DECLARATION_ID: ${{ secrets.ASC_ENCRYPTION_DECLARATION_ID }}
         run: |
           export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
           echo "$APPLE_API_KEY_P8" | base64 -d > "$APPLE_API_KEY_PATH"
