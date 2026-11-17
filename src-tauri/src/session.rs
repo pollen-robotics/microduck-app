@@ -202,6 +202,18 @@ fn greeting_of(reply: &Value) -> Result<HelloResult, CallError> {
 /// cannot be added without someone choosing one. So the client reads the
 /// server's answer, and a method that becomes slow in the daemon gets a longer
 /// budget here without anybody remembering.
+/// What may go over the wifi lane: not what changes the robot (a lane lost
+/// mid-call must never become the same join or update sent twice over
+/// Bluetooth), not a stream, and not `system.info` — the app's renewal of the
+/// Bluetooth lease, which only means something on the radio.
+fn rides_the_lane(call: &Call) -> bool {
+    !matches!(call, Call::SystemInfo)
+        && !matches!(
+            call.destination().map(|(_, lane)| lane),
+            Some(Lane::Operation | Lane::Stream)
+        )
+}
+
 fn budget(call: &Call) -> Duration {
     match call.destination().map(|(_, lane)| lane) {
         // A lookup. `duckctl` uses the same 15s.
@@ -314,6 +326,9 @@ pub struct Session {
     /// Held for the whole of connect, PIN and greeting, so concurrent callers
     /// wait for one of them to finish rather than each racing to reconnect.
     opening: AsyncMutex<()>,
+    /// The same calls over wifi when the robot has the lane (`wifi_lane.rs`):
+    /// tried first for what may ride it, Bluetooth when it cannot.
+    lane: crate::wifi_lane::WifiLane,
 }
 
 impl Session {
@@ -334,6 +349,7 @@ impl Session {
             dropped: Arc::new(AtomicBool::new(false)),
             ready: AtomicBool::new(false),
             opening: AsyncMutex::new(()),
+            lane: crate::wifi_lane::WifiLane::default(),
         }
     }
 
@@ -380,6 +396,7 @@ impl Session {
         if previous.as_deref() != Some(address) || new_pin || changed_credential {
             // A different robot is a different session in every sense `btd`
             // cares about, so nothing from the old one may be reused.
+            self.lane.forget().await;
             self.tear_down().await;
         }
     }
@@ -393,6 +410,7 @@ impl Session {
         *self.pin.lock().unwrap() = None;
         *self.secure_credential.lock().unwrap() = None;
         *self.expect_serial.lock().unwrap() = None;
+        self.lane.forget().await;
         self.tear_down().await;
     }
 
@@ -439,14 +457,48 @@ impl Session {
     /// one `PERMISSION_DENIED` into two and tell the user nothing new. A dead
     /// link is not an answer, and the whole point of this layer is that a
     /// screen never has to know one happened.
+    ///
+    /// **Over wifi first**, for what may ride the lane (`rides_the_lane`), when
+    /// the robot has one; the lane answers "use Bluetooth" whenever it cannot.
     pub async fn call(&self, call: &Call) -> Result<Value, String> {
-        match self.call_once(call).await {
+        if rides_the_lane(call) {
+            if let Some(reply) = self
+                .lane
+                .call(call, self.media_credential(), budget(call))
+                .await
+            {
+                if let Ok(r) = &reply {
+                    self.learn_from(call, r).await;
+                }
+                return reply;
+            }
+        }
+        let reply = match self.call_once(call).await {
             Err(CallError::Link(_)) => {
                 self.tear_down().await;
                 self.call_once(call).await.map_err(CallError::into_sentence)
             }
             other => other.map_err(CallError::into_sentence),
+        };
+        if let Ok(r) = &reply {
+            self.learn_from(call, r).await;
         }
+        reply
+    }
+
+    /// Where the robot is on the network, from any `net.status` answer: what
+    /// the wifi lane needs, learned without asking.
+    async fn learn_from(&self, call: &Call, reply: &Value) {
+        if !matches!(call, Call::NetStatus) {
+            return;
+        }
+        let ip = reply
+            .get("result")
+            .and_then(|r| r.get("ip4"))
+            .and_then(Value::as_str)
+            .and_then(|s| s.split('/').next())
+            .and_then(|s| s.parse().ok());
+        self.lane.learn_ip(ip).await;
     }
 
     async fn call_once(&self, call: &Call) -> Result<Value, CallError> {
