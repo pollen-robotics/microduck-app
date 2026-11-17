@@ -35,7 +35,6 @@ import {
   systemInfo,
   type Advertised,
   type LinkState,
-  type PlayMode,
 } from './robot/api';
 import { usePhotoWatch, type PhotoWatch } from './robot/photos';
 import './App.css';
@@ -69,7 +68,6 @@ export default function App() {
    *  settings, and each wants its own way back. */
   const [trail, setTrail] = useState<Page[]>([]);
   /** The mode the camera screen switches on when it opens. */
-  const [playing, setPlaying] = useState<PlayMode | null>(null);
   const [link, setLink] = useState<LinkState>('down');
   /** The photo the gallery opens on, when it was reached from the banner. */
   const [photoToOpen, setPhotoToOpen] = useState<string | undefined>();
@@ -150,10 +148,6 @@ export default function App() {
     setTrail((was) => was.slice(0, -1));
   }
 
-  function play(start: PlayMode | null) {
-    setPlaying(start);
-    go('drive');
-  }
 
   function seePhotos(open?: string) {
     setPhotoToOpen(open);
@@ -182,7 +176,7 @@ export default function App() {
     return (
       <main className="wide">
         <Fallback onBack={back}>
-          <Drive onBack={back} start={playing} />
+          <Drive onBack={back} />
         </Fallback>
       </main>
     );
@@ -268,7 +262,7 @@ export default function App() {
           address={robot.address}
           name={robot.name || robot.address}
           photos={photos}
-          onPlay={play}
+          onDrive={() => go('drive')}
           onHealth={() => go('health')}
           onSettings={() => go('settings')}
           onSoftware={() => go('software')}

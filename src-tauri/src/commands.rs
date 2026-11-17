@@ -10,13 +10,13 @@
 
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, Call, ConnectResult, DoParams, EnableParams,
-    FlashlightColor, FlashlightParams, HealthResult, IntentResult, LoadPolicyParams, LogsParams,
-    LogsResult, NetConnectParams, NetForgetParams, NetScanResult, NetStatusResult, OsApplyParams,
-    OsStatus, OsSwitchParams, PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult,
-    PoliciesResult, PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
+    HealthResult, IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams,
+    NetForgetParams, NetScanResult, NetStatusResult, OsApplyParams, OsStatus, OsSwitchParams,
+    PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult, PoliciesResult,
+    PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
     SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
-    SoundTag, SystemInfoResult, ThereminParams, VolumeParams, VolumeResult, MAX_LOG_LINES,
+    SoundTag, SystemInfoResult, VolumeParams, VolumeResult, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -299,11 +299,12 @@ pub async fn robot_sound(tag: SoundTag, session: State<'_, Session>) -> Result<V
 
 /// What a play call over Bluetooth came to.
 ///
-/// **`over_ble: false` is not a failure.** Until `btd` routes `robot.theremin`
-/// and `robot.flashlight`, it refuses them with `PERMISSION_DENIED` — "this
-/// method exists, this transport may not use it". The same call goes through
-/// over the video connection, so the screen sends the person there instead of
-/// showing an error, and a robot with the newer `btd` simply answers here.
+/// **`over_ble: false` is not a failure.** A `btd` older than the one that
+/// routes the games, sing and light refuses them with `PERMISSION_DENIED` —
+/// "this method exists, this transport may not use it". The same call goes
+/// through over the video connection, so the screen sends it there (with the
+/// picture hidden) instead of showing an error, and a robot with the newer
+/// `btd` simply answers here.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct OverBle {
     pub over_ble: bool,
@@ -339,29 +340,33 @@ fn over_ble(envelope: Value) -> Result<OverBle, String> {
     })
 }
 
-/// Pick the theremin up or put it down: a hand in front of the beak sings.
+/// Switch a game, sing or the light, over Bluetooth: the same call the video
+/// connection sends (`teleop.rs`'s `PlayMode`), so the two can never disagree
+/// about what "laser chase" means on the wire.
 #[tauri::command]
-pub async fn robot_theremin(active: bool, session: State<'_, Session>) -> Result<OverBle, String> {
-    over_ble(
-        session
-            .call(&Call::RobotTheremin(ThereminParams { active }))
-            .await?,
-    )
+pub async fn robot_play(
+    mode: crate::teleop::PlayMode,
+    on: bool,
+    session: State<'_, Session>,
+) -> Result<OverBle, String> {
+    over_ble(session.call(&mode.call(on)).await?)
 }
 
-/// Flip the face light. **A toggle on the wire**, so nothing here has to know
-/// whether it is on.
+/// Which of the robot's switches are on (`robot.mode`), as it says them — the
+/// laser, theremin and light fields arrive with v67, absent while off. `None`
+/// from a `btd` that does not route it: the screen then goes by what this
+/// phone last switched.
 #[tauri::command]
-pub async fn robot_flashlight(session: State<'_, Session>) -> Result<OverBle, String> {
-    over_ble(
-        session
-            .call(&Call::RobotFlashlight(FlashlightParams {
-                toggle: true,
-                color: FlashlightColor::Cyan,
-                ..FlashlightParams::default()
-            }))
-            .await?,
-    )
+pub async fn robot_mode(session: State<'_, Session>) -> Result<Option<Value>, String> {
+    let envelope = session.call(&Call::RobotMode).await?;
+    let code = envelope
+        .get("error")
+        .and_then(|e| e.get("code"))
+        .and_then(Value::as_i64);
+    if code == Some(i64::from(duck_ipc_proto::code::PERMISSION_DENIED)) {
+        return Ok(None);
+    }
+    result_of(envelope).map(Some)
 }
 
 /// Is the robot alright? The one `robot.*` call a settings screen wants.

@@ -13,13 +13,16 @@
  *
  * - *Say*: `robot.sound`, over Bluetooth, asleep or awake. Nothing to wait for.
  * - *Wake up / Sit down*: the sit latch or the enable, over Bluetooth.
- * - *Play*: laser chase, soccer, on its own and driving walk the robot, which
- *   `btd` will not do over the radio, so each opens the camera screen, which
- *   switches it on over the video connection.
- * - *Sing and light* are a sound and an LED: Bluetooth only, never the camera
- *   screen. A robot whose `btd` predates routing them says so with
- *   `PERMISSION_DENIED`, and from then on this duck's two tiles say to update
- *   it rather than open a video nobody asked for.
+ * - *Drive* opens the camera screen: steering wants the picture.
+ * - *The games, sing and light* are switches, thrown over Bluetooth
+ *   (`robot_play`) — no screen to open, no video. **One game at a time**
+ *   (`games.ts`): a tap switches off the one that was on, like a mode tag. The
+ *   lit tile is what `robot.mode` says, polled with the rest, so a game a tag
+ *   or the pad started shows too.
+ * - *An older robot*, whose `btd` refuses them (`PERMISSION_DENIED`), gets the
+ *   same switches over a video session nobody sees (`quietlink.ts`), which
+ *   needs wifi. Its `robot.mode` is refused too, so the lit tile is then what
+ *   this phone last switched.
  *
  * **No moves here, for now.** Skills (`robot.do`) are not safe enough yet to
  * sit one tap from the home screen; `Play.tsx` keeps the grid, unreachable.
@@ -29,21 +32,25 @@ import { useEffect, useState } from 'react';
 import {
   netStatus,
   osStatus,
-  robotFlashlight,
   robotHealth,
   robotPolicies,
   robotSound,
-  robotTheremin,
+  robotMode,
+  robotPlay,
   onLinkState,
   robotDo,
   startDriving,
   type Health,
   type NetStatus,
+  type ModeNow,
   type OsStatus,
+  type OverBle,
   type PlayMode,
   type Policies,
   type SoundTag,
 } from '../robot/api';
+import { gameOf, switches, type Game } from '../robot/games';
+import { overVideo } from '../robot/quietlink';
 import { settle } from '../robot/settle';
 import type { PhotoWatch } from '../robot/photos';
 import DuckMark from './DuckMark';
@@ -60,10 +67,10 @@ const SOUNDS: { tag: SoundTag; label: string }[] = [
   { tag: 'alarm', label: 'Honk' },
 ];
 
-/** Ducks whose `btd` refused sing and light over Bluetooth, by address, for
- *  as long as the app runs. Asked again after a restart: a duck updated in
- *  between answers over Bluetooth from then on. */
-const tooOldToSing = new Set<string>();
+/** Ducks whose `btd` refused the games over Bluetooth, by address, for as
+ *  long as the app runs: straight to the video fallback from then on. Asked
+ *  again after a restart, so a duck updated in between is found out. */
+const playsOverVideo = new Set<string>();
 
 /** Is it up and driving, as far as `robot.policies` says? */
 type Awake = 'unknown' | 'asleep' | 'sitting' | 'awake';
@@ -79,7 +86,7 @@ export default function Home({
   address,
   name,
   photos,
-  onPlay,
+  onDrive,
   onHealth,
   onSettings,
   onSoftware,
@@ -89,8 +96,8 @@ export default function Home({
   address: string;
   name: string;
   photos: PhotoWatch;
-  /** Open the camera screen, switching `start` on once it is connected. */
-  onPlay: (start: PlayMode | null) => void;
+  /** Open the camera screen. */
+  onDrive: () => void;
   onHealth: () => void;
   onSettings: () => void;
   onSoftware: () => void;
@@ -106,9 +113,10 @@ export default function Home({
   const [error, setError] = useState<string | null>(null);
   /** Which sound is playing, so the duck's beak opens on it. */
   const [quacking, setQuacking] = useState(false);
-  /** Sing has no toggle on the wire, so this is what this phone last set. */
-  const [singing, setSinging] = useState(false);
-  const [tooOld, setTooOld] = useState(tooOldToSing.has(address));
+  /** `robot.mode`, polled; `null` until read, or from a `btd` that will not say. */
+  const [now, setNow] = useState<ModeNow | null>(null);
+  /** What this phone last switched: the lit tile when the robot cannot say. */
+  const [belief, setBelief] = useState<{ game: Game | null; lit: boolean }>({ game: null, lit: false });
 
   async function readAll() {
     // One after another: one characteristic, one write lock.
@@ -124,6 +132,15 @@ export default function Home({
       setOs(await osStatus());
     } catch {
       setOs(null);
+    }
+    await readMode();
+  }
+
+  async function readMode() {
+    try {
+      setNow(await robotMode());
+    } catch {
+      setNow(null);
     }
   }
 
@@ -147,6 +164,7 @@ export default function Home({
           if (gone) return;
           setPolicies(p);
           setHealth(h);
+          await readMode();
         } catch {
           // The next read will do; the link pill says when the radio is gone.
         }
@@ -211,26 +229,53 @@ export default function Home({
     });
   }
 
-  /** Sing or light, over Bluetooth. A duck whose `btd` does not route them
-   *  is told to update — the camera screen is not opened for a sound. */
-  function overBle(mode: 'theremin' | 'flashlight') {
-    void run(mode, async () => {
-      const reply =
-        mode === 'theremin' ? await robotTheremin(!singing) : await robotFlashlight();
-      if (!reply.over_ble) {
-        tooOldToSing.add(address);
-        setTooOld(true);
+  /** Throw these switches: over Bluetooth, or over a hidden video session
+   *  when this duck's `btd` refuses them. */
+  async function send(list: { mode: PlayMode; on: boolean }[]): Promise<OverBle[]> {
+    if (!playsOverVideo.has(address)) {
+      const replies: OverBle[] = [];
+      for (const s of list) {
+        const reply = await robotPlay(s.mode, s.on);
+        if (!reply.over_ble) {
+          playsOverVideo.add(address);
+          return [...replies, ...(await overVideo(list.slice(replies.length)))];
+        }
+        replies.push(reply);
+      }
+      return replies;
+    }
+    return overVideo(list);
+  }
+
+  /** The tile's game on, alone — or off, if it was the one on. */
+  function playGame(game: Game) {
+    const want = current === game ? null : game;
+    void run(game, async () => {
+      const replies = await send(switches(current, want));
+      const refused = replies.find((r) => !r.accepted);
+      if (refused) {
+        setSaid(refused.reason ?? 'The duck said no.');
         return;
       }
+      setBelief((b) => ({ ...b, game: want }));
+      if (want === 'theremin') setSaid('Move a hand in front of its beak.');
+      await readMode();
+    });
+  }
+
+  function flipLight() {
+    void run('flashlight', async () => {
+      const [reply] = await send([{ mode: 'flashlight', on: true }]);
       if (!reply.accepted) setSaid(reply.reason ?? 'The duck said no.');
-      else if (mode === 'theremin') {
-        setSinging(!singing);
-        setSaid(singing ? null : 'Move a hand in front of its beak.');
-      }
+      else setBelief((b) => ({ ...b, lit: !b.lit }));
+      await readMode();
     });
   }
 
   const awake = awakeOf(policies);
+  /** The robot's word when it gives one, this phone's memory when not. */
+  const current: Game | null = now ? gameOf(now) : belief.game;
+  const lit = now ? !!now.flashlight : belief.lit;
   const onWifi = !!net?.ip4;
   const battery = health?.battery;
   const low = !!battery && battery.percent <= 20;
@@ -247,12 +292,14 @@ export default function Home({
           ? { tone: 'quiet', word: 'Sitting' }
           : { tone: 'quiet', word: 'Resting' };
 
-  const playTiles: { mode: PlayMode | null; label: string; sub: string; accent: string }[] = [
-    { mode: null, label: 'Drive', sub: 'camera and a stick', accent: 'orange' },
-    { mode: 'laser', label: 'Laser chase', sub: 'it follows the dot', accent: 'pink' },
-    { mode: 'soccer_auto', label: 'Soccer', sub: 'finds the ball, kicks it', accent: 'cyan' },
-    { mode: 'autonomous', label: 'On its own', sub: 'lets it wander', accent: 'lilac' },
+  const games: { game: Game; label: string; sub: string; accent: string }[] = [
+    { game: 'laser', label: 'Laser chase', sub: 'it follows the dot', accent: 'pink' },
+    { game: 'soccer_auto', label: 'Soccer', sub: 'finds the ball, kicks it', accent: 'cyan' },
+    { game: 'autonomous', label: 'On its own', sub: 'lets it wander', accent: 'lilac' },
+    { game: 'theremin', label: 'Sing', sub: 'a hand makes the note', accent: 'yellow' },
   ];
+  /** Known to need the video fallback, and no wifi to have it on. */
+  const stuck = playsOverVideo.has(address) && !!net && !onWifi;
 
   return (
     <div className="home">
@@ -316,39 +363,46 @@ export default function Home({
       <h2>Play</h2>
       {net && !onWifi && (
         <div className="home-nowifi">
-          <p className="sub">Driving and games use the camera, over wifi.</p>
+          <p className="sub">
+            {stuck
+              ? 'This duck plays over wifi until it is updated.'
+              : 'Driving uses the camera, over wifi.'}
+          </p>
           <button className="secondary" onClick={onJoinWifi}>
             Connect it to wifi
           </button>
         </div>
       )}
       <div className="play-grid">
-        {playTiles.map((t) => (
-          <button
-            key={t.label}
-            className={`play ${t.accent}`}
-            disabled={!onWifi}
-            onClick={() => onPlay(t.mode)}
-          >
-            <span className="play-what">{t.label}</span>
-            <span className="play-sub">{t.sub}</span>
-          </button>
-        ))}
-        <button
-          className={`play yellow${singing ? ' on' : ''}`}
-          disabled={busy === 'theremin' || tooOld}
-          onClick={() => overBle('theremin')}
-        >
-          <span className="play-what">{singing ? 'Stop singing' : 'Sing'}</span>
-          <span className="play-sub">{tooOld ? 'update the duck first' : 'a hand makes the note'}</span>
+        <button className="play orange" disabled={!onWifi} onClick={onDrive}>
+          <span className="play-what">Drive</span>
+          <span className="play-sub">camera and a stick</span>
         </button>
+        {games.map((t) => {
+          const on = current === t.game;
+          return (
+            <button
+              key={t.game}
+              className={`play ${t.accent}${on ? ' on' : ''}`}
+              aria-pressed={on}
+              disabled={!!busy || stuck}
+              onClick={() => playGame(t.game)}
+            >
+              <span className="play-what">{t.label}</span>
+              <span className="play-sub">
+                {busy === t.game ? (on ? 'stopping…' : 'starting…') : on ? 'on · tap to stop' : t.sub}
+              </span>
+            </button>
+          );
+        })}
         <button
-          className="play cyan"
-          disabled={busy === 'flashlight' || tooOld}
-          onClick={() => overBle('flashlight')}
+          className={`play cyan${lit ? ' on' : ''}`}
+          aria-pressed={lit}
+          disabled={busy === 'flashlight' || stuck}
+          onClick={flipLight}
         >
           <span className="play-what">Light</span>
-          <span className="play-sub">{tooOld ? 'update the duck first' : 'on and off'}</span>
+          <span className="play-sub">{lit ? 'on · tap to turn off' : 'on and off'}</span>
         </button>
       </div>
 

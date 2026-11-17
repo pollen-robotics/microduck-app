@@ -558,8 +558,22 @@ export const robotSound = (tag: SoundTag) => invoke<unknown>('robot_sound', { ta
  *  robot whose `btd` does not route it yet: not a failure, the same call works
  *  over the video connection. */
 export type OverBle = { over_ble: boolean; accepted: boolean; reason: string | null };
-export const robotTheremin = (active: boolean) => invoke<OverBle>('robot_theremin', { active });
-export const robotFlashlight = () => invoke<OverBle>('robot_flashlight');
+/** Switch a game, sing or the light over Bluetooth. `over_ble: false` from a
+ *  `btd` too old to route it: send the same over the video connection. */
+export const robotPlay = (mode: PlayMode, on: boolean) => invoke<OverBle>('robot_play', { mode, on });
+
+/** `robot.mode`: which of the robot's switches are on. `laser`, `theremin`
+ *  and `flashlight` come with v67 and are absent while off. */
+export type ModeNow = {
+  mode: string;
+  soccer?: { active: boolean; autonomous?: boolean };
+  autonomous?: boolean;
+  laser?: boolean;
+  theremin?: boolean;
+  flashlight?: boolean;
+};
+/** `null` from a `btd` that does not route `robot.mode` over Bluetooth. */
+export const robotMode = () => invoke<ModeNow | null>('robot_mode');
 
 // ── gaits ────────────────────────────────────────────────────────────────────
 

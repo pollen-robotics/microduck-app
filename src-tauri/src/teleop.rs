@@ -151,11 +151,10 @@ pub fn teleop_video() -> Result<String, String> {
 /// The play modes the video connection may switch, and the one-line names
 /// the webview uses for them.
 ///
-/// **Why these ride the datachannel.** `btd` refuses laser chase, soccer and
-/// the duck on its own over Bluetooth because each walks the robot, and the
-/// radio is not a control transport (`btd/src/route.rs`); `mediad` routes them
-/// all. Sing and light are asked over Bluetooth first (`commands.rs`), and come
-/// here only when the robot's `btd` predates routing them.
+/// **Bluetooth first, the datachannel as the fallback.** A `btd` from v67 on
+/// routes every one of these (`commands.rs`'s `robot_play`); an older one
+/// refuses them, and `mediad` has always routed them all — so the same call
+/// goes here, over a video connection whose picture nobody has to see.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlayMode {
@@ -191,7 +190,7 @@ impl PlayMode {
             }
     }
 
-    fn call(self, on: bool) -> Call {
+    pub(crate) fn call(self, on: bool) -> Call {
         match self {
             PlayMode::Laser => Call::RobotLaserTrack(LaserTrackParams { active: on }),
             PlayMode::Soccer => Call::RobotSoccer(SoccerParams {

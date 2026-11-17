@@ -63,6 +63,7 @@ import {
   type RobotState,
   type VideoInfo,
 } from '../robot/api';
+import { gameOfState, switches, type Game } from '../robot/games';
 import { Session, type Phase } from '../robot/webrtc';
 import Joystick, { type Vector } from './Joystick';
 import ErrorNote from './ErrorNote';
@@ -107,14 +108,7 @@ const MODE_WORDS: Record<PlayMode, string> = {
  *  shown only while it is on (to switch it off), never offered. */
 const OFFERED: PlayMode[] = ['laser', 'soccer_auto', 'autonomous', 'theremin', 'flashlight'];
 
-export default function Drive({
-  onBack,
-  start = null,
-}: {
-  onBack: () => void;
-  /** A mode to switch on as soon as the video connection is up. */
-  start?: PlayMode | null;
-}) {
+export default function Drive({ onBack }: { onBack: () => void }) {
   const video = useRef<HTMLVideoElement | null>(null);
   const session = useRef<Session | null>(null);
   const twist = useRef<Twist>(STILL);
@@ -132,8 +126,6 @@ export default function Drive({
   const [lit, setLit] = useState(false);
   /** The modes asked for and not yet answered. */
   const [asking, setAsking] = useState<PlayMode[]>([]);
-  /** `start` is sent once per screen, not on every reconnect. */
-  const started = useRef(false);
 
   useEffect(() => {
     const pause = () => {
@@ -199,10 +191,6 @@ export default function Drive({
     if (phase !== 'connected') return;
     void subscribeLine(5).then((line) => session.current?.send(line));
     void videoLine().then((line) => session.current?.send(line));
-    if (start && !started.current) {
-      started.current = true;
-      toggle(start, true);
-    }
     const timer = setInterval(() => {
       const { vx, vy, vyaw } = twist.current;
       void moveLine(vx, vy, vyaw).then((line) => session.current?.send(line));
@@ -275,6 +263,16 @@ export default function Drive({
     setSaid(null);
     setAsking((was) => [...was.filter((m) => m !== mode), mode]);
     void modeLine(mode, on).then((line) => session.current?.send(line));
+  }
+
+  /** A chip: the light flips on its own; a game goes on alone — the one that
+   *  was on goes off first (`games.ts`), like a mode tag. */
+  function tap(mode: PlayMode, on: boolean) {
+    if (!on || mode === 'flashlight' || mode === 'soccer') {
+      toggle(mode, on);
+      return;
+    }
+    for (const s of switches(gameOfState(state), mode as Game)) toggle(s.mode, s.on);
   }
 
   function isOn(mode: PlayMode): boolean {
@@ -409,7 +407,7 @@ export default function Drive({
               className={`mode-chip${on ? ' on' : ''}`}
               aria-pressed={on}
               disabled={!live || asking.includes(mode)}
-              onClick={() => toggle(mode, !on)}
+              onClick={() => tap(mode, !on)}
             >
               {asking.includes(mode) ? '…' : MODE_WORDS[mode]}
             </button>
