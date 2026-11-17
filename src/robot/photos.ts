@@ -99,8 +99,13 @@ export function usePhotoWatch(duck: string, active: boolean, inGallery: boolean)
         if (fresh.length > 0) setArrived((a) => [...fresh, ...a]);
       }
       // A photo deleted — here or by another phone — is no longer arriving.
-      setArrived((a) => a.filter((p) => known.current!.has(p.name)));
-      setPhotos(now);
+      setArrived((a) => {
+        const still = a.filter((p) => known.current!.has(p.name));
+        return still.length === a.length ? a : still;
+      });
+      // The same answer keeps the same list, so a gallery reading it does not
+      // start its preview fetches over every few seconds.
+      setPhotos((was) => (was && same(was, now) ? was : now));
     } catch (e) {
       failed.current = true;
       const text = String(e);
@@ -109,8 +114,10 @@ export function usePhotoWatch(duck: string, active: boolean, inGallery: boolean)
     }
   }, []);
 
+  // A duck too old to list photos is still asked, slowly: updating it from
+  // the Software page should bring the gallery without reopening the app.
   useEffect(() => {
-    if (!active || tooOld) return;
+    if (!active) return;
     let stopped = false;
     let timer: number | undefined;
     const tick = async () => {
@@ -126,7 +133,7 @@ export function usePhotoWatch(duck: string, active: boolean, inGallery: boolean)
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [active, inGallery, tooOld, ask]);
+  }, [active, inGallery, ask]);
 
   const markSeen = useCallback(() => {
     const newest = photos?.[0]?.name;
@@ -152,6 +159,13 @@ export function usePhotoWatch(duck: string, active: boolean, inGallery: boolean)
     dismissArrived: useCallback(() => setArrived([]), []),
     refresh: ask,
   };
+}
+
+function same(a: Photo[], b: Photo[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((p, i) => p.name === b[i].name && p.bytes === b[i].bytes)
+  );
 }
 
 /** When a photo was taken, as somebody would say it. */
