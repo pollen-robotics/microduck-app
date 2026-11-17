@@ -50,7 +50,6 @@ import {
   robotPolicies,
   robotSkills,
   setSkill,
-  stopDriving,
   type Fetched,
   type Policies,
   type PolicyHit,
@@ -59,6 +58,7 @@ import {
 import { howLong, isAMove, notAMove, readHub, type Policy } from '../robot/hub';
 import { describe, destinyOf, suggestName } from '../robot/policy';
 import { settle as until } from '../robot/settle';
+import { useMoves } from '../robot/moves';
 
 export default function Play() {
   const [policies, setPolicies] = useState<Policies | null>(null);
@@ -84,17 +84,9 @@ export default function Play() {
   /** What the robot said the last time driving was toggled — its words, since
    *  nothing here may hold a belief about whether the policy is driving. */
   const [driving, setDriving] = useState<string | null>(null);
-  /** Which move the robot is in the middle of, so its tile can be the stop. */
-  const [running, setRunning] = useState<string | null>(null);
-  /** Seconds left of it, so the tile that is now a stop also says how long
-   *  there is left to change your mind. Counted down here rather than read
-   *  from the robot: `robot.do` accepts and returns, and the 50 Hz stream that
-   *  knows exactly is the wrong thing to open over BLE for a number this
-   *  small. */
-  const [left, setLeft] = useState<number | null>(null);
-  const [stopping, setStopping] = useState(false);
-  const over = useRef<number | null>(null);
-  const tick = useRef<number | null>(null);
+  /** Which move is under way, its countdown, and the stop: `robot/moves.ts`. */
+  const moves = useMoves();
+  const { running, left, stopping } = moves;
   /** Which of the three things this tab is: the moves, the Hub, or driving. */
   const [view, setView] = useState<'moves' | 'hub' | 'drive'>('moves');
   /** The move whose × has been pressed, waiting on a yes. */
@@ -156,14 +148,6 @@ export default function Play() {
     void refresh();
   }, []);
 
-  // Leaving the screen must not leave a timer holding a reference to it.
-  useEffect(
-    () => () => {
-      if (over.current !== null) clearTimeout(over.current);
-      if (tick.current !== null) clearInterval(tick.current);
-    },
-    [],
-  );
 
   async function run<T>(what: string, job: () => Promise<T>): Promise<T | null> {
     setBusy(what);
@@ -178,63 +162,14 @@ export default function Play() {
     }
   }
 
-  /** Mark a move as under way, and stop doing so when it should be over.
-   *
-   * A little past its own length: the walk back to the home pose is part of
-   * what somebody might want to interrupt, and a stop offered a second too
-   * long costs nothing while a stop withdrawn a second too early is the
-   * problem this is here to solve.
-   */
-  function underway(name: string, seconds: number | null | undefined) {
-    const total = seconds ?? 5;
-    done();
-    setRunning(name);
-    setLeft(total);
-    tick.current = window.setInterval(
-      () => setLeft((was) => (was === null ? null : Math.max(0, was - 0.5))),
-      500,
-    );
-    over.current = window.setTimeout(done, (total + 1.5) * 1000);
-  }
-
-  /** It is over, as far as this screen knows. */
-  function done() {
-    if (over.current !== null) clearTimeout(over.current);
-    if (tick.current !== null) clearInterval(tick.current);
-    over.current = null;
-    tick.current = null;
-    setRunning(null);
-    setLeft(null);
-  }
-
-  /** Stop it, now.
-   *
-   * **Never disabled and never a toggle.** Everything else here goes grey
-   * while a call is in flight, which is right for a button that starts
-   * something and wrong for the one that ends it — the moment somebody wants
-   * this is the moment the app is busiest. And it says `on: false` rather than
-   * flipping, so pressing it just after a move finished cannot set the robot
-   * driving again.
-   */
+  /** Stop it, now — never disabled and never a toggle (`robot/moves.ts`). */
   async function stop() {
-    // The clock stops now; the tile does not. It stays the stop, saying so,
-    // until the robot has answered — a button that reverted the instant it was
-    // pressed would leave somebody wondering whether the tap registered.
-    if (over.current !== null) clearTimeout(over.current);
-    if (tick.current !== null) clearInterval(tick.current);
-    over.current = null;
-    tick.current = null;
-    setLeft(null);
-    setStopping(true);
     setError(null);
     try {
-      const reply = await stopDriving();
+      const reply = await moves.stop();
       setSaid(reply.reason ?? 'stopped');
     } catch (e) {
       setError(String(e));
-    } finally {
-      setStopping(false);
-      setRunning(null);
     }
   }
 
@@ -244,10 +179,7 @@ export default function Play() {
     setError(null);
     setSaid(null);
     try {
-      const reply = await robotDo(name);
-      if (reply.accepted) {
-        underway(name, skills?.skills.find((k) => k.name === name)?.duration);
-      }
+      const reply = await moves.ask(name, skills?.skills.find((k) => k.name === name)?.duration);
       // `accepted: false` is an answer rather than a failure — a control loop
       // that is not running, or a move already under way. Worth showing as the
       // robot's own words rather than as an error.

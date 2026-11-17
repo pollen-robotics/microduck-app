@@ -351,6 +351,12 @@ export type Photo = { name: string; bytes: number; taken_s: number };
 export type PhotoProgress = { name: string; done: number; total: number };
 
 export const photoList = () => invoke<{ photos: Photo[] }>('photo_list');
+/** The API version `photo.take` arrived in: below it, no button. */
+export const PHOTO_TAKE_SINCE = 68;
+/** The duck poses, counts down with its light and shoots. Answered when it
+ *  starts; the photo lands in `photo.list` a few seconds later. */
+export const photoTake = () =>
+  invoke<{ accepted: boolean; reason?: string | null }>('photo_take');
 /** A photo, or its small preview, as a `data:` URL — from what this phone
  *  kept if it has it, over Bluetooth otherwise. A whole photo is tens of
  *  chunks over the radio; {@link onPhotoProgress} says how far it got. */
@@ -548,6 +554,32 @@ export const forgetRobot = (robot: Remembered) =>
   invoke<void>('forget_robot', { serial: robot.serial, address: robot.address });
 /** Make it quack, so it can be told from the others. */
 export const robotChirp = () => invoke<unknown>('robot_chirp');
+
+/** The duck's voice bank, by kind of sound — `duck_ipc_proto::SoundTag`. The
+ *  robot picks a random variant each time, so two quacks differ. */
+export type SoundTag = 'chirp' | 'greet' | 'alarm' | 'coo' | 'inquire';
+export const robotSound = (tag: SoundTag) => invoke<unknown>('robot_sound', { tag });
+
+/** What a sing or light tap over Bluetooth came to. `over_ble: false` is a
+ *  robot whose `btd` does not route it yet: not a failure, the same call works
+ *  over the video connection. */
+export type OverBle = { over_ble: boolean; accepted: boolean; reason: string | null };
+/** Switch a game, sing or the light over Bluetooth. `over_ble: false` from a
+ *  `btd` too old to route it: send the same over the video connection. */
+export const robotPlay = (mode: PlayMode, on: boolean) => invoke<OverBle>('robot_play', { mode, on });
+
+/** `robot.mode`: which of the robot's switches are on. `laser`, `theremin`
+ *  and `flashlight` come with v67 and are absent while off. */
+export type ModeNow = {
+  mode: string;
+  soccer?: { active: boolean; autonomous?: boolean };
+  autonomous?: boolean;
+  laser?: boolean;
+  theremin?: boolean;
+  flashlight?: boolean;
+};
+/** `null` from a `btd` that does not route `robot.mode` over Bluetooth. */
+export const robotMode = () => invoke<ModeNow | null>('robot_mode');
 
 // ── gaits ────────────────────────────────────────────────────────────────────
 
@@ -806,7 +838,21 @@ export type RobotState = {
   safety: { fallen: boolean; limp: boolean };
   loop: { hz: number; missed: number };
   policy: string;
+  /** Each present only while that mode is on, so absent is off — or a robot
+   *  too old to have the mode, which reads the same to a chip. */
+  theremin?: { note_hz?: number | null } | null;
+  laser?: { camera: string } | null;
+  soccer?: { autonomous: boolean; phase: string } | null;
+  autonomous?: boolean;
 };
+
+/** A play mode the video connection switches — `teleop.rs`'s `PlayMode`. */
+export type PlayMode = 'laser' | 'soccer' | 'soccer_auto' | 'autonomous' | 'theremin' | 'flashlight';
+/** The id each mode's answer comes back under: `teleop.rs`'s `MODE_ID_BASE`. */
+export const MODE_ID_BASE = 10;
+export const MODE_ORDER: PlayMode[] = ['laser', 'soccer', 'soccer_auto', 'autonomous', 'theremin', 'flashlight'];
+/** Switch a mode, as a line for the datachannel. The light flips whatever `on` says. */
+export const modeLine = (mode: PlayMode, on: boolean) => invoke<string>('teleop_mode', { mode, on });
 
 /** Ask what the video is — and **how far the camera is mounted from upright**.
  *

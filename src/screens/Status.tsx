@@ -6,8 +6,8 @@
  * robot's own (`robot.health`), never re-judged here: a screen that decided a
  * servo at 58 °C was "hot" would be inventing a threshold the robot does not
  * have. The tiles are the readings behind it, each in the largest type that
- * still fits a phone, and Drive is the one action, because it is what somebody
- * who opened a robot came to do.
+ * still fits a phone. It is reached from the home screen's verdict line and
+ * from Settings; driving and playing are the home screen's.
  *
  * **Live, over Bluetooth.** `robot.health` is a small read, so it is asked
  * again every few seconds while this screen is open, and a dot says the
@@ -108,21 +108,16 @@ function Stat({
 }
 
 export default function Status({
-  onDrive,
   onSoftware,
   onGamepad,
   onJoinWifi,
-  onSettings,
   photos,
   onPhotos,
 }: {
-  onDrive: () => void;
   onSoftware: () => void;
   onGamepad: () => void;
-  /** Straight to the wifi step: the one setting this page has a reason to
-   *  send somebody to, since Drive needs it. */
+  /** Straight to the wifi step, from the wifi tile. */
   onJoinWifi: () => void;
-  onSettings: () => void;
   /** The duck's photos, watched by `App` for the whole app. */
   photos: PhotoWatch;
   onPhotos: () => void;
@@ -233,7 +228,6 @@ export default function Status({
   // Absent when every servo answers, which is the usual case.
   const silent = bus?.missing ?? [];
   const throttle = health?.cpu_throttle && throttled(health.cpu_throttle) ? health.cpu_throttle : null;
-  const onWifi = !!net?.ip4;
   const pad = pads?.pads.find((p) => p.connected) ?? null;
   const update =
     os?.available && os.available.build !== os.installed_build ? os.available : null;
@@ -257,20 +251,6 @@ export default function Status({
           )}
         </div>
       </section>
-
-      <button className="primary drive" onClick={onDrive} disabled={!onWifi}>
-        Drive
-      </button>
-      {net && !onWifi && (
-        <>
-          <p className="sub center">
-            Driving streams video over wifi, and this duck is not on a network.
-          </p>
-          <button className="secondary" onClick={onJoinWifi}>
-            Connect it to wifi
-          </button>
-        </>
-      )}
 
       {(update || updating) && (
         <button className="banner update" onClick={onSoftware}>
@@ -428,9 +408,6 @@ export default function Status({
       </div>
 
       {error && <ErrorNote text={error} />}
-      <button className="secondary settings" onClick={onSettings}>
-        Settings
-      </button>
       {info?.serial && <p className="sub center foot">serial {info.serial}</p>}
     </div>
   );

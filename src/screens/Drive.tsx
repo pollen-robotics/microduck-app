@@ -29,11 +29,26 @@
  *
  * The button's calls go over Bluetooth, like everything but the video and the
  * stick, so it works even while WebRTC is still connecting.
+ *
+ * **The play modes live here too** — laser chase, soccer, the duck on its own,
+ * and sing and light on a robot whose `btd` does not route them. Each walks
+ * the robot or needs the camera, and `btd` keeps those off the radio, so the
+ * datachannel is the one transport that may switch them. A chip is lit by
+ * `robot.state`, never by the tap: the duck can be switched by an NFC tag or
+ * the pad while this screen is open, and a chip that believed its own tap
+ * would argue with the duck. The light is the exception, since the state does
+ * not report it, so its chip says only what the last answer said.
+ *
+ * Leaving the screen stops the stick and leaves the modes as they are: "on its
+ * own" is something to switch on and walk away from.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import {
   ensureLocalNetwork,
+  MODE_ID_BASE,
+  MODE_ORDER,
+  modeLine,
   moveLine,
   netStatus,
   robotDo,
@@ -43,9 +58,11 @@ import {
   stopLine,
   subscribeLine,
   videoLine,
+  type PlayMode,
   type RobotState,
   type VideoInfo,
 } from '../robot/api';
+import { GAMES } from '../robot/games';
 import { Session, type Phase } from '../robot/webrtc';
 import Joystick, { type Vector } from './Joystick';
 import ErrorNote from './ErrorNote';
@@ -76,6 +93,17 @@ function modeOf(state: RobotState | null, sitting: boolean | null): Mode {
   return sitting ? 'sitting' : 'walking';
 }
 
+/** The modes, in words, for a refusal. */
+const MODE_WORDS: Record<PlayMode, string> = {
+  laser: 'Laser chase',
+  soccer: 'Soccer by hand',
+  soccer_auto: 'Soccer',
+  autonomous: 'On its own',
+  theremin: 'Sing',
+  flashlight: 'Light',
+};
+
+
 export default function Drive({ onBack }: { onBack: () => void }) {
   const video = useRef<HTMLVideoElement | null>(null);
   const session = useRef<Session | null>(null);
@@ -90,6 +118,12 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What the light's last answer said, the one mode `robot.state` omits. */
+  const [lit, setLit] = useState(false);
+  /** The modes asked for and not yet answered. */
+  const [asking, setAsking] = useState<PlayMode[]>([]);
+  /** The games are switched off once per screen, on the first connection. */
+  const calmed = useRef(false);
 
   useEffect(() => {
     const pause = () => {
@@ -155,6 +189,15 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     if (phase !== 'connected') return;
     void subscribeLine(5).then((line) => session.current?.send(line));
     void videoLine().then((line) => session.current?.send(line));
+    // **Driving is the walk tag**: you steer, so no game steers with you.
+    // `walk_mode` switches laser, soccer and the duck on its own off
+    // (`nfc/src/modes.rs`), and so does opening this screen — the duck on its
+    // own wandering under the stick is two drivers on one pair of legs. Each
+    // off is idempotent, so a robot playing nothing hears four no-ops.
+    if (!calmed.current) {
+      calmed.current = true;
+      for (const game of GAMES) toggle(game, false);
+    }
     const timer = setInterval(() => {
       const { vx, vy, vyaw } = twist.current;
       void moveLine(vx, vy, vyaw).then((line) => session.current?.send(line));
@@ -193,11 +236,40 @@ export default function Drive({ onBack }: { onBack: () => void }) {
           setInfo(line.params as VideoInfo);
         } else if (line?.result && (line.result as VideoInfo).rotate !== undefined) {
           setInfo(line.result as VideoInfo);
+        } else {
+          answered(value);
         }
       },
     });
     session.current = s;
     s.connect();
+  }
+
+  /** A mode's answer, by the id `teleop.rs` gave its request. */
+  function answered(value: unknown) {
+    const line = value as {
+      id?: number;
+      result?: { accepted?: boolean; reason?: string | null };
+      error?: { message?: string };
+    };
+    if (typeof line?.id !== 'number') return;
+    const mode = MODE_ORDER[line.id - MODE_ID_BASE];
+    if (!mode) return;
+    setAsking((was) => was.filter((m) => m !== mode));
+    if (line.error) {
+      setSaid(line.error.message ?? `${MODE_WORDS[mode]} was refused.`);
+    } else if (line.result?.accepted === false) {
+      setSaid(line.result.reason ?? `${MODE_WORDS[mode]} was refused.`);
+    } else if (mode === 'flashlight') {
+      setLit((was) => !was);
+    }
+  }
+
+  /** Switch a mode, by what the robot says it is now. */
+  function toggle(mode: PlayMode, on: boolean) {
+    setSaid(null);
+    setAsking((was) => [...was.filter((m) => m !== mode), mode]);
+    void modeLine(mode, on).then((line) => session.current?.send(line));
   }
 
   /** Up is forward, right turns right — `vyaw` negated, since positive yaw
@@ -278,7 +350,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     <div className="drive-screen">
       <div className="drive-top">
         <button className="quiet back" onClick={onBack}>
-          ← status
+          ← home
         </button>
         <span className={`chip ${chip.tone}`}>
           <span className={`dot ${live ? 'live' : 'stale'}`} />
@@ -312,6 +384,16 @@ export default function Drive({ onBack }: { onBack: () => void }) {
         {busy ? '…' : label}
       </button>
 
+      <div className="mode-chips" role="group" aria-label="Light">
+        <button
+          className={`mode-chip${lit ? ' on' : ''}`}
+          aria-pressed={lit}
+          disabled={!live || asking.includes('flashlight')}
+          onClick={() => toggle('flashlight', true)}
+        >
+          {asking.includes('flashlight') ? '…' : 'Light'}
+        </button>
+      </div>
       {said && <p className="sub center">{said}</p>}
       {error && <ErrorNote text={error} />}
       {(phase === 'failed' || phase === 'closed' || phase === 'idle') && (

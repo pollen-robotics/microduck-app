@@ -20,7 +20,13 @@ import Fallback from './screens/Fallback';
 import Software from './screens/Software';
 import Gallery from './screens/Gallery';
 import Gamepad from './screens/Gamepad';
-import { SettingsMenu, SettingsStep, type SettingsPage } from './screens/Settings';
+import {
+  SettingsMenu,
+  SettingsStep,
+  type MachineryPage,
+  type SettingsPage,
+} from './screens/Settings';
+import Home from './screens/Home';
 import Status from './screens/Status';
 import Wizard from './screens/Wizard';
 import {
@@ -33,13 +39,17 @@ import {
 import { usePhotoWatch, type PhotoWatch } from './robot/photos';
 import './App.css';
 
-/** **Two pages for a robot that is open: how it is, and driving it.**
- *
- * For a first release the robot view is what somebody opening a duck wants:
- * is it alright, and drive it. Moves, the Hub, wifi, logs and the rest of the
- * machinery are still in `screens/` (`Play`, `Setup`, `Robot`), unreachable
- * from here until they are given the same treatment. */
-type Page = 'status' | 'drive' | 'software' | 'gamepad' | 'photos' | 'settings' | SettingsPage;
+/** **A robot opens on its home screen: things to make it do.** How it is
+ * (`health`), its software, gamepad and settings are behind ⚙. The Hub, logs
+ * and the rest of the machinery are still in `screens/` (`Play`, `Setup`,
+ * `Robot`), unreachable from here until they are given the same treatment. */
+type Page = 'home' | 'drive' | 'photos' | 'settings' | MachineryPage | SettingsPage;
+
+/** What a back button says it goes back to. */
+const BACK_WORDS: Partial<Record<Page, string>> = {
+  settings: 'settings',
+  health: 'health',
+};
 
 /** Whichever robot the app is pointed at, however it got there. */
 type Chosen = { name: string; address: string };
@@ -52,11 +62,12 @@ type View =
 
 export default function App() {
   const [view, setView] = useState<View>({ at: 'starting' });
-  const [page, setPage] = useState<Page>('status');
-  /** Where a settings step goes back to: the menu it was picked from, or the
-   *  status page when it was reached straight from there (the wifi tile, the
-   *  "no network" line under Drive). */
-  const [returnTo, setReturnTo] = useState<'status' | 'settings'>('status');
+  const [page, setPage] = useState<Page>('home');
+  /** The pages behind this one, so back goes where the person came from: the
+   *  software page is reached from home's update banner, from health and from
+   *  settings, and each wants its own way back. */
+  const [trail, setTrail] = useState<Page[]>([]);
+  /** The mode the camera screen switches on when it opens. */
   const [link, setLink] = useState<LinkState>('down');
   /** The photo the gallery opens on, when it was reached from the banner. */
   const [photoToOpen, setPhotoToOpen] = useState<string | undefined>();
@@ -97,8 +108,8 @@ export default function App() {
 
   function opened(robot: Chosen) {
     setPhotoToOpen(undefined);
-    setPage('status');
-    setReturnTo('status');
+    setPage('home');
+    setTrail([]);
     setView({ at: 'robot', robot });
   }
 
@@ -127,10 +138,20 @@ export default function App() {
 
   const { robot } = view;
 
-  /** Open a settings step, remembering where it was opened from. */
-  function step(to: SettingsPage, from: 'status' | 'settings') {
-    setReturnTo(from);
+  function go(to: Page) {
+    setTrail((was) => [...was, page]);
     setPage(to);
+  }
+
+  function back() {
+    setPage(trail[trail.length - 1] ?? 'home');
+    setTrail((was) => was.slice(0, -1));
+  }
+
+
+  function seePhotos(open?: string) {
+    setPhotoToOpen(open);
+    go('photos');
   }
 
   const pill = (
@@ -139,11 +160,23 @@ export default function App() {
     </span>
   );
 
+  const behind = trail[trail.length - 1] ?? 'home';
+  const top = (
+    <div className="robot-top">
+      <button className="quiet back" onClick={back}>
+        ← {BACK_WORDS[behind] ?? (robot.name || 'home')}
+      </button>
+      {pill}
+    </div>
+  );
+
+  const arrival = <Arrival watch={photos} onSee={seePhotos} />;
+
   if (page === 'drive')
     return (
       <main className="wide">
-        <Fallback onBack={() => setPage('status')}>
-          <Drive onBack={() => setPage('status')} />
+        <Fallback onBack={back}>
+          <Drive onBack={back} />
         </Fallback>
       </main>
     );
@@ -151,58 +184,34 @@ export default function App() {
   if (page === 'settings')
     return (
       <main>
-        <div className="robot-top">
-          <button className="quiet back" onClick={() => setPage('status')}>
-            ← {robot.name || 'status'}
-          </button>
-          {pill}
-        </div>
-        <Fallback onBack={() => setPage('status')}>
-          <SettingsMenu onOpen={(to) => step(to, 'settings')} />
+        {top}
+        <Fallback onBack={back}>
+          <SettingsMenu onOpen={go} onGo={go} />
         </Fallback>
       </main>
     );
 
-  if (page === 'wifi' || page === 'name' || page === 'account') {
-    const done = () => setPage(returnTo);
+  if (page === 'wifi' || page === 'name' || page === 'account')
     return (
       <main>
-        <div className="robot-top">
-          <button className="quiet back" onClick={done}>
-            ← {returnTo === 'settings' ? 'settings' : robot.name || 'status'}
-          </button>
-          {pill}
-        </div>
-        <Fallback onBack={done}>
+        {top}
+        <Fallback onBack={back}>
           <SettingsStep
             page={page}
             current={robot.name}
-            onDone={done}
+            onDone={back}
             onRenamed={(name) => setView({ at: 'robot', robot: { ...robot, name } })}
           />
         </Fallback>
       </main>
     );
-  }
-
-  function seePhotos(open?: string) {
-    setPhotoToOpen(open);
-    setPage('photos');
-  }
-
-  const arrival = <Arrival watch={photos} onSee={seePhotos} />;
 
   if (page === 'photos')
     return (
       <main>
-        <div className="robot-top">
-          <button className="quiet back" onClick={() => setPage('status')}>
-            ← {robot.name || 'status'}
-          </button>
-          {pill}
-        </div>
+        {top}
         <h1>Photos</h1>
-        <Fallback onBack={() => setPage('status')}>
+        <Fallback onBack={back}>
           {/* Keyed on the photo, so a second banner tap opens its own. */}
           <Gallery key={photoToOpen ?? ''} watch={photos} open={photoToOpen} />
         </Fallback>
@@ -212,14 +221,27 @@ export default function App() {
   if (page === 'software' || page === 'gamepad')
     return (
       <main>
-        <div className="robot-top">
-          <button className="quiet back" onClick={() => setPage('status')}>
-            ← {robot.name || 'status'}
-          </button>
-          {pill}
-        </div>
-        <Fallback onBack={() => setPage('status')}>
+        {top}
+        <Fallback onBack={back}>
           {page === 'software' ? <Software /> : <Gamepad />}
+        </Fallback>
+        {arrival}
+      </main>
+    );
+
+  if (page === 'health')
+    return (
+      <main>
+        {top}
+        <h1>Health</h1>
+        <Fallback onBack={back}>
+          <Status
+            onSoftware={() => go('software')}
+            onGamepad={() => go('gamepad')}
+            onJoinWifi={() => go('wifi')}
+            photos={photos}
+            onPhotos={() => seePhotos()}
+          />
         </Fallback>
         {arrival}
       </main>
@@ -231,19 +253,20 @@ export default function App() {
         <button className="quiet back" onClick={() => setView({ at: 'ducks' })}>
           ← my ducks
         </button>
-        {/* Bluetooth, which everything on this page is read over. Reconnects
+        {/* Bluetooth, which everything on this page is sent over. Reconnects
             on its own; this only says it is doing so. */}
         {pill}
       </div>
-      <h1>{robot.name || robot.address}</h1>
       <Fallback onBack={() => setView({ at: 'ducks' })}>
-        <Status
-          onDrive={() => setPage('drive')}
-          onSoftware={() => setPage('software')}
-          onGamepad={() => setPage('gamepad')}
-          onJoinWifi={() => step('wifi', 'status')}
-          onSettings={() => setPage('settings')}
+        <Home
+          address={robot.address}
+          name={robot.name || robot.address}
           photos={photos}
+          onDrive={() => go('drive')}
+          onHealth={() => go('health')}
+          onSettings={() => go('settings')}
+          onSoftware={() => go('software')}
+          onJoinWifi={() => go('wifi')}
           onPhotos={() => seePhotos()}
         />
       </Fallback>

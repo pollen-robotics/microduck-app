@@ -932,6 +932,18 @@ button.link.danger-text {
   display: block;
   flex: none;
   width: 64px;
+  /* The shut head's shape (454 × 269), so the open beak changes nothing
+     around it: it hangs out of the box rather than growing it. */
+  aspect-ratio: 454 / 269;
+  /* Without this the ratio is only a minimum: content taller than it
+     stretches the box, which is the very thing this is here to stop. */
+  min-height: 0;
+}
+
+/* The open head is 460 × 333 at the same scale as the shut one. */
+.duck img.open {
+  width: calc(100% * 460 / 454);
+  max-width: none;
 }
 
 .duck img {
@@ -1766,4 +1778,286 @@ button.photo-arrival-main {
 
 .join-progress p {
   margin: 0 0 6px;
+}
+
+/*
+ * **Home: things to make the duck do.** The duck and its name up top, with
+ * the verdict as a link to the health page rather than a card of its own;
+ * then rows of stickers, loudest first. Sounds are small and many, moves are
+ * mid-sized, the games are big tiles in the site's four accents.
+ */
+.home-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 6px 0 18px;
+}
+
+.home-head .duck.big {
+  width: 76px;
+}
+
+.home-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.home-title h1 {
+  overflow-wrap: anywhere;
+}
+
+button.home-verdict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  padding: 0;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+button.home-verdict.ok {
+  color: var(--ok);
+}
+
+button.home-verdict.warn {
+  color: var(--warn);
+}
+
+button.home-verdict.bad {
+  color: var(--bad);
+}
+
+button.home-verdict .chev {
+  font-size: 16px;
+}
+
+button.home-gear {
+  align-self: flex-start;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2px solid var(--line);
+  color: var(--fg);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.home-low {
+  margin: 0 0 14px;
+  color: var(--warn);
+  font-weight: 700;
+}
+
+button.primary.home-wake {
+  margin: 4px 0 6px;
+  padding: 18px;
+  background: var(--cyan);
+  font-size: 18px;
+}
+
+button.secondary.home-wake {
+  margin: 4px 0 6px;
+}
+
+/* Sounds: a row of square stickers that scrolls sideways rather than wraps,
+   so a thumb can run along them. */
+.say-row {
+  display: flex;
+  gap: 10px;
+  margin: 0 -16px;
+  padding: 2px 16px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.say-row::-webkit-scrollbar {
+  display: none;
+}
+
+button.say {
+  flex: none;
+  width: auto;
+  min-width: 84px;
+  padding: 14px 16px;
+  border: 3px solid var(--ink);
+  background: var(--yellow);
+  color: var(--ink);
+  font: 400 20px/1 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  box-shadow: 4px 4px 0 var(--paper);
+}
+
+button.say:first-child {
+  background: var(--orange);
+}
+
+button.say:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 var(--paper);
+}
+
+/* Games: two across, big, each in its own accent. */
+.play-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+button.play {
+  --accent: var(--orange);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 104px;
+  padding: 14px;
+  border: 3px solid var(--ink);
+  background: var(--accent);
+  color: var(--ink);
+  text-align: left;
+  box-shadow: 5px 5px 0 var(--paper);
+}
+
+button.play:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 2px 2px 0 var(--paper);
+}
+
+button.play.pink {
+  --accent: var(--pink);
+}
+
+button.play.cyan {
+  --accent: var(--cyan);
+}
+
+button.play.lilac {
+  --accent: var(--lilac);
+}
+
+button.play.yellow {
+  --accent: var(--yellow);
+}
+
+/* Singing: the tile flips to ink, so it reads as the way to stop. */
+button.play.on {
+  background: var(--ink);
+  color: var(--accent);
+  box-shadow: 5px 5px 0 var(--accent);
+}
+
+button.play:disabled {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--dim);
+  box-shadow: none;
+}
+
+.play-what {
+  font: 400 22px/1 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+.play-sub {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.home-nowifi {
+  margin-bottom: 14px;
+}
+
+.home-nowifi .sub {
+  margin: 0 0 10px;
+}
+
+.home-said {
+  margin-top: 16px;
+}
+
+button.secondary.home-snap {
+  width: 100%;
+  margin-top: 26px;
+}
+
+button.home-snap + button.home-photos {
+  margin-top: 14px;
+}
+
+button.home-photos {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'main chev' 'sub chev';
+  align-items: center;
+  margin-top: 26px;
+  padding: 14px 16px;
+  border: 2px solid var(--line);
+  background: var(--surface);
+  text-align: left;
+}
+
+button.home-photos .row-main {
+  grid-area: main;
+  font: 400 20px/1.1 var(--display);
+  text-transform: uppercase;
+}
+
+button.home-photos .row-sub {
+  grid-area: sub;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+button.home-photos .chev {
+  grid-area: chev;
+  color: var(--dim);
+  font-size: 20px;
+}
+
+/* The camera screen's modes: a wrap of chips under the video, lit by what the
+   robot says is on. */
+.mode-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 6px;
+}
+
+button.mode-chip {
+  width: auto;
+  padding: 9px 13px;
+  border: 2px solid var(--line);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+button.mode-chip.on {
+  border-color: var(--ink);
+  background: var(--cyan);
+  color: var(--ink);
+  box-shadow: 3px 3px 0 var(--paper);
+}
+
+button.mode-chip.stop {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+button.mode-chip:disabled {
+  color: var(--dim);
 }

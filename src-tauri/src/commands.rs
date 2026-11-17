@@ -282,6 +282,93 @@ pub async fn robot_chirp(session: State<'_, Session>) -> Result<Value, String> {
     )
 }
 
+/// Play one of the duck's sounds: a quack, a hello, a honk…
+///
+/// Over Bluetooth on every robot (`btd` routes `robot.sound`), awake or asleep:
+/// a sound needs no motors, which is what makes it the first thing on the home
+/// screen. The tag is the daemon's own enum, so a name it does not have fails
+/// to deserialise here rather than reaching the robot.
+#[tauri::command]
+pub async fn robot_sound(tag: SoundTag, session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::RobotSound(SoundParams { tag, hold: None }))
+            .await?,
+    )
+}
+
+/// What a play call over Bluetooth came to.
+///
+/// **`over_ble: false` is not a failure.** A `btd` older than the one that
+/// routes the games, sing and light refuses them with `PERMISSION_DENIED` —
+/// "this method exists, this transport may not use it". The same call goes
+/// through over the video connection, so the screen sends it there (with the
+/// picture hidden) instead of showing an error, and a robot with the newer
+/// `btd` simply answers here.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OverBle {
+    pub over_ble: bool,
+    pub accepted: bool,
+    pub reason: Option<String>,
+}
+
+/// Read a reply to a call that some robots refuse over Bluetooth.
+fn over_ble(envelope: Value) -> Result<OverBle, String> {
+    let code = envelope
+        .get("error")
+        .and_then(|e| e.get("code"))
+        .and_then(Value::as_i64);
+    if code == Some(i64::from(duck_ipc_proto::code::PERMISSION_DENIED)) {
+        return Ok(OverBle {
+            over_ble: false,
+            accepted: false,
+            reason: None,
+        });
+    }
+    let reply = result_of(envelope)?;
+    Ok(OverBle {
+        over_ble: true,
+        // `ThereminResult` and `IntentResult` both read a missing `accepted` as true.
+        accepted: reply
+            .get("accepted")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        reason: reply
+            .get("reason")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+/// Switch a game, sing or the light, over Bluetooth: the same call the video
+/// connection sends (`teleop.rs`'s `PlayMode`), so the two can never disagree
+/// about what "laser chase" means on the wire.
+#[tauri::command]
+pub async fn robot_play(
+    mode: crate::teleop::PlayMode,
+    on: bool,
+    session: State<'_, Session>,
+) -> Result<OverBle, String> {
+    over_ble(session.call(&mode.call(on)).await?)
+}
+
+/// Which of the robot's switches are on (`robot.mode`), as it says them — the
+/// laser, theremin and light fields arrive with v67, absent while off. `None`
+/// from a `btd` that does not route it: the screen then goes by what this
+/// phone last switched.
+#[tauri::command]
+pub async fn robot_mode(session: State<'_, Session>) -> Result<Option<Value>, String> {
+    let envelope = session.call(&Call::RobotMode).await?;
+    let code = envelope
+        .get("error")
+        .and_then(|e| e.get("code"))
+        .and_then(Value::as_i64);
+    if code == Some(i64::from(duck_ipc_proto::code::PERMISSION_DENIED)) {
+        return Ok(None);
+    }
+    result_of(envelope).map(Some)
+}
+
 /// Is the robot alright? The one `robot.*` call a settings screen wants.
 #[tauri::command]
 pub async fn robot_health(session: State<'_, Session>) -> Result<HealthResult, String> {
@@ -606,9 +693,47 @@ pub async fn account_logout(session: State<'_, Session>) -> Result<Value, String
 
 #[cfg(test)]
 mod tests {
-    use super::{is_the_expected_robot, joined, result_of, typed};
+    use super::{is_the_expected_robot, joined, over_ble, result_of, typed, OverBle};
     use duck_ipc_proto::{NetScanResult, NetStatusResult, SystemInfoResult};
     use serde_json::json;
+
+    /// An older `btd` refuses sing and light by transport: the screen is told
+    /// to use the video connection, not shown an error.
+    #[test]
+    fn refused_over_bluetooth_is_an_answer_not_an_error() {
+        let refused = json!({
+            "jsonrpc": "2.0", "id": 1,
+            "error": { "code": duck_ipc_proto::code::PERMISSION_DENIED,
+                       "message": "robot.theremin is not available over Bluetooth" }
+        });
+        assert_eq!(
+            over_ble(refused).unwrap(),
+            OverBle {
+                over_ble: false,
+                accepted: false,
+                reason: None
+            }
+        );
+    }
+
+    /// A robot that routes it answers here, yes or no; any other error is
+    /// still an error.
+    #[test]
+    fn a_robot_that_routes_it_answers_here() {
+        let took = json!({ "jsonrpc": "2.0", "id": 1, "result": { "accepted": true } });
+        assert!(over_ble(took).unwrap().over_ble);
+        let declined = json!({
+            "jsonrpc": "2.0", "id": 1,
+            "result": { "accepted": false, "reason": "no voice" }
+        });
+        let said = over_ble(declined).unwrap();
+        assert!(said.over_ble && !said.accepted);
+        assert_eq!(said.reason.as_deref(), Some("no voice"));
+        let other = json!({
+            "jsonrpc": "2.0", "id": 1, "error": { "code": -32601, "message": "nope" }
+        });
+        assert!(over_ble(other).is_err());
+    }
 
     fn info(name: &str, serial: Option<&str>) -> SystemInfoResult {
         SystemInfoResult {
