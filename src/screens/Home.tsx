@@ -56,7 +56,7 @@ import {
   type Policies,
   type SoundTag,
 } from '../robot/api';
-import { gameOf, switches, switchesBlind, type Game } from '../robot/games';
+import { GAMES, gameOf, switches, switchesBlind, type Game } from '../robot/games';
 import { showSing } from '../robot/prefs';
 import { overVideo } from '../robot/quietlink';
 import { settle } from '../robot/settle';
@@ -116,7 +116,8 @@ export default function Home({
   const [policies, setPolicies] = useState<Policies | null>(null);
   const [net, setNet] = useState<NetStatus | null>(null);
   const [os, setOs] = useState<OsStatus | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  /** The calls in flight, by name: each button waits on its own. */
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [said, setSaid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Which sound is playing, so the duck's beak opens on it. */
@@ -192,7 +193,7 @@ export default function Home({
   }, []);
 
   async function run(what: string, job: () => Promise<void>) {
-    setBusy(what);
+    setBusy((was) => new Set(was).add(what));
     setError(null);
     setSaid(null);
     try {
@@ -200,7 +201,11 @@ export default function Home({
     } catch (e) {
       setError(String(e));
     } finally {
-      setBusy(null);
+      setBusy((was) => {
+        const now = new Set(was);
+        now.delete(what);
+        return now;
+      });
     }
   }
 
@@ -332,6 +337,13 @@ export default function Home({
     // it can always be stopped from here.
   ];
   const games = tiles.filter((t) => t.game !== 'theremin' || showSing() || current === 'theremin');
+  // **Each button waits on its own call, not on everybody's.** One shared
+  // `busy` greyed the whole Play grid for the length of a quack — a flicker
+  // on every tap. The games wait on each other (one game at a time), getting
+  // up and sitting wait on each other, and a sound waits on nothing: the
+  // robot queues them.
+  const gameBusy = GAMES.some((g) => busy.has(g));
+  const posture = busy.has('waking') || busy.has('sitting');
   /** Known to need the video fallback, and no wifi to have it on. */
   const stuck = playsOverVideo.has(address) && !!net && !onWifi;
 
@@ -371,12 +383,12 @@ export default function Home({
       )}
 
       {awake === 'asleep' || awake === 'sitting' ? (
-        <button className="primary home-wake" disabled={!!busy} onClick={wakeUp}>
-          {busy === 'waking' ? 'Getting up…' : awake === 'sitting' ? 'Stand up' : 'Wake up'}
+        <button className="primary home-wake" disabled={posture} onClick={wakeUp}>
+          {busy.has('waking') ? 'Getting up…' : awake === 'sitting' ? 'Stand up' : 'Wake up'}
         </button>
       ) : awake === 'awake' ? (
-        <button className="secondary home-wake" disabled={!!busy} onClick={sitDown}>
-          {busy === 'sitting' ? 'Sitting down…' : 'Sit down'}
+        <button className="secondary home-wake" disabled={posture} onClick={sitDown}>
+          {busy.has('sitting') ? 'Sitting down…' : 'Sit down'}
         </button>
       ) : null}
 
@@ -386,7 +398,6 @@ export default function Home({
           <button
             key={s.tag}
             className="say"
-            disabled={busy === `say ${s.tag}`}
             onClick={() => say(s.tag)}
           >
             {s.label}
@@ -419,12 +430,12 @@ export default function Home({
               key={t.game}
               className={`play ${t.accent}${on ? ' on' : ''}`}
               aria-pressed={on}
-              disabled={!!busy || stuck}
+              disabled={gameBusy || stuck}
               onClick={() => playGame(t.game)}
             >
               <span className="play-what">{t.label}</span>
               <span className="play-sub">
-                {busy === t.game ? (on ? 'stopping…' : 'starting…') : on ? 'on · tap to stop' : t.sub}
+                {busy.has(t.game) ? (on ? 'stopping…' : 'starting…') : on ? 'on · tap to stop' : t.sub}
               </span>
             </button>
           );
@@ -432,7 +443,7 @@ export default function Home({
         <button
           className={`play cyan${lit ? ' on' : ''}`}
           aria-pressed={lit}
-          disabled={busy === 'flashlight' || stuck}
+          disabled={busy.has('flashlight') || stuck}
           onClick={flipLight}
         >
           <span className="play-what">Light</span>
@@ -444,8 +455,8 @@ export default function Home({
       {error && <ErrorNote text={error} />}
 
       {api !== null && api >= PHOTO_TAKE_SINCE && (
-        <button className="secondary home-snap" disabled={!!busy} onClick={takePhoto}>
-          {busy === 'photo' ? 'Posing…' : 'Take a photo'}
+        <button className="secondary home-snap" disabled={busy.has('photo')} onClick={takePhoto}>
+          {busy.has('photo') ? 'Posing…' : 'Take a photo'}
         </button>
       )}
       <button className="home-photos" onClick={onPhotos}>
