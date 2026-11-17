@@ -27,6 +27,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Account from './Account';
 import { NameStep, WifiStep } from './Wizard';
+import { setShowSing, showSing } from '../robot/prefs';
 import {
   accountStatus,
   netStatus,
@@ -106,6 +107,7 @@ export function SettingsMenu({
           </li>
         ))}
         {volume && <VolumeRow initial={volume} />}
+        <SingRow />
         <MenuRow what="Software" value="updates and versions" onClick={() => onGo('software')} />
         <MenuRow what="Gamepad" value="pair a pad" onClick={() => onGo('gamepad')} />
       </ul>
@@ -121,6 +123,31 @@ function MenuRow({ what, value, onClick }: { what: string; value: string; onClic
         <span className="row-sub">{value}</span>
         <span className="chev" aria-hidden>
           ›
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** Whether home shows the Sing tile: off by default, like the theremin itself. */
+function SingRow() {
+  const [on, setOn] = useState(showSing());
+  return (
+    <li>
+      <button
+        className="row"
+        aria-pressed={on}
+        onClick={() => {
+          setShowSing(!on);
+          setOn(!on);
+        }}
+      >
+        <span className="row-main">Sing on the home screen</span>
+        <span className="row-sub">
+          {on ? 'shown' : 'hidden'} · a hand in front of the beak plays a note, on ducks with the theremin turned on
+        </span>
+        <span className="chev" aria-hidden>
+          {on ? 'on' : 'off'}
         </span>
       </button>
     </li>

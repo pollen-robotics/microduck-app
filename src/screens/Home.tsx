@@ -50,6 +50,7 @@ import {
   type SoundTag,
 } from '../robot/api';
 import { gameOf, switches, switchesBlind, type Game } from '../robot/games';
+import { showSing } from '../robot/prefs';
 import { overVideo } from '../robot/quietlink';
 import { settle } from '../robot/settle';
 import type { PhotoWatch } from '../robot/photos';
@@ -294,12 +295,15 @@ export default function Home({
           ? { tone: 'quiet', word: 'Sitting' }
           : { tone: 'quiet', word: 'Resting' };
 
-  const games: { game: Game; label: string; sub: string; accent: string }[] = [
+  const tiles: { game: Game; label: string; sub: string; accent: string }[] = [
     { game: 'laser', label: 'Laser chase', sub: 'it follows the dot', accent: 'pink' },
     { game: 'soccer_auto', label: 'Soccer', sub: 'finds the ball, kicks it', accent: 'cyan' },
     { game: 'autonomous', label: 'On its own', sub: 'lets it wander', accent: 'lilac' },
     { game: 'theremin', label: 'Sing', sub: 'a hand makes the note', accent: 'yellow' },
+    // Hidden unless chosen in ⚙ (`prefs.ts`) — but never while it is on, so
+    // it can always be stopped from here.
   ];
+  const games = tiles.filter((t) => t.game !== 'theremin' || showSing() || current === 'theremin');
   /** Known to need the video fallback, and no wifi to have it on. */
   const stuck = playsOverVideo.has(address) && !!net && !onWifi;
 
