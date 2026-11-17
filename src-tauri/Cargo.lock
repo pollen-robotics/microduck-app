@@ -772,7 +772,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.5",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1088,8 +1088,8 @@ dependencies = [
 
 [[package]]
 name = "duck-ipc-proto"
-version = "0.18.5"
-source = "git+https://github.com/pollen-robotics/microduck#c15c2377d8a80662405bb5e773351c984ad6cffc"
+version = "0.21.1"
+source = "git+https://github.com/pollen-robotics/microduck?branch=nfc-photo-tag#65a15c17dd8f984e0c38edaedc8efc8b026c82e6"
 dependencies = [
  "libc",
  "semver",
@@ -2407,6 +2407,7 @@ version = "0.5.0"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
+ "base64 0.22.1",
  "btleplug",
  "duck-auth",
  "duck-ble",

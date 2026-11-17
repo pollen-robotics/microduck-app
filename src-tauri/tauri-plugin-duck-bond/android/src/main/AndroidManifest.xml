@@ -5,4 +5,18 @@
          gateway never leaves the phone: no packet reaches the robot, and Chrome on the same phone
          reports ERR_LOCAL_NETWORK_PERMISSION_MISSING. Requested at runtime by ensureLocalNetwork. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <application>
+        <!-- Hands one shared photo (a copy in the cache) to the app chosen in the share sheet.
+             Not exported: access is granted per share, on the one file. -->
+        <provider
+            android:name="com.pollenrobotics.duckbond.DuckBondFileProvider"
+            android:authorities="${applicationId}.duckbond.photos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/duck_bond_shared_photos" />
+        </provider>
+    </application>
 </manifest>

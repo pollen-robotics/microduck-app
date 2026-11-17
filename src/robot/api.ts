@@ -308,6 +308,36 @@ export const onLinkState = (fn: (state: LinkState) => void) =>
 export const onNotification = (fn: (value: unknown) => void) =>
   listen<unknown>('robot-notification', (e) => fn(e.payload));
 
+// ── photos ───────────────────────────────────────────────────────────────────
+
+/**
+ * A photo the duck took (`photo.list`, answered by `nfcd`). `name` is the
+ * duck's local time it was taken, `2026-11-11_14-03-27`, and is what the photo
+ * is asked for and kept under. `taken_s` is seconds since the epoch.
+ */
+export type Photo = { name: string; bytes: number; taken_s: number };
+export type PhotoProgress = { name: string; done: number; total: number };
+
+export const photoList = () => invoke<{ photos: Photo[] }>('photo_list');
+/** A photo, or its small preview, as a `data:` URL — from what this phone
+ *  kept if it has it, over Bluetooth otherwise. A whole photo is tens of
+ *  chunks over the radio; {@link onPhotoProgress} says how far it got. */
+export const photoFetch = (photo: Photo, preview: boolean) =>
+  invoke<string>('photo_fetch', { name: photo.name, preview, bytes: photo.bytes });
+export const photoDelete = (name: string) =>
+  invoke<{ deleted: boolean }>('photo_delete', { name });
+/** Whether the phone saves and shares natively — Android, whose WebView has
+ *  neither `navigator.share` nor a long-press "save image". */
+export const photoNative = () => invoke<boolean>('photo_native');
+/** Into the phone's gallery, Pictures/MicroDuck (Android). */
+export const photoSave = (photo: Photo) =>
+  invoke<void>('photo_save', { name: photo.name, bytes: photo.bytes });
+/** The system share sheet, on the photo file (Android). */
+export const photoShare = (photo: Photo) =>
+  invoke<void>('photo_share', { name: photo.name, bytes: photo.bytes });
+export const onPhotoProgress = (fn: (p: PhotoProgress) => void) =>
+  listen<PhotoProgress>('photo-progress', (e) => fn(e.payload));
+
 // ── the OS ───────────────────────────────────────────────────────────────────
 
 /** Mirrors `duck_ipc_proto::OsAvailable`: the channel's newest build. */

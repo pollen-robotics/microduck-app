@@ -619,6 +619,8 @@ impl Session {
         let reply = self
             .request(&Call::Hello(HelloParams {
                 api_version: API_VERSION,
+                // Not named: a v59 robot refuses a hello that names its client.
+                client: None,
             }))
             .await?;
         let greeting: HelloResult = greeting_of(&reply)?;

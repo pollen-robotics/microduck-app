@@ -76,6 +76,7 @@ pub fn teleop_head(
         head_pitch,
         head_yaw,
         head_roll,
+        alpha: None,
     }))
 }
 

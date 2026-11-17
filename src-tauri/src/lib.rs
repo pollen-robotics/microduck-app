@@ -25,6 +25,7 @@ use tauri::Manager;
 mod commands;
 mod link;
 mod media_proxy;
+mod photos;
 mod remembered;
 mod say;
 mod session;
@@ -123,6 +124,12 @@ pub fn run() {
             commands::robot_enable,
             commands::robot_greeting,
             commands::can_scan,
+            photos::photo_list,
+            photos::photo_fetch,
+            photos::photo_delete,
+            photos::photo_native,
+            photos::photo_save,
+            photos::photo_share,
             teleop::teleop_move,
             teleop::teleop_stop,
             teleop::teleop_head,

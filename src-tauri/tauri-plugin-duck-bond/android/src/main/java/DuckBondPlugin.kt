@@ -2,6 +2,13 @@ package com.pollenrobotics.duckbond
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.IOException
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
@@ -22,6 +29,21 @@ import app.tauri.plugin.Plugin
 
 @InvokeArg
 class BondArgs { var address: String = "" }
+
+/** A duck's photo the app has kept: the file, and the duck's name for it (its time taken). */
+@InvokeArg
+class PhotoArgs {
+    var path: String = ""
+    var name: String = ""
+}
+
+/** Where a saved photo goes in the gallery, under Pictures. */
+private const val GALLERY_FOLDER = "MicroDuck"
+
+/** Below Android 10 the gallery takes a file only with a storage permission this app does not ask
+ *  for; the share sheet still works there. */
+const val SAVE_NEEDS_ANDROID_10 =
+    "Saving straight to the gallery needs Android 10 or later. Use Share instead, and pick your gallery or files app."
 
 /** The runtime permission Android 17 puts in front of every LAN connection. A string rather than
  *  `Manifest.permission.ACCESS_LOCAL_NETWORK` because this plugin compiles against an SDK that
@@ -81,6 +103,90 @@ class DuckBondPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve()
         } else {
             invoke.reject(LOCAL_NETWORK_DENIED)
+        }
+    }
+
+    /**
+     * Put a duck's photo in the phone's gallery, in Pictures/MicroDuck. Through MediaStore, which
+     * needs no permission for files the app adds itself (Android 10+). Off the main thread: it is a
+     * file copy. The photo is pending until written, so the gallery never shows half of one.
+     */
+    @Command
+    fun savePhoto(invoke: Invoke) {
+        val args = invoke.parseArgs(PhotoArgs::class.java)
+        if (Build.VERSION.SDK_INT < 29) {
+            invoke.reject(SAVE_NEEDS_ANDROID_10)
+            return
+        }
+        Thread {
+            try {
+                val resolver = activity.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "duck-${args.name}.jpg")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                    put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_PICTURES}/$GALLERY_FOLDER"
+                    )
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("the gallery would not take it")
+                try {
+                    val out = resolver.openOutputStream(uri)
+                        ?: throw IOException("the gallery would not open it for writing")
+                    out.use { sink -> File(args.path).inputStream().use { it.copyTo(sink) } }
+                    values.clear()
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                } catch (e: Exception) {
+                    resolver.delete(uri, null, null)
+                    throw e
+                }
+                invoke.resolve()
+            } catch (e: Exception) {
+                invoke.reject("Could not save the photo: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }.start()
+    }
+
+    /**
+     * Open the share sheet on a duck's photo. The kept file is in the app's private storage, which
+     * no other app can read, so a copy goes in the cache, under the one folder
+     * [DuckBondFileProvider] serves, and the chosen app is granted that file alone. Only the latest
+     * share is kept there.
+     */
+    @Command
+    fun sharePhoto(invoke: Invoke) {
+        val args = invoke.parseArgs(PhotoArgs::class.java)
+        try {
+            val dir = File(activity.cacheDir, "shared").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            val copy = File(dir, "duck-${args.name}.jpg")
+            File(args.path).copyTo(copy, overwrite = true)
+            val uri = FileProvider.getUriForFile(
+                activity,
+                "${activity.packageName}.duckbond.photos",
+                copy
+            )
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "image/jpeg"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                // The clip as well as the extra: it is what carries the grant to the chooser's
+                // preview and to the app picked.
+                clipData = ClipData.newRawUri(null, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.runOnUiThread {
+                try {
+                    activity.startActivity(Intent.createChooser(send, null))
+                    invoke.resolve()
+                } catch (e: Exception) {
+                    invoke.reject("Could not open the share sheet: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+        } catch (e: Exception) {
+            invoke.reject("Could not share the photo: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 
