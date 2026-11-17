@@ -63,6 +63,11 @@ fn typed<T: serde::de::DeserializeOwned>(envelope: Value) -> Result<T, String> {
     serde_json::from_value(result_of(envelope)?).map_err(say::shape)
 }
 
+/// [`typed`], for the other modules that make calls.
+pub(crate) fn typed_result<T: serde::de::DeserializeOwned>(envelope: Value) -> Result<T, String> {
+    typed(envelope)
+}
+
 /// Choose a robot. Connecting is deferred to the first call that needs it,
 /// which keeps a mistap on a list row from costing a bond.
 #[tauri::command]
@@ -713,6 +718,7 @@ mod tests {
             ip6: None,
             mac: None,
             iface: Some("wlan0".into()),
+            joining: None,
         };
         let envelope = json!({ "jsonrpc": "2.0", "id": 1, "result": status });
         let read: NetStatusResult = typed(envelope).unwrap();

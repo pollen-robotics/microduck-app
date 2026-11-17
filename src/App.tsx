@@ -18,6 +18,7 @@ import Ducks from './screens/Ducks';
 import Drive from './screens/Drive';
 import Fallback from './screens/Fallback';
 import Software from './screens/Software';
+import Gallery from './screens/Gallery';
 import Gamepad from './screens/Gamepad';
 import { SettingsMenu, SettingsStep, type SettingsPage } from './screens/Settings';
 import Status from './screens/Status';
@@ -29,6 +30,7 @@ import {
   type Advertised,
   type LinkState,
 } from './robot/api';
+import { usePhotoWatch, type PhotoWatch } from './robot/photos';
 import './App.css';
 
 /** **Two pages for a robot that is open: how it is, and driving it.**
@@ -37,7 +39,7 @@ import './App.css';
  * is it alright, and drive it. Moves, the Hub, wifi, logs and the rest of the
  * machinery are still in `screens/` (`Play`, `Setup`, `Robot`), unreachable
  * from here until they are given the same treatment. */
-type Page = 'status' | 'drive' | 'software' | 'gamepad' | 'settings' | SettingsPage;
+type Page = 'status' | 'drive' | 'software' | 'gamepad' | 'photos' | 'settings' | SettingsPage;
 
 /** Whichever robot the app is pointed at, however it got there. */
 type Chosen = { name: string; address: string };
@@ -56,6 +58,14 @@ export default function App() {
    *  "no network" line under Drive). */
   const [returnTo, setReturnTo] = useState<'status' | 'settings'>('status');
   const [link, setLink] = useState<LinkState>('down');
+  /** The photo the gallery opens on, when it was reached from the banner. */
+  const [photoToOpen, setPhotoToOpen] = useState<string | undefined>();
+  // Before any early return: a hook is called on every render or on none.
+  const photos = usePhotoWatch(
+    view.at === 'robot' ? view.robot.address : '',
+    view.at === 'robot' && link === 'up',
+    view.at === 'robot' && page === 'photos',
+  );
 
   useEffect(() => {
     const stop = onLinkState(setLink);
@@ -86,6 +96,7 @@ export default function App() {
   }, [link, view.at]);
 
   function opened(robot: Chosen) {
+    setPhotoToOpen(undefined);
     setPage('status');
     setReturnTo('status');
     setView({ at: 'robot', robot });
@@ -174,6 +185,30 @@ export default function App() {
     );
   }
 
+  function seePhotos(open?: string) {
+    setPhotoToOpen(open);
+    setPage('photos');
+  }
+
+  const arrival = <Arrival watch={photos} onSee={seePhotos} />;
+
+  if (page === 'photos')
+    return (
+      <main>
+        <div className="robot-top">
+          <button className="quiet back" onClick={() => setPage('status')}>
+            ← {robot.name || 'status'}
+          </button>
+          {pill}
+        </div>
+        <h1>Photos</h1>
+        <Fallback onBack={() => setPage('status')}>
+          {/* Keyed on the photo, so a second banner tap opens its own. */}
+          <Gallery key={photoToOpen ?? ''} watch={photos} open={photoToOpen} />
+        </Fallback>
+      </main>
+    );
+
   if (page === 'software' || page === 'gamepad')
     return (
       <main>
@@ -186,6 +221,7 @@ export default function App() {
         <Fallback onBack={() => setPage('status')}>
           {page === 'software' ? <Software /> : <Gamepad />}
         </Fallback>
+        {arrival}
       </main>
     );
 
@@ -207,8 +243,29 @@ export default function App() {
           onGamepad={() => setPage('gamepad')}
           onJoinWifi={() => step('wifi', 'status')}
           onSettings={() => setPage('settings')}
+          photos={photos}
+          onPhotos={() => seePhotos()}
         />
       </Fallback>
+      {arrival}
     </main>
+  );
+}
+
+/** "Your duck took a photo", wherever the app is, while it is watching. */
+function Arrival({ watch, onSee }: { watch: PhotoWatch; onSee: (open: string) => void }) {
+  const newest = watch.arrived[0];
+  if (!newest) return null;
+  const more = watch.arrived.length - 1;
+  return (
+    <div className="photo-arrival" role="status">
+      <button className="photo-arrival-main" onClick={() => onSee(newest.name)}>
+        <span className="row-main">Your duck took a photo</span>
+        <span className="sub">{more > 0 ? `and ${more} more · ` : ''}tap to see it</span>
+      </button>
+      <button className="quiet" aria-label="Dismiss" onClick={watch.dismissArrived}>
+        ✕
+      </button>
+    </div>
   );
 }

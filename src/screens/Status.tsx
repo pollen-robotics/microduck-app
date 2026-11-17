@@ -39,6 +39,7 @@ import {
 import { versionOf } from './Software';
 import ErrorNote from './ErrorNote';
 import DuckMark from './DuckMark';
+import type { PhotoWatch } from '../robot/photos';
 
 /** How often to read `robot.health` while the screen is open. */
 const POLL_MS = 3000;
@@ -110,6 +111,8 @@ export default function Status({
   onGamepad,
   onJoinWifi,
   onSettings,
+  photos,
+  onPhotos,
 }: {
   onDrive: () => void;
   onSoftware: () => void;
@@ -118,6 +121,9 @@ export default function Status({
    *  send somebody to, since Drive needs it. */
   onJoinWifi: () => void;
   onSettings: () => void;
+  /** The duck's photos, watched by `App` for the whole app. */
+  photos: PhotoWatch;
+  onPhotos: () => void;
 }) {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
@@ -382,6 +388,25 @@ export default function Status({
           }
           tone={pad ? 'ok' : 'quiet'}
           onClick={onGamepad}
+        />
+        <Stat
+          label="Photos"
+          value={
+            photos.tooOld ? '—' : photos.photos ? String(photos.photos.length) : '—'
+          }
+          sub={
+            photos.tooOld
+              ? 'update the duck'
+              : photos.unseen > 0
+                ? `${photos.unseen} new`
+                : photos.photos?.length === 0
+                  ? 'touch the e-ink to its head'
+                  : photos.photos
+                    ? 'on the duck'
+                    : undefined
+          }
+          tone={photos.unseen > 0 ? 'ok' : 'quiet'}
+          onClick={onPhotos}
         />
         <Stat
           label="Software"

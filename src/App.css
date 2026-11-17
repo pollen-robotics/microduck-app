@@ -1537,3 +1537,160 @@ button.link.error-more {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* ── photos ─────────────────────────────────────────────────────────────── */
+
+.gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gallery-empty {
+  padding: 18px;
+  border: 2px solid var(--line);
+  background: var(--card);
+}
+
+.gallery-empty p {
+  margin: 0 0 8px;
+}
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+button.gallery-tile {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 2px solid var(--line);
+  background: var(--card);
+  overflow: hidden;
+}
+
+.gallery-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A tile, or the viewer, waiting for its picture over the radio. */
+.gallery-wait {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+  background: linear-gradient(100deg, var(--card) 30%, var(--line) 50%, var(--card) 70%);
+  background-size: 300% 100%;
+  animation: gallery-wait 1.4s linear infinite;
+}
+
+@keyframes gallery-wait {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+.viewer-photo {
+  margin: 0;
+}
+
+.viewer-photo img {
+  display: block;
+  width: 100%;
+  border: 3px solid var(--paper);
+  box-shadow: 5px 5px 0 var(--orange);
+  /* The drive pad turns iOS's long-press menu off; here it is how a photo is
+     saved to Photos, so it is on. */
+  -webkit-touch-callout: default;
+}
+
+.viewer-photo figcaption {
+  margin-top: 10px;
+}
+
+.viewer-progress {
+  position: relative;
+  border: 2px solid var(--line);
+  height: 8px;
+  margin-bottom: 26px;
+}
+
+.viewer-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--orange);
+  transition: width 0.2s;
+}
+
+.viewer-progress p {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  right: 0;
+  margin: 0;
+}
+
+.viewer-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* "Your duck took a photo": over whatever page is showing, above the home bar. */
+.photo-arrival {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: stretch;
+  max-width: 520px;
+  margin: 0 auto;
+  border: 3px solid var(--ink);
+  background: var(--yellow);
+  color: var(--ink);
+  box-shadow: 5px 5px 0 var(--paper);
+  animation: photo-arrival 0.25s ease-out;
+}
+
+.photo-arrival button {
+  background: none;
+  color: var(--ink);
+  border: 0;
+  box-shadow: none;
+}
+
+button.photo-arrival-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 14px 16px;
+  text-align: left;
+}
+
+.photo-arrival .row-main {
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.photo-arrival .sub {
+  color: var(--ink);
+  opacity: 0.75;
+}
+
+@keyframes photo-arrival {
+  from { transform: translateY(24px); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gallery-wait,
+  .photo-arrival {
+    animation: none;
+  }
+}

@@ -8,6 +8,12 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>microduck talks to your robot over Bluetooth — to put it on a wifi network, update it, and check that it is well.</string>
 
+	<!-- Required for "Save Image" on a duck's photo, from the share sheet or a
+	     long press in the gallery: without it, saving to Photos kills the app.
+	     Add-only — the app never reads the library. User-facing copy. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>microduck saves the photos your duck takes to your photo library when you ask it to.</string>
+
 	<!-- Required for the setup-code scanner, or opening the camera kills the
 	     app. Shown in the permission prompt, so it is user-facing copy. -->
 	<key>NSCameraUsageDescription</key>
