@@ -848,26 +848,6 @@ export const MODE_ORDER: PlayMode[] = ['laser', 'soccer', 'soccer_auto', 'autono
 /** Switch a mode, as a line for the datachannel. The light flips whatever `on` says. */
 export const modeLine = (mode: PlayMode, on: boolean) => invoke<string>('teleop_mode', { mode, on });
 
-/** Is this mode on, by the robot's own state? `null` for the light, which the
- *  state does not report. */
-export function modeIsOn(state: RobotState | null, mode: PlayMode): boolean | null {
-  if (!state) return false;
-  switch (mode) {
-    case 'laser':
-      return !!state.laser;
-    case 'soccer':
-      return !!state.soccer && !state.soccer.autonomous;
-    case 'soccer_auto':
-      return !!state.soccer?.autonomous;
-    case 'autonomous':
-      return !!state.autonomous;
-    case 'theremin':
-      return !!state.theremin;
-    case 'flashlight':
-      return null;
-  }
-}
-
 /** Ask what the video is — and **how far the camera is mounted from upright**.
  *
  * `mediad` stopped rotating pixels (a pipeline `videoflip` cost the board 22

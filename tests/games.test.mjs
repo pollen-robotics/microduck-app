@@ -3,18 +3,13 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 
-// Compile the real rule, with `modeIsOn` (its one import with a body) inlined
-// from api.ts's own source so the two cannot drift apart unnoticed.
-const api = readFileSync(new URL('../src/robot/api.ts', import.meta.url), 'utf8');
-const modeIsOn = api.match(/export function modeIsOn[\s\S]*?\n}\n/)[0];
+// Compile the real rule; its imports are types only.
 const source = readFileSync(new URL('../src/robot/games.ts', import.meta.url), 'utf8')
-  .replace(/import type .*\n/, '')
-  .replace(/import \{ modeIsOn \} from '\.\/api';\n/, '')
-  .concat('\n', modeIsOn.replace('RobotState | null', 'any').replace('mode: PlayMode', 'mode: string'));
+  .replace(/import type .*\n/, '');
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
 });
-const { gameOf, gameOfState, switches, switchesBlind } = await import(
+const { gameOf, switches, switchesBlind } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
 
@@ -35,7 +30,6 @@ test('nothing on: just the new one', () => {
 
 test('the duck on its own wins over the laser it turned on itself', () => {
   assert.equal(gameOf({ mode: 'walk', autonomous: true, laser: true }), 'autonomous');
-  assert.equal(gameOfState({ autonomous: {}, laser: {} }), 'autonomous');
 });
 
 test('robot.mode, read', () => {

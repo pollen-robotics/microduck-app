@@ -13,8 +13,7 @@
  * The light is not a game. It is an LED, and stays whatever it was.
  */
 
-import type { ModeNow, PlayMode, RobotState } from './api';
-import { modeIsOn } from './api';
+import type { ModeNow, PlayMode } from './api';
 
 export type Game = 'laser' | 'soccer_auto' | 'autonomous' | 'theremin';
 
@@ -32,16 +31,6 @@ export function gameOf(now: ModeNow | null): Game | null {
   if (now.soccer?.active) return 'soccer_auto';
   if (now.laser) return 'laser';
   if (now.theremin) return 'theremin';
-  return null;
-}
-
-/** The same, from the video connection's `robot.state` stream. */
-export function gameOfState(state: RobotState | null): Game | null {
-  if (!state) return null;
-  if (modeIsOn(state, 'autonomous')) return 'autonomous';
-  if (modeIsOn(state, 'soccer') || modeIsOn(state, 'soccer_auto')) return 'soccer_auto';
-  if (modeIsOn(state, 'laser')) return 'laser';
-  if (modeIsOn(state, 'theremin')) return 'theremin';
   return null;
 }
 

@@ -48,7 +48,6 @@ import {
   ensureLocalNetwork,
   MODE_ID_BASE,
   MODE_ORDER,
-  modeIsOn,
   modeLine,
   moveLine,
   netStatus,
@@ -63,7 +62,7 @@ import {
   type RobotState,
   type VideoInfo,
 } from '../robot/api';
-import { gameOfState, switches, type Game } from '../robot/games';
+import { GAMES } from '../robot/games';
 import { Session, type Phase } from '../robot/webrtc';
 import Joystick, { type Vector } from './Joystick';
 import ErrorNote from './ErrorNote';
@@ -94,7 +93,7 @@ function modeOf(state: RobotState | null, sitting: boolean | null): Mode {
   return sitting ? 'sitting' : 'walking';
 }
 
-/** The chips, in words. */
+/** The modes, in words, for a refusal. */
 const MODE_WORDS: Record<PlayMode, string> = {
   laser: 'Laser chase',
   soccer: 'Soccer by hand',
@@ -104,9 +103,6 @@ const MODE_WORDS: Record<PlayMode, string> = {
   flashlight: 'Light',
 };
 
-/** The chips this screen offers: the games, then the light. Soccer by hand
- *  (the pad's) lights the Soccer chip, whose off switches either kind off. */
-const OFFERED: PlayMode[] = ['laser', 'soccer_auto', 'autonomous', 'theremin', 'flashlight'];
 
 export default function Drive({ onBack }: { onBack: () => void }) {
   const video = useRef<HTMLVideoElement | null>(null);
@@ -126,6 +122,8 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const [lit, setLit] = useState(false);
   /** The modes asked for and not yet answered. */
   const [asking, setAsking] = useState<PlayMode[]>([]);
+  /** The games are switched off once per screen, on the first connection. */
+  const calmed = useRef(false);
 
   useEffect(() => {
     const pause = () => {
@@ -191,6 +189,15 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     if (phase !== 'connected') return;
     void subscribeLine(5).then((line) => session.current?.send(line));
     void videoLine().then((line) => session.current?.send(line));
+    // **Driving is the walk tag**: you steer, so no game steers with you.
+    // `walk_mode` switches laser, soccer and the duck on its own off
+    // (`nfc/src/modes.rs`), and so does opening this screen — the duck on its
+    // own wandering under the stick is two drivers on one pair of legs. Each
+    // off is idempotent, so a robot playing nothing hears four no-ops.
+    if (!calmed.current) {
+      calmed.current = true;
+      for (const game of GAMES) toggle(game, false);
+    }
     const timer = setInterval(() => {
       const { vx, vy, vyaw } = twist.current;
       void moveLine(vx, vy, vyaw).then((line) => session.current?.send(line));
@@ -263,31 +270,6 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     setSaid(null);
     setAsking((was) => [...was.filter((m) => m !== mode), mode]);
     void modeLine(mode, on).then((line) => session.current?.send(line));
-  }
-
-  /** A chip: the light flips on its own; a game goes on alone — the one that
-   *  was on goes off first (`games.ts`), like a mode tag. */
-  function tap(mode: PlayMode, on: boolean) {
-    if (!on || mode === 'flashlight') {
-      toggle(mode, on);
-      return;
-    }
-    for (const s of switches(gameOfState(state), mode as Game)) toggle(s.mode, s.on);
-  }
-
-  /** **One chip lit for the games**, the game it is playing (`games.ts`): the
-   *  duck on its own turns the laser and the ball on by itself, and lighting
-   *  each switch showed "Laser chase" on beside "On its own" as if somebody
-   *  had started both. */
-  function isOn(mode: PlayMode): boolean {
-    return mode === 'flashlight' ? lit : gameOfState(state) === mode;
-  }
-
-  /** Every mode that is on, off. The light only if this screen lit it. */
-  function stopAll() {
-    for (const mode of MODE_ORDER) {
-      if (mode === 'flashlight' ? lit : modeIsOn(state, mode)) toggle(mode, false);
-    }
   }
 
   /** Up is forward, right turns right — `vyaw` negated, since positive yaw
@@ -402,29 +384,16 @@ export default function Drive({ onBack }: { onBack: () => void }) {
         {busy ? '…' : label}
       </button>
 
-      <div className="mode-chips" role="group" aria-label="Play modes">
-        {OFFERED.map((mode) => {
-          const on = isOn(mode);
-          return (
-            <button
-              key={mode}
-              className={`mode-chip${on ? ' on' : ''}`}
-              aria-pressed={on}
-              disabled={!live || asking.includes(mode)}
-              onClick={() => tap(mode, !on)}
-            >
-              {asking.includes(mode) ? '…' : MODE_WORDS[mode]}
-            </button>
-          );
-        })}
-        {MODE_ORDER.some((m) => (m === 'flashlight' ? lit : modeIsOn(state, m))) && (
-          <button className="mode-chip stop" disabled={!live} onClick={stopAll}>
-            Stop all
-          </button>
-        )}
+      <div className="mode-chips" role="group" aria-label="Light">
+        <button
+          className={`mode-chip${lit ? ' on' : ''}`}
+          aria-pressed={lit}
+          disabled={!live || asking.includes('flashlight')}
+          onClick={() => toggle('flashlight', true)}
+        >
+          {asking.includes('flashlight') ? '…' : 'Light'}
+        </button>
       </div>
-      {state?.laser && <p className="sub center">Laser: {state.laser.camera}</p>}
-      {state?.soccer?.autonomous && <p className="sub center">Soccer: {state.soccer.phase}</p>}
       {said && <p className="sub center">{said}</p>}
       {error && <ErrorNote text={error} />}
       {(phase === 'failed' || phase === 'closed' || phase === 'idle') && (
