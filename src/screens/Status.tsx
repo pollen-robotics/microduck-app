@@ -26,6 +26,8 @@ import {
   onLinkState,
   osCheck,
   osStatus,
+  padBatteryLow,
+  padBatteryWords,
   padStatus,
   robotHealth,
   systemInfo,
@@ -381,12 +383,14 @@ export default function Status({
             !pads
               ? undefined
               : pad
-                ? pad.name || pad.mac
+                ? pad.battery
+                  ? `${pad.name || pad.mac} · ${padBatteryWords(pad.battery)}`
+                  : pad.name || pad.mac
                 : pads.pads.length > 0
                   ? 'paired · switch it on'
                   : 'tap to pair one'
           }
-          tone={pad ? 'ok' : 'quiet'}
+          tone={pad ? (pad.battery && padBatteryLow(pad.battery) ? 'warn' : 'ok') : 'quiet'}
           onClick={onGamepad}
         />
         <Stat

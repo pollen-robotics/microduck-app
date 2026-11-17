@@ -16,6 +16,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  padBatteryLow,
+  padBatteryWords,
   padForget,
   padPair,
   padStatus,
@@ -159,6 +161,16 @@ export default function Gamepad() {
         <section className="card-block uptodate">
           <span className="verdict">✓ Connected</span>
           <span className="slot-name">{label(connected)}</span>
+          {connected.battery && (
+            <span
+              className={`pad-battery ${padBatteryLow(connected.battery) ? "low" : ""}`}
+            >
+              {padBatteryWords(connected.battery)}
+              {padBatteryLow(connected.battery) && !connected.battery.charging
+                ? " — charge it soon"
+                : ""}
+            </span>
+          )}
           <span className="stat-sub">
             Press Start on the gamepad to stand up and walk.
           </span>
