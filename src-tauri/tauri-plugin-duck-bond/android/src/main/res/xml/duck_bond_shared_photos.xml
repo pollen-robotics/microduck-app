@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What DuckBondFileProvider may hand to another app: the copy of a duck's photo that
+     sharePhoto makes in the cache, and nothing else in the app's storage. -->
+<paths>
+    <cache-path name="shared" path="shared/" />
+</paths>

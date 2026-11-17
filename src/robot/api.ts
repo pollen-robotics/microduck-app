@@ -326,6 +326,15 @@ export const photoFetch = (photo: Photo, preview: boolean) =>
   invoke<string>('photo_fetch', { name: photo.name, preview, bytes: photo.bytes });
 export const photoDelete = (name: string) =>
   invoke<{ deleted: boolean }>('photo_delete', { name });
+/** Whether the phone saves and shares natively — Android, whose WebView has
+ *  neither `navigator.share` nor a long-press "save image". */
+export const photoNative = () => invoke<boolean>('photo_native');
+/** Into the phone's gallery, Pictures/MicroDuck (Android). */
+export const photoSave = (photo: Photo) =>
+  invoke<void>('photo_save', { name: photo.name, bytes: photo.bytes });
+/** The system share sheet, on the photo file (Android). */
+export const photoShare = (photo: Photo) =>
+  invoke<void>('photo_share', { name: photo.name, bytes: photo.bytes });
 export const onPhotoProgress = (fn: (p: PhotoProgress) => void) =>
   listen<PhotoProgress>('photo-progress', (e) => fn(e.payload));
 

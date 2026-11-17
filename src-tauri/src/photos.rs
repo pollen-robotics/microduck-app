@@ -82,6 +82,64 @@ pub async fn photo_fetch(
     ))
 }
 
+/// Whether this phone saves and shares a photo natively ([`photo_save`], [`photo_share`]). Android's
+/// WebView has neither `navigator.share` nor a long-press "save image", so there it is the plugin.
+#[tauri::command]
+pub fn photo_native() -> bool {
+    cfg!(target_os = "android")
+}
+
+/// Put a photo in the phone's gallery (Pictures/MicroDuck), fetching it first if it is not kept.
+#[tauri::command]
+pub async fn photo_save(
+    name: String,
+    bytes: Option<u64>,
+    app: AppHandle,
+    session: State<'_, Session>,
+) -> Result<(), String> {
+    let _path = whole(&app, &session, &name, bytes).await?;
+    #[cfg(target_os = "android")]
+    return tauri_plugin_duck_bond::save_photo(&_path.to_string_lossy(), &name).await;
+    #[cfg(not(target_os = "android"))]
+    Err("Saving to the gallery from here is only built for Android.".into())
+}
+
+/// Open the system share sheet on a photo, fetching it first if it is not kept.
+#[tauri::command]
+pub async fn photo_share(
+    name: String,
+    bytes: Option<u64>,
+    app: AppHandle,
+    session: State<'_, Session>,
+) -> Result<(), String> {
+    let _path = whole(&app, &session, &name, bytes).await?;
+    #[cfg(target_os = "android")]
+    return tauri_plugin_duck_bond::share_photo(&_path.to_string_lossy(), &name).await;
+    #[cfg(not(target_os = "android"))]
+    Err("Sharing from here is only built for Android.".into())
+}
+
+/// The kept file of the whole photo, fetched now if it is missing or the wrong size.
+async fn whole(
+    app: &AppHandle,
+    session: &Session,
+    name: &str,
+    bytes: Option<u64>,
+) -> Result<PathBuf, String> {
+    let path = kept_path(app, session, name, false)?;
+    let size = std::fs::metadata(&path).map(|m| m.len()).ok();
+    if size.is_none() || bytes.is_some_and(|b| size != Some(b)) {
+        let jpeg = download(app, session, name, false).await?;
+        keep(&path, &jpeg);
+        if !path.is_file() {
+            return Err(
+                "The photo could not be kept on this phone, so it cannot be handed on.".into(),
+            );
+        }
+    }
+    Ok(path)
+}
+
 /// Delete a photo on the duck, and what this phone kept of it.
 #[tauri::command]
 pub async fn photo_delete(

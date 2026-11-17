@@ -10,9 +10,13 @@
  * spending its time on.
  *
  * **What has been fetched is kept on the phone** (`src-tauri/src/photos.rs`),
- * so a second visit is instant and needs no radio. Keeping a photo for good is
- * the system's job: Share hands the file to the share sheet, where "Save
- * Image" puts it in Photos, and a long press on the picture does the same.
+ * so a second visit is instant and needs no radio.
+ *
+ * **Keeping a photo for good is the phone's own job, and how depends on it.**
+ * Android's WebView has neither `navigator.share` nor a long-press "save
+ * image" on a `data:` picture, so there it is native (`tauri-plugin-duck-bond`):
+ * Save to gallery puts it in Pictures/MicroDuck, Share opens the share sheet.
+ * Elsewhere the web share sheet, where the webview has one.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -20,6 +24,9 @@ import {
   onPhotoProgress,
   photoDelete,
   photoFetch,
+  photoNative,
+  photoSave,
+  photoShare,
   type Photo,
   type PhotoProgress,
 } from '../robot/api';
@@ -160,6 +167,14 @@ function Viewer({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [native, setNative] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    void photoNative()
+      .then(setNative)
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     let stopped = false;
@@ -176,15 +191,34 @@ function Viewer({
     };
   }, [photo, attempt]);
 
-  const canShare = typeof navigator.share === 'function';
+  const canShare = native || typeof navigator.share === 'function';
+
+  async function save() {
+    setError(null);
+    try {
+      await photoSave(photo);
+      setSaved(true);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
 
   async function share() {
     if (!full) return;
+    setError(null);
+    if (native) {
+      try {
+        await photoShare(photo);
+      } catch (e) {
+        setError(String(e));
+      }
+      return;
+    }
     try {
       const blob = await (await fetch(full)).blob();
       const file = new File([blob], `duck-${photo.name}.jpg`, { type: 'image/jpeg' });
       if (navigator.canShare?.({ files: [file] }) === false) {
-        setError('This phone cannot share the photo from here. Press and hold it to save it.');
+        setError('This phone cannot share the photo from here.');
         return;
       }
       await navigator.share({ files: [file] });
@@ -238,12 +272,20 @@ function Viewer({
         </button>
       )}
 
-      {full && canShare && (
-        <button className="primary" onClick={() => void share()}>
-          Share or save
+      {full && native && (
+        <button className="primary" onClick={() => void save()} disabled={saved}>
+          {saved ? 'Saved to your gallery' : 'Save to gallery'}
         </button>
       )}
-      {full && !canShare && <p className="sub center">Press and hold the photo to save it.</p>}
+      {saved && <p className="sub center">In Pictures › MicroDuck.</p>}
+      {full && canShare && (
+        <button className={native ? 'secondary' : 'primary'} onClick={() => void share()}>
+          {native ? 'Share' : 'Share or save'}
+        </button>
+      )}
+      {full && !canShare && (
+        <p className="sub center">This phone offers no way to save the photo from the app yet.</p>
+      )}
 
       {!confirming ? (
         <button className="secondary" onClick={() => setConfirming(true)} disabled={busy}>

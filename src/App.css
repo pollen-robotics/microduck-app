@@ -1602,8 +1602,9 @@ button.gallery-tile {
   width: 100%;
   border: 3px solid var(--paper);
   box-shadow: 5px 5px 0 var(--orange);
-  /* The drive pad turns iOS's long-press menu off; here it is how a photo is
-     saved to Photos, so it is on. */
+  /* The drive pad turns iOS's long-press menu off; on a photo it is left on,
+     for a webview that offers one. Android's does not: there the viewer's
+     Save to gallery and Share buttons are native. */
   -webkit-touch-callout: default;
 }
 

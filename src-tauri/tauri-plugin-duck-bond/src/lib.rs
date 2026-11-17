@@ -45,3 +45,30 @@ pub async fn ensure_local_network() -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())
 }
+
+#[cfg(target_os = "android")]
+#[derive(serde::Serialize)]
+struct PhotoArgs<'a> {
+    path: &'a str,
+    name: &'a str,
+}
+
+/// Put a duck's photo, kept at `path`, in the gallery under Pictures/MicroDuck.
+#[cfg(target_os = "android")]
+pub async fn save_photo(path: &str, name: &str) -> Result<(), String> {
+    let handle = HANDLE.get().ok_or("the photo plugin is unavailable")?;
+    handle
+        .run_mobile_plugin_async::<()>("savePhoto", PhotoArgs { path, name })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Open the share sheet on a duck's photo, kept at `path`.
+#[cfg(target_os = "android")]
+pub async fn share_photo(path: &str, name: &str) -> Result<(), String> {
+    let handle = HANDLE.get().ok_or("the photo plugin is unavailable")?;
+    handle
+        .run_mobile_plugin_async::<()>("sharePhoto", PhotoArgs { path, name })
+        .await
+        .map_err(|e| e.to_string())
+}

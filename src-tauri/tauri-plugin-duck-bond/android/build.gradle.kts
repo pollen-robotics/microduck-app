@@ -12,4 +12,8 @@ android {
     }
     kotlinOptions { jvmTarget = "1.8" }
 }
-dependencies { implementation(project(":tauri-android")) }
+dependencies {
+    implementation(project(":tauri-android"))
+    // FileProvider, which a photo is shared through.
+    implementation("androidx.core:core:1.13.1")
+}
