@@ -405,7 +405,22 @@ export type Pad = {
   /** Reconnects on its own after a reboot. Paired but untrusted does not. */
   trusted: boolean;
   connected: boolean;
+  /** How full its battery is, when the duck knows (a Nintendo pad, read by
+   *  `padd`). Absent means unknown — never "empty". The pad's own five levels;
+   *  it reports nothing finer. (API v65) */
+  battery?: PadBattery;
 };
+
+export type PadBatteryLevel = 'full' | 'medium' | 'low' | 'critical' | 'empty';
+export type PadBattery = { level: PadBatteryLevel; charging: boolean };
+
+/** Worth telling someone before the pad dies mid-drive. */
+export const padBatteryLow = (b: PadBattery) =>
+  b.level === 'low' || b.level === 'critical' || b.level === 'empty';
+
+/** "battery full", "battery low, charging". */
+export const padBatteryWords = (b: PadBattery) =>
+  `battery ${b.level}${b.charging ? ', charging' : ''}`;
 
 /** `driver` is `padd`, the service that drives from a pad. */
 export type PadStatus = { pads: Pad[]; driver: UnitState };

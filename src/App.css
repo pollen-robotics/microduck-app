@@ -1695,3 +1695,16 @@ button.photo-arrival-main {
     animation: none;
   }
 }
+
+/* The connected pad's battery on the Gamepad page: quiet while it is fine, and
+   saying so in the warning colour when it is low. */
+.pad-battery {
+  color: var(--dim);
+  font-size: 14px;
+  text-transform: capitalize;
+}
+
+.pad-battery.low {
+  color: var(--warn);
+  font-weight: 700;
+}
