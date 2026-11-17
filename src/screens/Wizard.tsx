@@ -36,6 +36,7 @@ import {
   setupCodeRobot,
   systemInfo,
   type Advertised,
+  type Joining,
   type NetStatus,
   type Network,
   type SystemInfo,
@@ -439,6 +440,8 @@ export function WifiStep({
   const [joining, setJoining] = useState<Network | null>(null);
   const [passphrase, setPassphrase] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  /** How far the join in flight has got, as the robot reports it. */
+  const [progress, setProgress] = useState<Joining | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function sweep() {
@@ -471,8 +474,31 @@ export function WifiStep({
   async function join(network: Network, secret: string) {
     setBusy('joining');
     setError(null);
+    setProgress(null);
+    // **`net.connect` answers once, at the end — up to 55 s later.** While it
+    // runs, `net.status` says which step the join is on, and the robot answers
+    // it at once (the two are on different lanes in `btd`). So it is read
+    // alongside, and the screen says what is happening instead of spinning:
+    // above all "the router refused the password", seconds before the call
+    // itself gives up with `bad_key`. A robot older than v57 reports no
+    // `joining`, and keeps the plain "Joining…".
+    let joined = false;
+    const follow = (async () => {
+      while (!joined) {
+        try {
+          const now = await netStatus();
+          if (!joined) setProgress(now.joining ?? null);
+        } catch {
+          // A missed read is not the join failing; the call itself says that.
+        }
+        await new Promise((wake) => setTimeout(wake, 800));
+      }
+    })();
     try {
-      await netConnect(network.ssid, secret);
+      await netConnect(network.ssid, secret).finally(() => {
+        joined = true;
+        setProgress(null);
+      });
       // Joined is not the same as reachable: wait for the address, which is
       // what everything after this needs.
       await settle(
@@ -491,6 +517,9 @@ export function WifiStep({
       // so in words.
       setError(String(e));
     } finally {
+      joined = true;
+      await follow;
+      setProgress(null);
       setBusy(null);
     }
   }
@@ -569,6 +598,7 @@ export function WifiStep({
           >
             {busy === 'joining' ? 'Joining…' : 'Join'}
           </button>
+          {busy === 'joining' && <JoinProgress joining={progress} />}
           <button
             className="quiet"
             onClick={() => {
@@ -582,7 +612,7 @@ export function WifiStep({
         </div>
       )}
 
-      {busy === 'joining' && !joining && <p className="pulse">Joining…</p>}
+      {busy === 'joining' && !joining && <JoinProgress joining={progress} />}
       {error && <ErrorNote text={error} />}
 
       {online ? (
@@ -609,6 +639,33 @@ export function WifiStep({
         )
       )}
     </>
+  );
+}
+
+/** What a join step means to somebody holding the phone. */
+const STEP: Record<Joining['step'], (ssid: string) => string> = {
+  scanning: (ssid) => `Looking for ${ssid}…`,
+  associating: () => 'Reaching the router…',
+  authenticating: () => 'Checking the password…',
+  key_rejected: () => 'The router refused the password.',
+  addressing: () => 'Joined — getting an address…',
+};
+
+/** The join in flight: the step in words, and how much of the robot's own
+ *  time limit has gone. Plain "Joining…" when the robot does not say. */
+function JoinProgress({ joining }: { joining: Joining | null }) {
+  if (!joining) return <p className="pulse">Joining…</p>;
+  const refused = joining.step === 'key_rejected';
+  const share = joining.timeout_seconds > 0 ? joining.elapsed_seconds / joining.timeout_seconds : 0;
+  return (
+    <div className="join-progress">
+      <p className={refused ? 'error' : 'pulse'}>{STEP[joining.step](joining.ssid)}</p>
+      {!refused && (
+        <span className="gauge" aria-hidden>
+          <span style={{ width: `${Math.min(100, Math.round(share * 100))}%` }} />
+        </span>
+      )}
+    </div>
   );
 }
 

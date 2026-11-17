@@ -1757,3 +1757,13 @@ button.photo-arrival-main {
   color: var(--warn);
   font-weight: 700;
 }
+
+/* ── wifi: the join in flight ────────────────────────────────────────────── */
+
+.join-progress {
+  margin: 12px 0 4px;
+}
+
+.join-progress p {
+  margin: 0 0 6px;
+}

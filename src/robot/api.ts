@@ -289,6 +289,23 @@ export type NetStatus = {
   ip6: string | null;
   mac: string | null;
   iface: string | null;
+  /** The `net.connect` in flight, from the moment the robot accepts it until
+   *  it answers; absent otherwise, and on robots older than API v57. */
+  joining?: Joining | null;
+};
+
+/** Mirrors `duck_ipc_proto::JoinStep`: the stages of a join, in the order a
+ *  successful one passes through them. `key_rejected` is almost always a wrong
+ *  password, seen seconds before `net.connect` answers `bad_key`. */
+export type JoinStep = 'scanning' | 'associating' | 'authenticating' | 'key_rejected' | 'addressing';
+
+/** Mirrors `duck_ipc_proto::Joining`. `timeout_seconds` is an upper bound for
+ *  a progress bar, not an estimate. */
+export type Joining = {
+  ssid: string;
+  step: JoinStep;
+  elapsed_seconds: number;
+  timeout_seconds: number;
 };
 
 /** Mirrors `duck_ipc_proto::Network`. */
