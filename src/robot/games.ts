@@ -45,6 +45,20 @@ export function gameOfState(state: RobotState | null): Game | null {
   return null;
 }
 
+/**
+ * The same, for a robot that cannot say which game is on (a `btd` older than
+ * v67 refuses `robot.mode`): every other game off, then `want` on. Each off
+ * is idempotent, so the ones that were already off cost a call and nothing
+ * else — where going by this phone's memory left on whatever another screen,
+ * a tag, the pad or a boot-time `[autonomous] enabled` had switched on.
+ */
+export function switchesBlind(want: Game): { mode: PlayMode; on: boolean }[] {
+  return [
+    ...GAMES.filter((g) => g !== want).map((g) => ({ mode: g as PlayMode, on: false })),
+    { mode: want, on: true },
+  ];
+}
+
 /** What to send to make `want` the only game (`null`: none), in order. */
 export function switches(current: Game | null, want: Game | null): { mode: PlayMode; on: boolean }[] {
   const out: { mode: PlayMode; on: boolean }[] = [];

@@ -49,7 +49,7 @@ import {
   type Policies,
   type SoundTag,
 } from '../robot/api';
-import { gameOf, switches, type Game } from '../robot/games';
+import { gameOf, switches, switchesBlind, type Game } from '../robot/games';
 import { overVideo } from '../robot/quietlink';
 import { settle } from '../robot/settle';
 import type { PhotoWatch } from '../robot/photos';
@@ -251,7 +251,9 @@ export default function Home({
   function playGame(game: Game) {
     const want = current === game ? null : game;
     void run(game, async () => {
-      const replies = await send(switches(current, want));
+      // Without `robot.mode`, this phone cannot know what else is on.
+      const list = now || !want ? switches(current, want) : switchesBlind(want);
+      const replies = await send(list);
       const refused = replies.find((r) => !r.accepted);
       if (refused) {
         setSaid(refused.reason ?? 'The duck said no.');

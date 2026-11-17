@@ -14,7 +14,7 @@ const source = readFileSync(new URL('../src/robot/games.ts', import.meta.url), '
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
 });
-const { gameOf, gameOfState, switches } = await import(
+const { gameOf, gameOfState, switches, switchesBlind } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
 
@@ -43,4 +43,13 @@ test('robot.mode, read', () => {
   assert.equal(gameOf({ mode: 'walk', soccer: { active: true } }), 'soccer_auto');
   assert.equal(gameOf({ mode: 'walk', theremin: true, flashlight: true }), 'theremin');
   assert.equal(gameOf(null), null);
+});
+
+test('a robot that cannot say what is on gets every other game switched off', () => {
+  assert.deepEqual(switchesBlind('laser'), [
+    { mode: 'soccer_auto', on: false },
+    { mode: 'autonomous', on: false },
+    { mode: 'theremin', on: false },
+    { mode: 'laser', on: true },
+  ]);
 });

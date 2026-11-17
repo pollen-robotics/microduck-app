@@ -104,8 +104,8 @@ const MODE_WORDS: Record<PlayMode, string> = {
   flashlight: 'Light',
 };
 
-/** The chips this screen offers. Soccer by hand is the pad's mode, so it is
- *  shown only while it is on (to switch it off), never offered. */
+/** The chips this screen offers: the games, then the light. Soccer by hand
+ *  (the pad's) lights the Soccer chip, whose off switches either kind off. */
 const OFFERED: PlayMode[] = ['laser', 'soccer_auto', 'autonomous', 'theremin', 'flashlight'];
 
 export default function Drive({ onBack }: { onBack: () => void }) {
@@ -268,15 +268,19 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   /** A chip: the light flips on its own; a game goes on alone — the one that
    *  was on goes off first (`games.ts`), like a mode tag. */
   function tap(mode: PlayMode, on: boolean) {
-    if (!on || mode === 'flashlight' || mode === 'soccer') {
+    if (!on || mode === 'flashlight') {
       toggle(mode, on);
       return;
     }
     for (const s of switches(gameOfState(state), mode as Game)) toggle(s.mode, s.on);
   }
 
+  /** **One chip lit for the games**, the game it is playing (`games.ts`): the
+   *  duck on its own turns the laser and the ball on by itself, and lighting
+   *  each switch showed "Laser chase" on beside "On its own" as if somebody
+   *  had started both. */
   function isOn(mode: PlayMode): boolean {
-    return modeIsOn(state, mode) ?? lit;
+    return mode === 'flashlight' ? lit : gameOfState(state) === mode;
   }
 
   /** Every mode that is on, off. The light only if this screen lit it. */
@@ -399,7 +403,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
       </button>
 
       <div className="mode-chips" role="group" aria-label="Play modes">
-        {OFFERED.concat(modeIsOn(state, 'soccer') ? ['soccer'] : []).map((mode) => {
+        {OFFERED.map((mode) => {
           const on = isOn(mode);
           return (
             <button
