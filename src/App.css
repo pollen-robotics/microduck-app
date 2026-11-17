@@ -1851,14 +1851,8 @@ button.primary.home-wake {
   font-size: 18px;
 }
 
-.home-section {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.home-section button.quiet {
-  padding: 0;
+button.secondary.home-wake {
+  margin: 4px 0 6px;
 }
 
 /* Sounds: a row of square stickers that scrolls sideways rather than wraps,
@@ -1897,46 +1891,6 @@ button.say:first-child {
 button.say:active:not(:disabled) {
   transform: translate(2px, 2px);
   box-shadow: 2px 2px 0 var(--paper);
-}
-
-/* Moves: three across, the running one is the stop (`.tile.going`'s rule,
-   red and never disabled). */
-.moves-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.moves-grid .sub {
-  grid-column: 1 / -1;
-}
-
-button.move {
-  min-height: 56px;
-  padding: 10px 6px;
-  border: 2px solid var(--paper);
-  background: var(--surface);
-  color: var(--fg);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  overflow-wrap: anywhere;
-}
-
-button.move:active:not(:disabled) {
-  background: var(--surface-2);
-}
-
-button.move.going {
-  border-color: var(--ink);
-  background: var(--bad);
-  color: var(--ink);
-}
-
-button.move:disabled {
-  border-color: var(--line);
-  color: var(--dim);
 }
 
 /* Games: two across, big, each in its own accent. */

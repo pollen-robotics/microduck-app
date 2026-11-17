@@ -12,18 +12,17 @@
  * promise:
  *
  * - *Say*: `robot.sound`, over Bluetooth, asleep or awake. Nothing to wait for.
- * - *Moves*: `robot.do`, over Bluetooth, but only once something is driving.
- *   **Said, not enforced** — the reasoning is `Play.tsx`'s: `homed` is false
- *   from boot until somebody stands the duck up, so gating the tiles on it
- *   gave a grid of dead tiles on exactly the duck that most needed pressing.
- *   Wake up sits directly above them, and a refusal is shown as the robot's
- *   own sentence.
+ * - *Wake up / Sit down*: the sit latch or the enable, over Bluetooth.
  * - *Play*: laser chase, soccer, on its own and driving walk the robot, which
  *   `btd` will not do over the radio, so each opens the camera screen, which
- *   switches it on over the video connection. Sing and light are asked over
- *   Bluetooth first; a robot whose `btd` predates routing them says so with
- *   `PERMISSION_DENIED`, and from then on this duck's sing and light open the
- *   camera screen too.
+ *   switches it on over the video connection.
+ * - *Sing and light* are a sound and an LED: Bluetooth only, never the camera
+ *   screen. A robot whose `btd` predates routing them says so with
+ *   `PERMISSION_DENIED`, and from then on this duck's two tiles say to update
+ *   it rather than open a video nobody asked for.
+ *
+ * **No moves here, for now.** Skills (`robot.do`) are not safe enough yet to
+ * sit one tap from the home screen; `Play.tsx` keeps the grid, unreachable.
  */
 
 import { useEffect, useState } from 'react';
@@ -33,7 +32,6 @@ import {
   robotFlashlight,
   robotHealth,
   robotPolicies,
-  robotSkills,
   robotSound,
   robotTheremin,
   onLinkState,
@@ -44,10 +42,8 @@ import {
   type OsStatus,
   type PlayMode,
   type Policies,
-  type Skills,
   type SoundTag,
 } from '../robot/api';
-import { useMoves } from '../robot/moves';
 import { settle } from '../robot/settle';
 import type { PhotoWatch } from '../robot/photos';
 import DuckMark from './DuckMark';
@@ -64,27 +60,10 @@ const SOUNDS: { tag: SoundTag; label: string }[] = [
   { tag: 'alarm', label: 'Honk' },
 ];
 
-/** The sit↔stand latch is Wake up / Sit down here, not a move. */
-const NOT_A_MOVE = new Set(['sit_toggle']);
-
-/** Names the release ships, in words. Anything else is its own name, tidied. */
-const MOVE_WORDS: Record<string, string> = {
-  roulade: 'Roll',
-  kick_left: 'Kick left',
-  kick_right: 'Kick right',
-};
-
-export function moveLabel(name: string): string {
-  const known = MOVE_WORDS[name];
-  if (known) return known;
-  const words = name.replace(/[_-]+/g, ' ').trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 /** Ducks whose `btd` refused sing and light over Bluetooth, by address, for
  *  as long as the app runs. Asked again after a restart: a duck updated in
  *  between answers over Bluetooth from then on. */
-const videoOnly = new Set<string>();
+const tooOldToSing = new Set<string>();
 
 /** Is it up and driving, as far as `robot.policies` says? */
 type Awake = 'unknown' | 'asleep' | 'sitting' | 'awake';
@@ -120,7 +99,6 @@ export default function Home({
 }) {
   const [health, setHealth] = useState<Health | null>(null);
   const [policies, setPolicies] = useState<Policies | null>(null);
-  const [skills, setSkills] = useState<Skills | null>(null);
   const [net, setNet] = useState<NetStatus | null>(null);
   const [os, setOs] = useState<OsStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -130,8 +108,7 @@ export default function Home({
   const [quacking, setQuacking] = useState(false);
   /** Sing has no toggle on the wire, so this is what this phone last set. */
   const [singing, setSinging] = useState(false);
-  const [needsVideo, setNeedsVideo] = useState(videoOnly.has(address));
-  const moves = useMoves();
+  const [tooOld, setTooOld] = useState(tooOldToSing.has(address));
 
   async function readAll() {
     // One after another: one characteristic, one write lock.
@@ -142,11 +119,6 @@ export default function Home({
       setError(null);
     } catch (e) {
       setError(String(e));
-    }
-    try {
-      setSkills(await robotSkills());
-    } catch {
-      setSkills(null);
     }
     try {
       setOs(await osStatus());
@@ -239,35 +211,15 @@ export default function Home({
     });
   }
 
-  function move(name: string, seconds: number | null | undefined) {
-    if (moves.running === name) {
-      void run('stopping', async () => {
-        const reply = await moves.stop();
-        if (!reply.accepted && reply.reason) setSaid(reply.reason);
-      });
-      return;
-    }
-    void run(name, async () => {
-      const reply = await moves.ask(name, seconds);
-      if (!reply.accepted) setSaid(reply.reason ?? `${moveLabel(name)} was refused.`);
-    });
-  }
-
-  /** Sing or light over Bluetooth, or on the camera screen when this duck's
-   *  `btd` does not route them. */
-  function bleOrVideo(mode: 'theremin' | 'flashlight') {
-    if (needsVideo) {
-      onPlay(mode);
-      return;
-    }
+  /** Sing or light, over Bluetooth. A duck whose `btd` does not route them
+   *  is told to update — the camera screen is not opened for a sound. */
+  function overBle(mode: 'theremin' | 'flashlight') {
     void run(mode, async () => {
       const reply =
         mode === 'theremin' ? await robotTheremin(!singing) : await robotFlashlight();
       if (!reply.over_ble) {
-        videoOnly.add(address);
-        setNeedsVideo(true);
-        if (onWifi) onPlay(mode);
-        else setSaid('This duck sings and lights up over wifi. Connect it to a network first.');
+        tooOldToSing.add(address);
+        setTooOld(true);
         return;
       }
       if (!reply.accepted) setSaid(reply.reason ?? 'The duck said no.');
@@ -294,13 +246,6 @@ export default function Home({
         : awake === 'sitting'
           ? { tone: 'quiet', word: 'Sitting' }
           : { tone: 'quiet', word: 'Resting' };
-
-  const list = skills
-    ? [
-        ...skills.skills.map((k) => ({ name: k.name, seconds: k.duration })),
-        ...skills.built_in.map((n) => ({ name: n, seconds: null })),
-      ].filter((k) => !NOT_A_MOVE.has(k.name))
-    : [];
 
   const playTiles: { mode: PlayMode | null; label: string; sub: string; accent: string }[] = [
     { mode: null, label: 'Drive', sub: 'camera and a stick', accent: 'orange' },
@@ -348,6 +293,10 @@ export default function Home({
         <button className="primary home-wake" disabled={!!busy} onClick={wakeUp}>
           {busy === 'waking' ? 'Getting up…' : awake === 'sitting' ? 'Stand up' : 'Wake up'}
         </button>
+      ) : awake === 'awake' ? (
+        <button className="secondary home-wake" disabled={!!busy} onClick={sitDown}>
+          {busy === 'sitting' ? 'Sitting down…' : 'Sit down'}
+        </button>
       ) : null}
 
       <h2>Say</h2>
@@ -362,38 +311,6 @@ export default function Home({
             {s.label}
           </button>
         ))}
-      </div>
-
-      <div className="home-section">
-        <h2>Moves</h2>
-        {awake === 'awake' && (
-          <button className="quiet" disabled={!!busy || moves.running !== null} onClick={sitDown}>
-            {busy === 'sitting' ? 'sitting…' : 'Sit down'}
-          </button>
-        )}
-      </div>
-      {awake !== 'awake' && awake !== 'unknown' && (
-        <p className="sub">Wake it up first — it moves once it is on its feet.</p>
-      )}
-      <div className="moves-grid">
-        {list.map((k) => {
-          const going = moves.running === k.name;
-          return (
-            <button
-              key={k.name}
-              className={`move${going ? ' going' : ''}`}
-              disabled={going ? false : moves.running !== null || busy === k.name}
-              onClick={() => move(k.name, k.seconds)}
-            >
-              {going
-                ? moves.stopping
-                  ? 'Stopping…'
-                  : `■ Stop${moves.left ? ` · ${Math.ceil(moves.left)}s` : ''}`
-                : moveLabel(k.name)}
-            </button>
-          );
-        })}
-        {skills && list.length === 0 && <p className="sub">This duck has no moves yet.</p>}
       </div>
 
       <h2>Play</h2>
@@ -419,19 +336,19 @@ export default function Home({
         ))}
         <button
           className={`play yellow${singing ? ' on' : ''}`}
-          disabled={busy === 'theremin' || (needsVideo && !onWifi)}
-          onClick={() => bleOrVideo('theremin')}
+          disabled={busy === 'theremin' || tooOld}
+          onClick={() => overBle('theremin')}
         >
           <span className="play-what">{singing ? 'Stop singing' : 'Sing'}</span>
-          <span className="play-sub">a hand makes the note</span>
+          <span className="play-sub">{tooOld ? 'update the duck first' : 'a hand makes the note'}</span>
         </button>
         <button
           className="play cyan"
-          disabled={busy === 'flashlight' || (needsVideo && !onWifi)}
-          onClick={() => bleOrVideo('flashlight')}
+          disabled={busy === 'flashlight' || tooOld}
+          onClick={() => overBle('flashlight')}
         >
           <span className="play-what">Light</span>
-          <span className="play-sub">on and off</span>
+          <span className="play-sub">{tooOld ? 'update the duck first' : 'on and off'}</span>
         </button>
       </div>
 
