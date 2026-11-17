@@ -31,6 +31,7 @@ mod say;
 mod session;
 mod setup_code;
 mod teleop;
+mod wifi_lane;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

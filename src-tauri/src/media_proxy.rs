@@ -60,6 +60,8 @@ pub async fn open_secure_media(
     tauri_plugin_duck_bond::ensure_local_network().await?;
 
     let (remote, secure) = authenticate(address, &robot_id, &key).await?;
+    // The LAN is open to this phone: the wifi lane may now be tried.
+    crate::wifi_lane::allow();
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| e.to_string())?;
