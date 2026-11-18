@@ -18,14 +18,20 @@
  * before then. So the wait is short, and the screen says how long is left.
  */
 
-import { useEffect, useState } from 'react';
-import { nfcRead, nfcWrite, type NfcReadResult } from '../robot/api';
+import { useEffect, useRef, useState } from 'react';
+import { nfcRead, nfcWrite, type NfcReadResult, type NfcWriteResult } from '../robot/api';
 import ErrorNote from './ErrorNote';
 
 /** How long the duck waits for a card. Short, because it cannot be cancelled. */
 const WAIT_S = 30;
 /** How long the read-back after a write waits: the card is still on the head. */
 const VERIFY_S = 10;
+/** On a setup page, how many waits in a row run out before the page stops
+ *  asking: 4 × 30 s, two minutes of a card page that writes whatever touches. */
+const SETUP_WAITS = 4;
+/** A card already set up, still on the head: asked again this often, this many times. */
+const LIFT_MS = 2500;
+const LIFTS = 40;
 
 import walkingImage from '../assets/cards/walking.jpg';
 import rollerImage from '../assets/cards/roller-skating.jpg';
@@ -361,8 +367,10 @@ export function CardsWrite() {
 /** Where one card of the setup is. */
 type Step =
   | { at: 'ready' }
-  | { at: 'writing'; until: number }
-  | { at: 'checking'; until: number }
+  | { at: 'waiting'; until: number }
+  | { at: 'lift'; name: string }
+  | { at: 'writing' }
+  | { at: 'checking' }
   | { at: 'done' }
   | { at: 'failed'; why: string };
 
@@ -374,6 +382,16 @@ type Step =
  * card will be used — a fresh `nfc.read` that has to name this card — so a
  * green tick is a card that reads as itself. The card is still on the head
  * when the read is asked, so it answers at once.
+ *
+ * **A card page is always listening.** A card touched with nothing asked of
+ * the duck does what it says — a Walking card sets it walking. So a read
+ * starts as the page opens, and is asked again when its wait runs out: a card
+ * touched on a page is read, never acted on. There is no Write button.
+ *
+ * **Read first, then write.** The card just set up may still sit on the head
+ * when Next is touched, and a write would take it. So the page reads first: a
+ * card already set up here is asked to be lifted off; any other is written at
+ * once — it is still on the head — then read back.
  */
 export function CardsSetup({ onDone }: { onDone: () => void }) {
   /** `-1` is the sticker page; `ACCESSORY.length` the end. */
@@ -383,38 +401,87 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
 
   const card = ACCESSORY[index];
+  /** Off once the screen is left: a wait that runs out then is not asked again. */
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
+  /** The cards set up on this screen, by UID, and which they are. */
+  const setUp = useRef(new Map<string, string>());
 
   async function flash() {
     setError(null);
-    setStep({ at: 'writing', until: Date.now() + WAIT_S * 1000 });
+    const fail = (why: string) => setStep({ at: 'failed', why });
     try {
-      const written = await nfcWrite(card.text, WAIT_S);
-      if (!written.written) {
-        setStep({ at: 'failed', why: reasonInWords(written.reason) });
+      // Wait for a card that is not one already set up.
+      let touched: NfcReadResult | undefined;
+      for (let waits = 0, lifts = 0; waits < SETUP_WAITS && lifts < LIFTS; ) {
+        setStep({ at: 'waiting', until: Date.now() + WAIT_S * 1000 });
+        const read = await nfcRead(WAIT_S);
+        if (!here.current) return;
+        const before = read.uid ? setUp.current.get(read.uid) : undefined;
+        if (read.read && before) {
+          setStep({ at: 'lift', name: before });
+          await new Promise((r) => setTimeout(r, LIFT_MS));
+          if (!here.current) return;
+          lifts++;
+          continue;
+        }
+        if (read.read || !/no tag touched in time/i.test(read.reason ?? '')) {
+          touched = read;
+          break;
+        }
+        waits++;
+      }
+      if (!touched) {
+        fail(reasonInWords('no tag touched in time'));
         return;
       }
-      setStep({ at: 'checking', until: Date.now() + VERIFY_S * 1000 });
+      if (!touched.read) {
+        fail(reasonInWords(touched.reason));
+        return;
+      }
+
+      setStep({ at: 'writing' });
+      const written = await nfcWrite(card.text, VERIFY_S);
+      if (!here.current) return;
+      if (!written.written) {
+        fail(
+          /no tag touched in time/i.test(written.reason ?? '')
+            ? 'The card left the duck’s head before it was written. Hold it still, and try again.'
+            : reasonInWords(written.reason),
+        );
+        return;
+      }
+
+      setStep({ at: 'checking' });
       const read = await nfcRead(VERIFY_S);
+      if (!here.current) return;
       const found = read.read ? cardIn(read) : undefined;
       if (found?.text === card.text) {
+        if (read.uid) setUp.current.set(read.uid, card.name);
         setStep({ at: 'done' });
         setDone((d) => d.map((v, i) => v || i === index));
       } else if (!read.read) {
-        setStep({
-          at: 'failed',
-          why: 'The card was written, but the duck could not read it back. Keep it on the head and try again.',
-        });
+        fail('The card was written, but the duck could not read it back. Keep it on the head and try again.');
       } else {
-        setStep({
-          at: 'failed',
-          why: `The card reads back as ${found ? `a ${found.name} card` : 'something else'}. Try again.`,
-        });
+        fail(`The card reads back as ${found ? `a ${found.name} card` : 'something else'}. Try again.`);
       }
     } catch (e) {
+      if (!here.current) return;
       setError(String(e));
-      setStep({ at: 'ready' });
+      fail('The duck did not answer.');
     }
   }
+
+  // Each card page starts listening as it opens.
+  useEffect(() => {
+    if (card) void flash();
+  }, [index]);
 
   function next() {
     setError(null);
@@ -479,7 +546,6 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
       </div>
     );
 
-  const busy = step.at === 'writing' || step.at === 'checking';
   const last = index === ACCESSORY.length - 1;
 
   return (
@@ -495,16 +561,29 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
         </span>
         <div>
           <h1>{card.name}</h1>
-          <p className="sub">Take this card. {card.does}</p>
+          <p className="setup-card-does">{card.does}</p>
         </div>
       </div>
 
-      {step.at === 'writing' && <Listening title="Writing" until={step.until} />}
-      {step.at === 'checking' && (
+      {step.at === 'waiting' && (
+        <Listening title={`Take the ${card.name} card`} until={step.until} />
+      )}
+      {step.at === 'lift' && (
         <section className="card-block accent" aria-live="polite">
-          <span className="stat-label">Checking</span>
+          <span className="stat-label">Take the {card.name} card</span>
+          <span className="verdict">Lift the {step.name} card off first</span>
+          <span className="stat-sub">It is done. Then touch the {card.name} card to the duck’s head.</span>
+        </section>
+      )}
+      {(step.at === 'writing' || step.at === 'checking') && (
+        <section className="card-block accent" aria-live="polite">
+          <span className="stat-label">{step.at === 'writing' ? 'Writing' : 'Checking'}</span>
           <span className="verdict">Keep it there…</span>
-          <span className="stat-sub">The duck is reading the card back.</span>
+          <span className="stat-sub">
+            {step.at === 'writing'
+              ? 'The duck is writing the card.'
+              : 'The duck is reading the card back.'}
+          </span>
         </section>
       )}
       {step.at === 'done' && (
@@ -522,9 +601,11 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
           {last ? 'Finish' : 'Next'}
         </button>
       ) : (
-        <button className="primary" disabled={busy} onClick={() => void flash()}>
-          {step.at === 'failed' || error ? 'Try again' : 'Write this card'}
-        </button>
+        step.at === 'failed' && (
+          <button className="primary" onClick={() => void flash()}>
+            Try again
+          </button>
+        )
       )}
     </div>
   );
