@@ -69,6 +69,8 @@ pub fn run() {
         .setup(|app| {
             // Before anything can look a robot's code up.
             setup_code::init();
+            // Before the first call: whether an earlier run proved the LAN open.
+            wifi_lane::init(app.path().app_data_dir().ok());
             // The session needs the handler and an `AppHandle` to emit link
             // state on, so it is built here rather than at plugin init.
             let handler = tauri_plugin_blec::get_handler()?;
