@@ -29,6 +29,8 @@
   --ok: var(--cyan);
   --warn: var(--yellow);
   --bad: #ff5f57;
+  /* A card set up: the one green, so a tick reads as done at a glance. */
+  --green: #3ddc84;
   --card: var(--surface);
   --display: 'Anton', 'Impact', sans-serif;
   --body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -1572,6 +1574,396 @@ html.scanning #root {
   margin-top: 20px;
 }
 
+/* ── NFC cards ───────────────────────────────────────────────────────────── */
+
+.cards > .sub {
+  margin-bottom: 16px;
+}
+
+/* The menu: the accessory setup as one big card holding the pack's cards and
+   the page's one orange button; Read and Write as two quieter tiles under it.
+   Only what can be tapped is orange, and presses into its hard shadow. */
+.cards-home > .sub {
+  margin-bottom: 22px;
+}
+
+.cards-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 18px 22px;
+  border: 3px solid var(--paper);
+  background: var(--surface);
+  text-align: center;
+}
+
+.cards-hero-tag {
+  align-self: flex-start;
+  padding: 3px 8px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transform: rotate(-2deg);
+}
+
+h2.cards-hero-title {
+  margin: 4px 0 0;
+  color: var(--fg);
+  font: 400 36px/1 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+.cards-hero-sub {
+  max-width: 32ch;
+  margin: 0 0 12px;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+/* The pack's five cards, fanned like a hand. */
+.card-fan {
+  display: flex;
+  justify-content: center;
+  margin: 18px 0 14px;
+  padding-inline: 10px;
+}
+
+.card-fan-card {
+  position: relative;
+  flex: none;
+  width: 22%;
+  max-width: 96px;
+  margin-left: -6%;
+  transform-origin: 50% 120%;
+  transition: transform 0.2s ease;
+}
+
+.card-fan-card:first-child {
+  margin-left: 0;
+}
+
+.card-fan-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 49 / 80.5;
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.card-fan-card:nth-child(1) { transform: rotate(-14deg); }
+.card-fan-card:nth-child(2) { transform: rotate(-7deg) translateY(-6px); }
+.card-fan-card:nth-child(3) { transform: translateY(-9px); z-index: 1; }
+.card-fan-card:nth-child(4) { transform: rotate(7deg) translateY(-6px); }
+.card-fan-card:nth-child(5) { transform: rotate(14deg); }
+
+.card-fan-card .tick {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.cards-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 26px;
+}
+
+.cards-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px;
+  border: 3px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  text-align: left;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.cards-tool.read {
+  box-shadow: 5px 5px 0 var(--cyan);
+}
+
+.cards-tool.write {
+  box-shadow: 5px 5px 0 var(--pink);
+}
+
+.cards-tool:active {
+  transform: translate(3px, 3px);
+  box-shadow: 2px 2px 0 var(--line);
+}
+
+.cards-tool-title {
+  font: 400 26px/1 var(--display);
+  text-transform: uppercase;
+}
+
+.cards-tool-sub {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.cards-foot {
+  margin-top: 26px;
+  font-size: 12px;
+}
+
+.cards .rows.menu {
+  margin-bottom: 16px;
+}
+
+.cards > button.primary {
+  margin-top: 6px;
+}
+
+/* A card's front, small, in a row or beside an answer. */
+.menu.with-cards .row {
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: 'card main chev' 'card sub chev';
+  column-gap: 12px;
+}
+
+.row-card {
+  grid-area: card;
+  width: 30px;
+  aspect-ratio: 49 / 80.5;
+  border: 1px solid var(--line);
+}
+
+.row-card.blank {
+  border-style: dashed;
+}
+
+/* The text read off a card, as it is written. */
+.card-text {
+  margin: 4px 0 0;
+  color: var(--fg);
+  font: 600 20px/1.3 var(--body);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.card-text.empty {
+  color: var(--dim);
+  font-weight: 500;
+}
+
+/* Your own text, first on the Write page. */
+.card-write-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.card-write-form textarea {
+  width: 100%;
+  padding: 13px 12px;
+  border: 2px solid var(--line);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 500 16px var(--body); /* 16px or iOS zooms the page on focus. */
+  resize: vertical;
+}
+
+.card-write-form textarea:focus {
+  border-color: var(--orange);
+  outline: none;
+}
+
+/* The stickers to put on: the five fronts, as they are printed. */
+.sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.sticker-grid li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.sticker-grid img {
+  width: 100%;
+  aspect-ratio: 49 / 80.5;
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--paper);
+}
+
+.setup-count {
+  margin: 0 0 8px;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* One small card per card of the pack: the one being written is outlined in
+   orange and lit, the others dimmed; the ones done carry a green tick. */
+.setup-progress {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 22px;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-progress li {
+  position: relative;
+  flex: 1;
+  border: 2px solid var(--line);
+}
+
+.setup-progress img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 49 / 80.5;
+  opacity: 0.45;
+  transition: opacity 0.2s ease;
+}
+
+.setup-progress li.here {
+  border-color: var(--orange);
+}
+
+.setup-progress li.here img,
+.setup-progress li.ok img {
+  opacity: 1;
+}
+
+.setup-progress li.ok {
+  border-color: var(--green);
+}
+
+.setup-progress .tick {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+}
+
+.setup-progress .tick:not(.on) {
+  display: none;
+}
+
+.setup-progress .tick svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* The card to take, large, its tick on the corner. */
+.setup-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.setup-card-image {
+  position: relative;
+  flex: none;
+  width: 38%;
+  max-width: 170px;
+}
+
+.setup-card-image img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 49 / 80.5;
+  border: 2px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--paper);
+}
+
+.setup-card-image .tick {
+  position: absolute;
+  right: -14px;
+  bottom: -14px;
+}
+
+/* In the setup, a card done is green, as its tick is. */
+.setup-card ~ .card-block.uptodate,
+.card-fan ~ .card-block.uptodate {
+  border-color: var(--green);
+}
+
+.setup-card ~ .card-block.uptodate .verdict,
+.card-fan ~ .card-block.uptodate .verdict {
+  color: var(--green);
+}
+
+.setup-card h1 {
+  overflow-wrap: anywhere;
+}
+
+/* The tick: an empty box, green once the card is written and read back. */
+.tick {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line);
+  background: var(--bg);
+  transition: background 0.25s ease, border-color 0.25s ease;
+}
+
+.tick svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3.5;
+  stroke-linecap: square;
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.tick.on {
+  border-color: var(--ink);
+  background: var(--green);
+}
+
+.tick.on svg {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.tick.big {
+  width: 44px;
+  height: 44px;
+  border: 3px solid var(--paper);
+}
+
+.tick.big.on {
+  border-color: var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.tick.big svg {
+  width: 30px;
+  height: 30px;
+}
+
 /* ── errors ──────────────────────────────────────────────────────────────── */
 
 /* The sentence, then a quiet way into the words it replaced. */
@@ -1994,6 +2386,10 @@ button.secondary.home-snap {
 
 button.home-snap + button.home-photos {
   margin-top: 14px;
+}
+
+button.home-photos + button.home-cards {
+  margin-top: 10px;
 }
 
 button.home-photos {

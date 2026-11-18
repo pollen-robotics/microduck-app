@@ -376,6 +376,27 @@ export const photoShare = (photo: Photo) =>
 export const onPhotoProgress = (fn: (p: PhotoProgress) => void) =>
   listen<PhotoProgress>('photo-progress', (e) => fn(e.payload));
 
+// ── NFC cards ────────────────────────────────────────────────────────────────
+
+/** Mirrors `duck_ipc_proto::NfcWriteResult`. `written: false` is a refusal the
+ *  duck explains in `reason` — no card in time, a card it cannot write. */
+export type NfcWriteResult = { written: boolean; uid?: string; reason?: string };
+/** Mirrors `duck_ipc_proto::NfcRecord`. */
+export type NfcRecord = { type: 'text' | 'uri'; value: string };
+/** Mirrors `duck_ipc_proto::NfcReadResult`. `read` is true for a blank card too. */
+export type NfcReadResult = {
+  read: boolean;
+  uid?: string;
+  records?: NfcRecord[];
+  reason?: string;
+};
+
+/** Write `text` onto the next card touched to the duck's head. Waits for it. */
+export const nfcWrite = (text: string, timeoutS: number) =>
+  invoke<NfcWriteResult>('nfc_write', { text, timeoutS });
+/** What the next card touched to the duck's head holds. Waits for it. */
+export const nfcRead = (timeoutS: number) => invoke<NfcReadResult>('nfc_read', { timeoutS });
+
 // ── the OS ───────────────────────────────────────────────────────────────────
 
 /** Mirrors `duck_ipc_proto::OsAvailable`: the channel's newest build. */

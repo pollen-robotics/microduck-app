@@ -19,6 +19,7 @@ import Drive from './screens/Drive';
 import Fallback from './screens/Fallback';
 import Software from './screens/Software';
 import Gallery from './screens/Gallery';
+import { CardsHome, CardsRead, CardsSetup, CardsWrite } from './screens/Cards';
 import Gamepad from './screens/Gamepad';
 import {
   SettingsMenu,
@@ -43,12 +44,23 @@ import './App.css';
  * (`health`), its software, gamepad and settings are behind ⚙. The Hub, logs
  * and the rest of the machinery are still in `screens/` (`Play`, `Setup`,
  * `Robot`), unreachable from here until they are given the same treatment. */
-type Page = 'home' | 'drive' | 'photos' | 'settings' | MachineryPage | SettingsPage;
+type Page =
+  | 'home'
+  | 'drive'
+  | 'photos'
+  | 'settings'
+  | MachineryPage
+  | SettingsPage
+  | CardsPage;
+
+/** NFC cards (`Cards.tsx`): its menu, and the three pages reached from it. */
+type CardsPage = 'cards' | 'cards-read' | 'cards-write' | 'cards-setup';
 
 /** What a back button says it goes back to. */
 const BACK_WORDS: Partial<Record<Page, string>> = {
   settings: 'settings',
   health: 'health',
+  cards: 'NFC cards',
 };
 
 /** Whichever robot the app is pointed at, however it got there. */
@@ -218,6 +230,25 @@ export default function App() {
       </main>
     );
 
+  if (page === 'cards' || page === 'cards-read' || page === 'cards-write' || page === 'cards-setup')
+    return (
+      <main>
+        {top}
+        <Fallback onBack={back}>
+          {page === 'cards' ? (
+            <CardsHome onOpen={(view) => go(`cards-${view}` as const)} />
+          ) : page === 'cards-read' ? (
+            <CardsRead />
+          ) : page === 'cards-write' ? (
+            <CardsWrite />
+          ) : (
+            <CardsSetup onDone={back} />
+          )}
+        </Fallback>
+        {arrival}
+      </main>
+    );
+
   if (page === 'software' || page === 'gamepad')
     return (
       <main>
@@ -268,6 +299,7 @@ export default function App() {
           onSoftware={() => go('software')}
           onJoinWifi={() => go('wifi')}
           onPhotos={() => seePhotos()}
+          onCards={() => go('cards')}
         />
       </Fallback>
       {arrival}

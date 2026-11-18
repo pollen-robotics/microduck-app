@@ -1,0 +1,556 @@
+/**
+ * NFC cards: read, write and set up cards with the duck's own head.
+ *
+ * **The duck is the writer.** Its reader sits in its head (`nfcd`), so a
+ * card is flashed by touching it there — the phone only says what to write
+ * (`nfc.write`), and needs no NFC of its own. The duck reads the card back
+ * before answering, so "written" means the card already says it.
+ *
+ * **Three ways in**, from [`CardsHome`]:
+ * - **Read** the text on a card — any text, not only the cards known here;
+ * - **Write** any text, or one of the cards the duck acts on;
+ * - **Set up the accessory cards**: the pack's five cards, in order — stick
+ *   the stickers on, then one page per card that writes it, reads it back on
+ *   its own, and ticks it green before Next.
+ *
+ * **A wait cannot be called off.** The duck keeps waiting for a card until its
+ * time runs out, even with this screen closed, and writes whatever is touched
+ * before then. So the wait is short, and the screen says how long is left.
+ */
+
+import { useEffect, useState } from 'react';
+import { nfcRead, nfcWrite, type NfcReadResult } from '../robot/api';
+import ErrorNote from './ErrorNote';
+
+/** How long the duck waits for a card. Short, because it cannot be cancelled. */
+const WAIT_S = 30;
+/** How long the read-back after a write waits: the card is still on the head. */
+const VERIFY_S = 10;
+
+import walkingImage from '../assets/cards/walking.jpg';
+import rollerImage from '../assets/cards/roller-skating.jpg';
+import soccerImage from '../assets/cards/soccer.jpg';
+import laserImage from '../assets/cards/laser.jpg';
+import autonomousImage from '../assets/cards/autonomous.jpg';
+
+/** `image` is the printed card's front, for the cards of the accessory pack
+ *  (`nfc_images/`, trimmed of its bleed): the screen shows the card to take. */
+type Card = { text: string; name: string; does: string; image?: string };
+
+/** What the duck does when one of these is touched to its head. The text is
+ *  `nfcd`'s (`modes.rs`, `photo.rs`, `ndef.rs`); the name is the one printed
+ *  on the card. */
+const CARDS: Card[] = [
+  { text: 'walk_mode', name: 'Walking', does: 'Control the duck with the gamepad.', image: walkingImage },
+  {
+    text: 'roller_skating_mode',
+    name: 'Roller skating',
+    does: 'Switch to roller skating mode.',
+    image: rollerImage,
+  },
+  {
+    text: 'soccer_mode',
+    name: 'Soccer',
+    does: 'Tracks the ball on its own, or kick it with the gamepad.',
+    image: soccerImage,
+  },
+  {
+    text: 'laser_mode',
+    name: 'Laser tracking',
+    does: 'Follows a laser dot on the floor.',
+    image: laserImage,
+  },
+  {
+    text: 'autonomous_mode',
+    name: 'Autonomous',
+    does: 'Lives its own life: wanders, plays, chases.',
+    image: autonomousImage,
+  },
+  { text: 'take_photo', name: 'Photo', does: 'Poses and takes a photo.' },
+  {
+    text: 'microduck_gamepad_pairing',
+    name: 'Gamepad pairing',
+    does: 'Pairs the gamepad that is in pairing mode.',
+  },
+];
+
+/** The accessory pack's cards, in the order the setup walks through them. */
+const ACCESSORY: Card[] = [
+  'walk_mode',
+  'roller_skating_mode',
+  'soccer_mode',
+  'laser_mode',
+  'autonomous_mode',
+].map((text) => CARDS.find((c) => c.text === text)!);
+
+/** The pack's cards fanned like a hand, each with its tick when `done` says. */
+function Fan({ done }: { done?: boolean[] }) {
+  return (
+    <div className="card-fan" aria-hidden>
+      {ACCESSORY.map((c, i) => (
+        <span key={c.text} className="card-fan-card">
+          <img src={c.image} alt="" />
+          {done && <Tick on={done[i]} />}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export type CardsView = 'home' | 'read' | 'write' | 'setup';
+
+// ── home ─────────────────────────────────────────────────────────────────────
+
+/**
+ * **The accessory setup is the thing to do here**, so it is the big card on
+ * top, with the pack's cards fanned out and the one orange button of the page
+ * — it is what somebody who just opened the pack came for. Read and Write are
+ * the tools behind it, side by side under it.
+ */
+export function CardsHome({ onOpen }: { onOpen: (view: Exclude<CardsView, 'home'>) => void }) {
+  return (
+    <div className="software cards cards-home">
+      <h1>NFC cards</h1>
+      <p className="sub">Your duck reads and writes cards with its head and beak.</p>
+
+      <section className="cards-hero">
+        <span className="cards-hero-tag">Accessory pack</span>
+        <Fan />
+        <h2 className="cards-hero-title">Set up your cards</h2>
+        <p className="cards-hero-sub">
+          Stick the stickers, flash each card with the right information, and all{' '}
+          {ACCESSORY.length} are ready to play.
+        </p>
+        <button className="primary" onClick={() => onOpen('setup')}>
+          Start
+        </button>
+      </section>
+
+      <div className="cards-tools">
+        <button className="cards-tool read" onClick={() => onOpen('read')}>
+          <span className="cards-tool-title">Read</span>
+          <span className="cards-tool-sub">What’s written on a card.</span>
+        </button>
+        <button className="cards-tool write" onClick={() => onOpen('write')}>
+          <span className="cards-tool-title">Write</span>
+          <span className="cards-tool-sub">Flash your own information.</span>
+        </button>
+      </div>
+
+      <p className="sub center cards-foot">
+        Works with NTAG213, NTAG215 and NTAG216 stickers and cards, and ISO 15693 (NFC
+        Type 5) tags.
+      </p>
+    </div>
+  );
+}
+
+// ── waiting for a card ───────────────────────────────────────────────────────
+
+/** The seconds left on the duck's wait, from when it was asked. */
+function useLeft(until: number | null): number {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (until === null) return;
+    const tick = () => setLeft(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [until]);
+  return left;
+}
+
+/** "Touch the card to the duck's head", with how long it is still listening. */
+function Listening({
+  title,
+  until,
+  where = 'the duck’s head',
+}: {
+  title: string;
+  until: number;
+  where?: string;
+}) {
+  const left = useLeft(until);
+  return (
+    <section className="card-block accent" aria-live="polite">
+      <span className="stat-label">{title}</span>
+      <span className="verdict">Touch the card to {where}</span>
+      <span className="stat-sub">
+        {left > 0 ? `The duck is listening for ${left} s more.` : 'Waiting for the duck’s answer…'}{' '}
+        Hold it still until the duck answers.
+      </span>
+    </section>
+  );
+}
+
+type Outcome = { ok: boolean; title: string; text?: string };
+
+function OutcomeBlock({ outcome }: { outcome: Outcome }) {
+  return (
+    <section className={`card-block ${outcome.ok ? 'uptodate' : ''}`} aria-live="polite">
+      <span className={outcome.ok ? 'verdict' : 'row-main'}>{outcome.title}</span>
+      {outcome.text && <span className="stat-sub">{outcome.text}</span>}
+    </section>
+  );
+}
+
+/** The card the records name, if the duck acts on one of them. */
+function cardIn(result: NfcReadResult): Card | undefined {
+  const texts = (result.records ?? []).map((r) => r.value.trim());
+  return CARDS.find((c) => texts.includes(c.text));
+}
+
+// ── read ─────────────────────────────────────────────────────────────────────
+
+/**
+ * What is on a card, as it is written: any text, not only the cards this app
+ * knows. The duck reads it without acting on it.
+ */
+export function CardsRead() {
+  const [until, setUntil] = useState<number | null>(null);
+  const [result, setResult] = useState<NfcReadResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function read() {
+    setResult(null);
+    setError(null);
+    setUntil(Date.now() + WAIT_S * 1000);
+    try {
+      setResult(await nfcRead(WAIT_S));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setUntil(null);
+    }
+  }
+
+  const texts = (result?.records ?? []).map((r) => r.value);
+
+  return (
+    <div className="software cards">
+      <h1>Read a card</h1>
+      <p className="sub">Place a card on the duck’s head or beak.</p>
+      {until !== null ? (
+        <Listening title="Reading" until={until} where="the duck’s head or beak" />
+      ) : result?.read ? (
+        <section className="card-block uptodate" aria-live="polite">
+          <span className="stat-label">On this card</span>
+          {texts.length > 0 ? (
+            texts.map((text, i) => (
+              <p key={i} className="card-text">
+                {text}
+              </p>
+            ))
+          ) : (
+            <p className="card-text empty">This card is blank.</p>
+          )}
+        </section>
+      ) : (
+        result && (
+          <OutcomeBlock
+            outcome={{ ok: false, title: 'Nothing was read.', text: reasonInWords(result.reason) }}
+          />
+        )
+      )}
+      {error && <ErrorNote text={error} />}
+      <button className="primary" disabled={until !== null} onClick={() => void read()}>
+        {result || error ? 'Read another card' : 'Read a card'}
+      </button>
+    </div>
+  );
+}
+
+// ── write ────────────────────────────────────────────────────────────────────
+
+export function CardsWrite() {
+  const [busy, setBusy] = useState<{ label: string; until: number } | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [custom, setCustom] = useState('');
+
+  async function write(text: string, label: string) {
+    setOutcome(null);
+    setError(null);
+    setBusy({ label, until: Date.now() + WAIT_S * 1000 });
+    try {
+      const result = await nfcWrite(text, WAIT_S);
+      setOutcome(
+        result.written
+          ? {
+              ok: true,
+              title: `✓ ${label} card written`,
+              text: 'Written and read back. Lift it off.',
+            }
+          : { ok: false, title: 'Nothing was written.', text: reasonInWords(result.reason) },
+      );
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const text = custom.trim();
+
+  return (
+    <div className="software cards">
+      <h1>Write a card</h1>
+      <p className="sub">Type your text, or pick a card below, then touch it to the duck’s head.</p>
+
+      {busy ? (
+        <Listening title={`Writing a ${busy.label} card`} until={busy.until} />
+      ) : (
+        outcome && <OutcomeBlock outcome={outcome} />
+      )}
+      {error && <ErrorNote text={error} />}
+
+      <form
+        className="card-write-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text) void write(text, `“${text}”`);
+        }}
+      >
+        <label htmlFor="card-text" className="stat-label">
+          Your text
+        </label>
+        <textarea
+          id="card-text"
+          rows={3}
+          value={custom}
+          onChange={(e) => setCustom(e.target.value)}
+          placeholder="What the card should say"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+        <button type="submit" className="primary" disabled={busy !== null || !text}>
+          Write it
+        </button>
+      </form>
+
+      <h2>Or a ready-made card</h2>
+      <ul className="rows menu with-cards">
+        {CARDS.map((card) => (
+          <li key={card.text}>
+            <button
+              className="row"
+              disabled={busy !== null}
+              onClick={() => void write(card.text, card.name)}
+            >
+              {card.image ? (
+                <img className="row-card" src={card.image} alt="" />
+              ) : (
+                <span className="row-card blank" aria-hidden />
+              )}
+              <span className="row-main">{card.name}</span>
+              <span className="row-sub">{card.does}</span>
+              <span className="chev" aria-hidden>
+                ›
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ── accessory setup ──────────────────────────────────────────────────────────
+
+/** Where one card of the setup is. */
+type Step =
+  | { at: 'ready' }
+  | { at: 'writing'; until: number }
+  | { at: 'checking'; until: number }
+  | { at: 'done' }
+  | { at: 'failed'; why: string };
+
+/**
+ * The accessory pack's cards, in order: stickers first, then one page each.
+ *
+ * **Written, then read back on its own.** The duck already compares what it
+ * wrote, but the read here is a second, separate touch that goes the way the
+ * card will be used — a fresh `nfc.read` that has to name this card — so a
+ * green tick is a card that reads as itself. The card is still on the head
+ * when the read is asked, so it answers at once.
+ */
+export function CardsSetup({ onDone }: { onDone: () => void }) {
+  /** `-1` is the sticker page; `ACCESSORY.length` the end. */
+  const [index, setIndex] = useState(-1);
+  const [done, setDone] = useState<boolean[]>(() => ACCESSORY.map(() => false));
+  const [step, setStep] = useState<Step>({ at: 'ready' });
+  const [error, setError] = useState<string | null>(null);
+
+  const card = ACCESSORY[index];
+
+  async function flash() {
+    setError(null);
+    setStep({ at: 'writing', until: Date.now() + WAIT_S * 1000 });
+    try {
+      const written = await nfcWrite(card.text, WAIT_S);
+      if (!written.written) {
+        setStep({ at: 'failed', why: reasonInWords(written.reason) });
+        return;
+      }
+      setStep({ at: 'checking', until: Date.now() + VERIFY_S * 1000 });
+      const read = await nfcRead(VERIFY_S);
+      const found = read.read ? cardIn(read) : undefined;
+      if (found?.text === card.text) {
+        setStep({ at: 'done' });
+        setDone((d) => d.map((v, i) => v || i === index));
+      } else if (!read.read) {
+        setStep({
+          at: 'failed',
+          why: 'The card was written, but the duck could not read it back. Keep it on the head and try again.',
+        });
+      } else {
+        setStep({
+          at: 'failed',
+          why: `The card reads back as ${found ? `a ${found.name} card` : 'something else'}. Try again.`,
+        });
+      }
+    } catch (e) {
+      setError(String(e));
+      setStep({ at: 'ready' });
+    }
+  }
+
+  function next() {
+    setError(null);
+    setStep({ at: 'ready' });
+    setIndex((i) => i + 1);
+  }
+
+  const progress = (
+    <ol className="setup-progress" aria-label="Cards set up">
+      {ACCESSORY.map((c, i) => (
+        <li
+          key={c.text}
+          className={`${done[i] ? 'ok' : ''} ${i === index ? 'here' : ''}`}
+          title={c.name}
+        >
+          <img src={c.image} alt="" />
+          <Tick on={done[i]} />
+        </li>
+      ))}
+    </ol>
+  );
+
+  if (index < 0)
+    return (
+      <div className="software cards">
+        <h1>Accessory cards</h1>
+        <p className="sub">
+          Your accessory pack has {ACCESSORY.length} NFC cards and {ACCESSORY.length} stickers.
+          First, stick one sticker on each card.
+        </p>
+        <ul className="sticker-grid">
+          {ACCESSORY.map((c) => (
+            <li key={c.text}>
+              <img src={c.image} alt="" />
+              <span>{c.name}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="sub">
+          Then we’ll write them one by one.
+        </p>
+        <button className="primary" onClick={next}>
+          The stickers are on
+        </button>
+      </div>
+    );
+
+  if (!card)
+    return (
+      <div className="software cards">
+        <h1>Accessory cards</h1>
+        <Fan done={done} />
+        <section className="card-block uptodate">
+          <span className="verdict">✓ All {ACCESSORY.length} cards are ready</span>
+          <span className="stat-sub">
+            Touch one to the duck’s head and it does what the sticker shows.
+          </span>
+        </section>
+        <button className="primary" onClick={onDone}>
+          Done
+        </button>
+      </div>
+    );
+
+  const busy = step.at === 'writing' || step.at === 'checking';
+  const last = index === ACCESSORY.length - 1;
+
+  return (
+    <div className="software cards">
+      <p className="setup-count">
+        Card {index + 1} of {ACCESSORY.length}
+      </p>
+      {progress}
+      <div className="setup-card">
+        <span className="setup-card-image">
+          <img src={card.image} alt={`The ${card.name} card`} />
+          <Tick on={step.at === 'done'} big />
+        </span>
+        <div>
+          <h1>{card.name}</h1>
+          <p className="sub">Take this card. {card.does}</p>
+        </div>
+      </div>
+
+      {step.at === 'writing' && <Listening title="Writing" until={step.until} />}
+      {step.at === 'checking' && (
+        <section className="card-block accent" aria-live="polite">
+          <span className="stat-label">Checking</span>
+          <span className="verdict">Keep it there…</span>
+          <span className="stat-sub">The duck is reading the card back.</span>
+        </section>
+      )}
+      {step.at === 'done' && (
+        <OutcomeBlock
+          outcome={{ ok: true, title: 'Card ready', text: 'Written and read back. Lift it off.' }}
+        />
+      )}
+      {step.at === 'failed' && (
+        <OutcomeBlock outcome={{ ok: false, title: 'Not yet.', text: step.why }} />
+      )}
+      {error && <ErrorNote text={error} />}
+
+      {step.at === 'done' ? (
+        <button className="primary" onClick={next}>
+          {last ? 'Finish' : 'Next'}
+        </button>
+      ) : (
+        <button className="primary" disabled={busy} onClick={() => void flash()}>
+          {step.at === 'failed' || error ? 'Try again' : 'Write this card'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The tick that turns green once a card is written and read back. */
+function Tick({ on, big = false }: { on: boolean; big?: boolean }) {
+  return (
+    <span className={`tick ${on ? 'on' : ''} ${big ? 'big' : ''}`} aria-label={on ? 'ready' : ''}>
+      <svg viewBox="0 0 24 24" aria-hidden>
+        <path d="M5 12.5l4.5 4.5L19 7.5" />
+      </svg>
+    </span>
+  );
+}
+
+/** The duck's reasons are written for a terminal; the common ones, for a person. */
+function reasonInWords(reason?: string): string {
+  if (!reason) return 'The duck did not say why. Try again.';
+  if (/no tag touched in time/i.test(reason))
+    return 'No card reached the duck’s head in time. Try again, and hold it flat on top of the head.';
+  if (/mifare classic/i.test(reason))
+    return 'This is a MIFARE Classic card, which the duck cannot write. Use an NTAG sticker or card.';
+  if (/e-ink/i.test(reason))
+    return 'That is the e-ink display, which holds a picture rather than a card’s text.';
+  if (/\blocked\b/i.test(reason)) return 'This card is locked, so it cannot be written again.';
+  if (/too long/i.test(reason)) return 'That text does not fit on this card. Use a bigger one.';
+  return `The duck says: ${reason}`;
+}

@@ -100,6 +100,7 @@ export default function Home({
   onSoftware,
   onJoinWifi,
   onPhotos,
+  onCards,
 }: {
   address: string;
   name: string;
@@ -111,6 +112,8 @@ export default function Home({
   onSoftware: () => void;
   onJoinWifi: () => void;
   onPhotos: () => void;
+  /** NFC cards: read, write, and set up the accessory pack's. */
+  onCards: () => void;
 }) {
   const [health, setHealth] = useState<Health | null>(null);
   const [policies, setPolicies] = useState<Policies | null>(null);
@@ -472,6 +475,13 @@ export default function Home({
                   ? `${photos.photos.length} on the duck`
                   : ''}
         </span>
+        <span className="chev" aria-hidden>
+          ›
+        </span>
+      </button>
+      <button className="home-photos home-cards" onClick={onCards}>
+        <span className="row-main">NFC cards</span>
+        <span className="row-sub">read, write, set up the accessory cards</span>
         <span className="chev" aria-hidden>
           ›
         </span>
