@@ -1760,7 +1760,28 @@ h2.cards-hero-title {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 24px;
+  padding: 16px;
+  border: 3px solid var(--orange);
+  background: var(--surface);
+  box-shadow: 6px 6px 0 var(--orange);
+}
+
+/* What is being written, and the way out of waiting for it. */
+.card-writing {
+  margin-bottom: 24px;
+}
+
+.card-writing .card-text {
+  margin: 6px 0 4px;
+}
+
+.card-writing button.card-cancel {
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 8px 14px;
+  border: 2px solid var(--line);
+  color: var(--fg);
 }
 
 .card-write-form textarea {

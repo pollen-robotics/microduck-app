@@ -189,6 +189,52 @@ function Listening({
   );
 }
 
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Keeps a read asked of the duck while `on`, again and again: a card touched
+ * then is read — handed to `onRead` — and never acted on.
+ *
+ * A card left on the head answers every read at once, so the same card twice
+ * in a row is not handed over again, and the next read waits a little first.
+ * Each read is a quack from the duck: that is the price of a quiet screen.
+ */
+function useReading(on: boolean, onRead: (result: NfcReadResult) => void) {
+  const [error, setError] = useState<string | null>(null);
+  const latest = useRef(onRead);
+  latest.current = onRead;
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    let last: string | undefined;
+    void (async () => {
+      while (alive) {
+        try {
+          const read = await nfcRead(WAIT_S);
+          if (!alive) return;
+          setError(null);
+          if (!read.read && /no tag touched in time/i.test(read.reason ?? '')) {
+            last = undefined;
+            continue;
+          }
+          const same = read.uid !== undefined && read.uid === last;
+          last = read.uid ?? undefined;
+          if (!same) latest.current(read);
+          await pause(LIFT_MS);
+        } catch (e) {
+          if (!alive) return;
+          setError(String(e));
+          await pause(3000);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [on]);
+  return error;
+}
+
 type Outcome = { ok: boolean; title: string; text?: string };
 
 function OutcomeBlock({ outcome }: { outcome: Outcome }) {
@@ -213,22 +259,8 @@ function cardIn(result: NfcReadResult): Card | undefined {
  * knows. The duck reads it without acting on it.
  */
 export function CardsRead() {
-  const [until, setUntil] = useState<number | null>(null);
   const [result, setResult] = useState<NfcReadResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function read() {
-    setResult(null);
-    setError(null);
-    setUntil(Date.now() + WAIT_S * 1000);
-    try {
-      setResult(await nfcRead(WAIT_S));
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setUntil(null);
-    }
-  }
+  const error = useReading(true, setResult);
 
   const texts = (result?.records ?? []).map((r) => r.value);
 
@@ -236,9 +268,12 @@ export function CardsRead() {
     <div className="software cards">
       <h1>Read a card</h1>
       <p className="sub">Place a card on the duck’s head or beak.</p>
-      {until !== null ? (
-        <Listening title="Reading" until={until} where="the duck’s head or beak" />
-      ) : result?.read ? (
+      <section className="card-block accent" aria-live="polite">
+        <span className="stat-label">Reading</span>
+        <span className="verdict">Touch a card to the duck’s head or beak</span>
+        <span className="stat-sub">The duck is listening. What the card says shows below.</span>
+      </section>
+      {result?.read ? (
         <section className="card-block uptodate" aria-live="polite">
           <span className="stat-label">On this card</span>
           {texts.length > 0 ? (
@@ -259,25 +294,37 @@ export function CardsRead() {
         )
       )}
       {error && <ErrorNote text={error} />}
-      <button className="primary" disabled={until !== null} onClick={() => void read()}>
-        {result || error ? 'Read another card' : 'Read a card'}
-      </button>
     </div>
   );
 }
 
 // ── write ────────────────────────────────────────────────────────────────────
 
+/**
+ * Write your own text, or one of the cards the duck acts on.
+ *
+ * **Cancel lets go of the wait, not the duck.** The duck has no way to call a
+ * write off: it keeps listening until its time runs out, and writes a card
+ * touched before then. So Cancel gives the screen back, says so, and keeps the
+ * next write until the duck is free — a result that comes in all the same is
+ * still shown.
+ */
 export function CardsWrite() {
-  const [busy, setBusy] = useState<{ label: string; until: number } | null>(null);
+  const [busy, setBusy] = useState<{ label: string; text: string; until: number } | null>(null);
+  const [letGo, setLetGo] = useState(false);
+  /** For the answer: a wait let go of that runs out is no news. */
+  const letGoNow = useRef(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [custom, setCustom] = useState('');
+  const left = useLeft(busy?.until ?? null);
 
   async function write(text: string, label: string) {
     setOutcome(null);
     setError(null);
-    setBusy({ label, until: Date.now() + WAIT_S * 1000 });
+    setLetGo(false);
+    letGoNow.current = false;
+    setBusy({ label, text, until: Date.now() + WAIT_S * 1000 });
     try {
       const result = await nfcWrite(text, WAIT_S);
       setOutcome(
@@ -287,53 +334,75 @@ export function CardsWrite() {
               title: `✓ ${label} card written`,
               text: 'Written and read back. Lift it off.',
             }
-          : { ok: false, title: 'Nothing was written.', text: reasonInWords(result.reason) },
+          : letGoNow.current && /no tag touched in time/i.test(result.reason ?? '')
+            ? null
+            : { ok: false, title: 'Nothing was written.', text: reasonInWords(result.reason) },
       );
     } catch (e) {
       setError(String(e));
     } finally {
       setBusy(null);
+      setLetGo(false);
     }
   }
 
   const text = custom.trim();
+  const waiting = busy !== null && !letGo;
 
   return (
     <div className="software cards">
       <h1>Write a card</h1>
       <p className="sub">Type your text, or pick a card below, then touch it to the duck’s head.</p>
 
-      {busy ? (
-        <Listening title={`Writing a ${busy.label} card`} until={busy.until} />
+      {waiting ? (
+        <section className="card-block accent card-writing" aria-live="polite">
+          <span className="stat-label">Writing</span>
+          <span className="verdict">Place the card on the duck’s head</span>
+          <p className="card-text">{busy?.text}</p>
+          <span className="stat-sub">
+            {left > 0 ? `The duck is listening for ${left} s more.` : 'Waiting for the duck’s answer…'}{' '}
+            Hold it still until the duck answers.
+          </span>
+          <button className="quiet card-cancel" onClick={() => {
+              letGoNow.current = true;
+              setLetGo(true);
+            }}>
+            Cancel
+          </button>
+        </section>
       ) : (
-        outcome && <OutcomeBlock outcome={outcome} />
+        <form
+          className="card-write-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (text && !busy) void write(text, `“${text}”`);
+          }}
+        >
+          <label htmlFor="card-text" className="stat-label">
+            Your text
+          </label>
+          <textarea
+            id="card-text"
+            rows={3}
+            value={custom}
+            onChange={(e) => setCustom(e.target.value)}
+            placeholder="What the card should say"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+          <button type="submit" className="primary" disabled={busy !== null || !text}>
+            Write it
+          </button>
+          {busy && (
+            <span className="stat-sub">
+              Cancelled. The duck still writes a card touched in the next {left} s.
+            </span>
+          )}
+        </form>
       )}
+      {outcome && <OutcomeBlock outcome={outcome} />}
       {error && <ErrorNote text={error} />}
-
-      <form
-        className="card-write-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text) void write(text, `“${text}”`);
-        }}
-      >
-        <label htmlFor="card-text" className="stat-label">
-          Your text
-        </label>
-        <textarea
-          id="card-text"
-          rows={3}
-          value={custom}
-          onChange={(e) => setCustom(e.target.value)}
-          placeholder="What the card should say"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-        />
-        <button type="submit" className="primary" disabled={busy !== null || !text}>
-          Write it
-        </button>
-      </form>
 
       <h2>Or a ready-made card</h2>
       <ul className="rows menu with-cards">
@@ -426,7 +495,7 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
         const before = read.uid ? setUp.current.get(read.uid) : undefined;
         if (read.read && before) {
           setStep({ at: 'lift', name: before });
-          await new Promise((r) => setTimeout(r, LIFT_MS));
+          await pause(LIFT_MS);
           if (!here.current) return;
           lifts++;
           continue;
@@ -478,6 +547,9 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
     }
   }
 
+  // On the sticker page, a card touched is read and nothing more.
+  const guardError = useReading(index < 0, () => {});
+
   // Each card page starts listening as it opens.
   useEffect(() => {
     if (card) void flash();
@@ -523,6 +595,7 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
         <p className="sub">
           Then we’ll write them one by one.
         </p>
+        {guardError && <ErrorNote text={guardError} />}
         <button className="primary" onClick={next}>
           The stickers are on
         </button>
