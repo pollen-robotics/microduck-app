@@ -60,7 +60,7 @@ export function SettingsMenu({
       // One at a time, as everywhere else: one characteristic, one write lock.
       try {
         const net = await netStatus();
-        setNetwork(net.ip4 ? (net.ssid ?? 'connected') : 'not connected');
+        setNetwork(net.ip4 ? `${net.ssid ?? 'connected'} · ${net.ip4}` : 'not connected');
       } catch {
         setNetwork(null);
       }
