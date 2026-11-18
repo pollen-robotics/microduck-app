@@ -19,7 +19,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { nfcRead, nfcWrite, type NfcReadResult, type NfcWriteResult } from '../robot/api';
+import { nfcRead, nfcWrite, type NfcReadResult } from '../robot/api';
 import ErrorNote from './ErrorNote';
 
 /** How long the duck waits for a card. Short, because it cannot be cancelled. */
