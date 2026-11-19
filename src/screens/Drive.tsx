@@ -34,7 +34,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  ensureLocalNetwork,
   headLine,
   MODE_ID_BASE,
   MODE_ORDER,
@@ -51,15 +50,12 @@ import {
   robotSound,
   startDriving,
   stopLine,
-  subscribeLine,
-  videoLine,
   type ModeNow,
   type PlayMode,
   type RobotState,
   type SoundTag,
-  type VideoInfo,
 } from '../robot/api';
-import { Session, type Phase } from '../robot/webrtc';
+import { useVideo } from '../robot/video';
 import Joystick, { type Vector } from './Joystick';
 
 const REPEAT_MS = 100;
@@ -114,8 +110,6 @@ const GAMES_ON: {
 
 export default function Drive({ onBack }: { onBack: () => void }) {
   const video = useRef<HTMLVideoElement | null>(null);
-  const session = useRef<Session | null>(null);
-  const mounted = useRef(true);
   /** Each stick's half of the twist. */
   const ahead = useRef(0);
   const turn = useRef(0);
@@ -124,10 +118,10 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   /** Whether the sticks drive right now, for the timer that sends them. */
   const steering = useRef(false);
 
-  const [phase, setPhase] = useState<Phase>('idle');
   const [address, setAddress] = useState<string | null>(null);
-  const [state, setState] = useState<RobotState | null>(null);
-  const [info, setInfo] = useState<VideoInfo | null>(null);
+  // The video connection the home screen already has open, if it does: the
+  // picture carries straight on rather than reconnecting (`robot/video.ts`).
+  const { phase, stream, state, info, send, retry, onLine } = useVideo(address);
   const [sitting, setSitting] = useState<boolean | null>(null);
   const [asking, setAsking] = useState<PlayMode[]>([]);
   const [lit, setLit] = useState(false);
@@ -145,34 +139,20 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const [said, setSaid] = useState<string | null>(null);
 
   useEffect(() => {
-    mounted.current = true;
-    const pause = () => {
-      ahead.current = 0;
-      turn.current = 0;
-      look.current = { x: 0, y: 0 };
-      session.current?.close();
-    };
-    const visibility = () => {
-      if (document.hidden) pause();
-    };
-    document.addEventListener('visibilitychange', visibility);
-    window.addEventListener('pagehide', pause);
     void netStatus()
       .then((s) => (s.ip4 ? setAddress(s.ip4) : setSaid('This duck is not on wifi, so there is no video.')))
       .catch((e) => setSaid(String(e)));
-    return () => {
-      mounted.current = false;
-      document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('pagehide', pause);
-      void stopLine().then((line) => session.current?.send(line));
-      session.current?.close();
-      session.current = null;
-    };
   }, []);
 
   useEffect(() => {
-    if (address) void connect();
-  }, [address]);
+    if (video.current && video.current.srcObject !== stream) video.current.srcObject = stream;
+  }, [stream]);
+
+  // Leaving stops the sticks; the connection itself stays for the home screen.
+  useEffect(() => () => void stopLine().then(send), [address]);
+
+  // The answers to this page's mode requests come back on the shared channel.
+  useEffect(() => onLine(answered), [address]);
 
   useEffect(() => {
     void robotGreeting()
@@ -224,58 +204,26 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (phase !== 'connected') return;
-    void subscribeLine(5).then((line) => session.current?.send(line));
-    void videoLine().then((line) => session.current?.send(line));
+    if (phase !== 'connected') {
+      ahead.current = 0;
+      turn.current = 0;
+      look.current = { x: 0, y: 0 };
+      return;
+    }
     const timer = setInterval(() => {
       const vx = ahead.current * (ahead.current >= 0 ? MAX_LINEAR : MAX_LINEAR_BACKWARD);
       const vyaw = -turn.current * MAX_ANGULAR;
-      void moveLine(vx, 0, vyaw).then((line) => session.current?.send(line));
+      void moveLine(vx, 0, vyaw).then(send);
       if (steering.current) {
         // Right is a right turn and up is up — both negated, as the pad does.
         const { x, y } = look.current;
         const pitch = -shapeHead(y) * HEAD_MAX;
         const yaw = -shapeHead(x) * HEAD_MAX;
-        void headLine(0, pitch, yaw, 0).then((line) => session.current?.send(line));
+        void headLine(0, pitch, yaw, 0).then(send);
       }
     }, REPEAT_MS);
     return () => clearInterval(timer);
   }, [phase]);
-
-  async function connect() {
-    if (!address) return;
-    session.current?.close();
-    try {
-      await ensureLocalNetwork();
-    } catch {
-      setPhase('failed');
-      return;
-    }
-    if (!mounted.current) return;
-    const s = new Session(address, {
-      onPhase: (p) => {
-        if (p !== 'connected') {
-          ahead.current = 0;
-          turn.current = 0;
-          look.current = { x: 0, y: 0 };
-        }
-        setPhase(p);
-      },
-      onStream: (stream) => {
-        if (video.current) video.current.srcObject = stream;
-      },
-      onLine: (value) => {
-        const line = value as { method?: string; params?: unknown; result?: unknown };
-        if (line?.method === 'robot.state' && line.params) setState(line.params as RobotState);
-        else if (line?.method === 'media.video' && line.params) setInfo(line.params as VideoInfo);
-        else if (line?.result && (line.result as VideoInfo).rotate !== undefined)
-          setInfo(line.result as VideoInfo);
-        else answered(value);
-      },
-    });
-    session.current = s;
-    s.connect();
-  }
 
   /** A mode's answer, by the id `teleop.rs` gave its request. */
   function answered(value: unknown) {
@@ -300,7 +248,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     setSaid(null);
     setAsking((was) => [...was.filter((m) => m !== mode), mode]);
     if (phase === 'connected') {
-      void modeLine(mode, on).then((line) => session.current?.send(line));
+      void modeLine(mode, on).then(send);
       return;
     }
     void (async () => {
@@ -426,7 +374,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     ? { text: said }
     : !live
       ? phase === 'failed' || phase === 'closed' || phase === 'idle'
-        ? { text: 'No video · tap to try again', fix: () => void connect() }
+        ? { text: 'No video · tap to try again', fix: retry }
         : { text: 'Connecting to its eye…' }
       : state?.safety.fallen
         ? { text: 'Fallen over · tap to get up', fix: () => void getUp() }

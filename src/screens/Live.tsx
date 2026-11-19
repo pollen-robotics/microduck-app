@@ -2,23 +2,16 @@
  * The duck's eye, on the home screen: the camera, and nothing to steer with.
  *
  * **Watching, not driving.** No stick and no twists: this page sends nothing
- * that moves the duck. The session is `Drive`'s — see that screen for the
- * visibility pause, the StrictMode mount and the rotation — cut down to the
- * picture and `robot.state` (for "fallen over"). The modes, the light and
- * getting up are the home screen's, over Bluetooth, so this never switches a
- * game: **unlike `Drive`, opening it does not turn the games off**, since the
- * duck on its own is something you leave on and watch.
+ * that moves the duck. The connection is the shared one (`robot/video.ts`),
+ * the same the driving page uses, so going to drive and coming back keeps the
+ * picture rather than reconnecting. The modes, the light and getting up are
+ * the home screen's, over Bluetooth, so this never switches a game: opening
+ * it does not turn the games off, since the duck on its own is something you
+ * leave on and watch.
  */
 
-import { useEffect, useRef, useState } from 'react';
-import {
-  ensureLocalNetwork,
-  subscribeLine,
-  videoLine,
-  type RobotState,
-  type VideoInfo,
-} from '../robot/api';
-import { Session, type Phase } from '../robot/webrtc';
+import { useEffect, useRef } from 'react';
+import { useVideo } from '../robot/video';
 
 export default function Live({
   ip,
@@ -34,64 +27,11 @@ export default function Live({
   opening?: boolean;
 }) {
   const video = useRef<HTMLVideoElement | null>(null);
-  const session = useRef<Session | null>(null);
-  const mounted = useRef(true);
-  const [phase, setPhase] = useState<Phase>('idle');
-  const [state, setState] = useState<RobotState | null>(null);
-  const [info, setInfo] = useState<VideoInfo | null>(null);
+  const { phase, stream, state, info, retry } = useVideo(ip);
 
   useEffect(() => {
-    mounted.current = true;
-    const pause = () => session.current?.close();
-    const visibility = () => {
-      if (document.hidden) pause();
-    };
-    document.addEventListener('visibilitychange', visibility);
-    window.addEventListener('pagehide', pause);
-    return () => {
-      mounted.current = false;
-      document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('pagehide', pause);
-      session.current?.close();
-      session.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    void connect();
-  }, [ip]);
-
-  useEffect(() => {
-    if (phase !== 'connected') return;
-    void subscribeLine(5).then((line) => session.current?.send(line));
-    void videoLine().then((line) => session.current?.send(line));
-  }, [phase]);
-
-  async function connect() {
-    session.current?.close();
-    try {
-      await ensureLocalNetwork();
-    } catch {
-      setPhase('failed');
-      return;
-    }
-    if (!mounted.current) return;
-    const s = new Session(ip, {
-      onPhase: setPhase,
-      onStream: (stream) => {
-        if (video.current) video.current.srcObject = stream;
-      },
-      onLine: (value) => {
-        const line = value as { method?: string; params?: unknown; result?: unknown };
-        if (line?.method === 'robot.state' && line.params) setState(line.params as RobotState);
-        else if (line?.method === 'media.video' && line.params) setInfo(line.params as VideoInfo);
-        else if (line?.result && (line.result as VideoInfo).rotate !== undefined)
-          setInfo(line.result as VideoInfo);
-      },
-    });
-    session.current = s;
-    s.connect();
-  }
+    if (video.current && video.current.srcObject !== stream) video.current.srcObject = stream;
+  }, [stream]);
 
   const live = phase === 'connected';
   const mount = info ? ((info.rotate % 360) + 360) % 360 : 0;
@@ -116,7 +56,7 @@ export default function Live({
             {live ? 'Live' : down ? 'No video' : 'Connecting'}
           </span>
           {down && (
-            <button className="eye-retry" aria-label="Try the video again" onClick={() => void connect()}>
+            <button className="eye-retry" aria-label="Try the video again" onClick={retry}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M20 12a8 8 0 1 1-2.6-5.9" />
                 <path d="M20 3v5h-5" />

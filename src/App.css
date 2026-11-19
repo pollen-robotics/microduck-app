@@ -2629,8 +2629,10 @@ button.wake:active:not(:disabled) {
   box-shadow: 5px 5px 0 var(--paper);
 }
 
+/* Waiting: dimmer, but still opaque — at 0.7 opacity the line drawn across
+   the frame showed through the middle of the button. */
 button.wake:disabled {
-  opacity: 0.7;
+  background: #c9a634;
 }
 
 .home-hint {
@@ -3589,6 +3591,7 @@ button.mode-tab.on {
 button.wake.waking,
 button.wake.waking:disabled {
   opacity: 1;
+  background: var(--yellow);
   animation: wake-shake 0.9s ease-in-out infinite;
 }
 
