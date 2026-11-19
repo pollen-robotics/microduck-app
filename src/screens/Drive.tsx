@@ -43,6 +43,8 @@ import {
   netStatus,
   photoTake,
   robotDo,
+  PLAY_OVER_BLE_SINCE,
+  robotGreeting,
   robotMode,
   robotPlay,
   robotPolicies,
@@ -131,6 +133,11 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const [lit, setLit] = useState(false);
   /** `robot.mode`, over Bluetooth: which game is on when there is no video. */
   const [modeNow, setModeNow] = useState<ModeNow | null>(null);
+  /** The robot's API version: whether its `btd` takes the modes over Bluetooth. */
+  const [api, setApi] = useState<number | null>(null);
+  /** Held upright, the page is drawn turned a quarter (`App.css`), and the
+   *  sticks have to know to read the finger the same way. */
+  const [upright, setUpright] = useState(() => window.matchMedia('(orientation: portrait)').matches);
   /** `robot.policies().enabled`, over Bluetooth: the policy is driving. */
   const [driving, setDriving] = useState<boolean | null>(null);
   const [talking, setTalking] = useState(false);
@@ -166,6 +173,24 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (address) void connect();
   }, [address]);
+
+  useEffect(() => {
+    void robotGreeting()
+      .then((g) => setApi(g?.api_version ?? null))
+      .catch(() => setApi(null));
+    const portrait = window.matchMedia('(orientation: portrait)');
+    const flip = () => setUpright(portrait.matches);
+    portrait.addEventListener('change', flip);
+    return () => portrait.removeEventListener('change', flip);
+  }, []);
+
+  // A mode asked over the video and never answered — an older robot, a
+  // dropped channel — must not grey the tabs for good.
+  useEffect(() => {
+    if (asking.length === 0) return;
+    const timer = window.setTimeout(() => setAsking([]), 5000);
+    return () => window.clearTimeout(timer);
+  }, [asking]);
 
   // What the duck said fades after a few seconds: the banner is for what
   // stands in the way now, not for the last thing that happened.
@@ -307,6 +332,10 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const held = !!state && state.policy === 'held';
   const walking = live && !!state && !held && sitting !== true;
   const steers = walking && walkOn;
+  /** The modes and the light can be switched: over the video when it is up,
+   *  else over Bluetooth on a robot whose `btd` takes them (v67). Unknown
+   *  version: let it try, the answer will say. */
+  const switchable = live || api === null || api >= PLAY_OVER_BLE_SINCE;
   /** On its feet with the policy driving — what a one-shot skill needs. By the
    *  video's state when there is one, else by what Bluetooth says. */
   const upForSkills = live && state ? walking : driving === true && sitting !== true;
@@ -439,7 +468,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
                 className={`mode-tab${t.on ? ' on' : ''}`}
                 style={{ '--accent': t.accent } as React.CSSProperties}
                 aria-pressed={t.on}
-                disabled={asking.length > 0}
+                disabled={!switchable || asking.length > 0}
                 onClick={t.act}
               >
                 <span className="mode-square" aria-hidden />
@@ -516,7 +545,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
             className={`land-key${lit ? ' on' : ''}`}
             aria-label="Light"
             aria-pressed={lit}
-            disabled={asking.includes('flashlight')}
+            disabled={!switchable || asking.includes('flashlight')}
             onClick={() => toggle('flashlight', true)}
           >
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -527,6 +556,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
           </button>
         </div>
         <Joystick
+          turned={upright}
           onChange={(v: Vector) => {
             ahead.current = v.y;
             turn.current = v.x;
@@ -552,7 +582,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
             Pick
           </button>
         </div>
-        <Joystick onChange={(v: Vector) => (look.current = v)} disabled={!steers} />
+        <Joystick turned={upright} onChange={(v: Vector) => (look.current = v)} disabled={!steers} />
       </div>
     </div>
   );

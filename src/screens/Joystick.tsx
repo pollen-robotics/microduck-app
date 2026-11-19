@@ -35,9 +35,13 @@ type Props = {
   onChange: (v: Vector) => void;
   /** Ignore input — the link is not up. */
   disabled?: boolean;
+  /** The stick is drawn turned a quarter clockwise — the driving page on a
+   *  phone held upright (`.drive-land`). The finger is read in the screen's
+   *  axes, so they are turned back here, or up would steer sideways. */
+  turned?: boolean;
 };
 
-export default function Joystick({ onChange, disabled }: Props) {
+export default function Joystick({ onChange, disabled, turned }: Props) {
   const base = useRef<HTMLDivElement | null>(null);
   const [knob, setKnob] = useState<Vector>(STILL);
   const [held, setHeld] = useState(false);
@@ -55,10 +59,13 @@ export default function Joystick({ onChange, disabled }: Props) {
     const box = base.current?.getBoundingClientRect();
     if (!box) return STILL;
     const radius = box.width / 2;
-    const dx = (event.clientX - (box.left + radius)) / radius;
+    const sx = (event.clientX - (box.left + radius)) / radius;
+    const sy = (event.clientY - (box.top + radius)) / radius;
     // Screen y grows downward and forward is up, so this is negated once,
-    // here, rather than by every caller.
-    const dy = -(event.clientY - (box.top + radius)) / radius;
+    // here, rather than by every caller. Turned a quarter clockwise, the
+    // stick's up is the screen's right and its right is the screen's down.
+    const dx = turned ? sy : sx;
+    const dy = turned ? sx : -sy;
 
     const magnitude = Math.hypot(dx, dy);
     if (magnitude < DEAD_ZONE) return STILL;

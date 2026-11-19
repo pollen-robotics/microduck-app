@@ -601,6 +601,10 @@ export type ModeNow = {
 };
 /** `null` from a `btd` that does not route `robot.mode` over Bluetooth. */
 export const robotMode = () => invoke<ModeNow | null>('robot_mode');
+/** The API version whose `btd` switches the play modes and the light over
+ *  Bluetooth, and says which is on (`robot.mode`): v67, daemon 0.23. Before
+ *  it they go over the video connection only. */
+export const PLAY_OVER_BLE_SINCE = 67;
 
 // ── gaits ────────────────────────────────────────────────────────────────────
 
