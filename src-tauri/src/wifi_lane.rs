@@ -28,13 +28,21 @@
 //! proven the network is open to it: a secure media tunnel authenticated
 //! (Drive, or the hidden video fallback), which [`allow`] records.
 //!
+//! **Proven once, remembered.** The system keeps its answer across launches,
+//! so the app keeps the proof too: [`allow`] leaves a marker in the app's data
+//! folder and [`init`] reads it at start, so the lane is there from the first
+//! quack of every later run. Only a fresh install waits for Drive. A
+//! permission withdrawn later in the system settings costs what a robot
+//! without the lane costs: one failed open, then Bluetooth for a minute.
+//!
 //! **Where the robot is** is learned passively: every `net.status` answer
 //! that passes through the session carries `ip4`, and home asks it on open.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use duck_auth::tcp;
@@ -47,10 +55,39 @@ use tokio::sync::{oneshot, Mutex as AsyncMutex};
 /// Set once a LAN connection to the robot has worked in this run.
 static ALLOWED: AtomicBool = AtomicBool::new(!cfg!(mobile));
 
+/// Where [`allow`] leaves its proof for the next run.
+static MARKER: OnceLock<PathBuf> = OnceLock::new();
+const MARKER_NAME: &str = "local-network-ok";
+
+/// At start, with the app's data folder: a network proven open in an earlier
+/// run is open now.
+pub fn init(data_dir: Option<PathBuf>) {
+    let Some(dir) = data_dir else { return };
+    let marker = dir.join(MARKER_NAME);
+    if marker.is_file() {
+        ALLOWED.store(true, Ordering::Relaxed);
+    }
+    let _ = MARKER.set(marker);
+}
+
 /// The phone has reached the robot over the LAN: permission granted, network
-/// open. From now on the lane may be tried.
+/// open. From now on the lane may be tried, in this run and the next ones.
 pub fn allow() {
-    ALLOWED.store(true, Ordering::Relaxed);
+    if ALLOWED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    if let Some(marker) = MARKER.get() {
+        if let Err(error) = remember(marker) {
+            tracing::warn!(%error, "could not remember the local network for the next run");
+        }
+    }
+}
+
+fn remember(marker: &std::path::Path) -> std::io::Result<()> {
+    if let Some(dir) = marker.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(marker, b"")
 }
 
 /// `duck-gateway`'s second door.
@@ -260,5 +297,20 @@ mod tests {
         // A new address is a new path, worth trying straight away.
         lane.learn_ip(Some("127.0.0.2".parse().unwrap())).await;
         assert!(lane.retry_after.lock().unwrap().is_none());
+    }
+
+    /// The proof survives the run: written into a data folder that does not
+    /// exist yet (a first launch), found again by the next start.
+    #[test]
+    fn the_proof_is_kept_for_the_next_run() {
+        let dir = std::env::temp_dir().join(format!("lane-marker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let marker = dir.join("data").join(MARKER_NAME);
+        assert!(!marker.is_file());
+        remember(&marker).unwrap();
+        assert!(marker.is_file());
+        // Twice is harmless.
+        remember(&marker).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
