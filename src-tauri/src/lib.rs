@@ -113,6 +113,8 @@ pub fn run() {
             commands::set_volume,
             commands::system_reboot,
             commands::robot_policies,
+            commands::robot_vetbook,
+            commands::robot_vetbook_note,
             commands::policy_check,
             commands::policy_install,
             commands::policy_search,

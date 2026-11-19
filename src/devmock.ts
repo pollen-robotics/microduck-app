@@ -1,0 +1,163 @@
+/**
+ * **A pretend duck, for working on the screens in a browser.** Dev builds
+ * only, and only with `?mock` in the URL (`?mock=awake` to start awake): every
+ * `invoke` is answered here instead of by the Rust side, so the home screen can
+ * be seen asleep and awake without a robot, Bluetooth or Tauri. `&update=ready`
+ * offers a new version; `&update=downloading` is one on its way in. There is no
+ * video — the eye shows its frame and "No video".
+ */
+
+import { mockIPC } from '@tauri-apps/api/mocks';
+
+const params = new URLSearchParams(location.search);
+/** `?mock` alone is the duck asleep: an empty value must still count. */
+export const MOCK = import.meta.env.DEV && params.has('mock') ? params.get('mock') || 'asleep' : null;
+/** `&page=settings` and the like: the page the pretend duck opens on. */
+export const MOCK_PAGE = MOCK !== null ? params.get('page') : null;
+const MOCK_UPDATE = MOCK !== null ? params.get('update') : null;
+
+export function installMock() {
+  let enabled = MOCK === 'awake';
+  let upAt = 0;
+  let sitting = false;
+  let autonomous = false;
+  let flashlight = false;
+  const yes = { accepted: true, reason: null };
+  const AVAILABLE = { version: '0.7.0', build: '20261118090000', size: 184_000_000 };
+  let installed = '20261101120000';
+  let update: { phase: string; progress: number } =
+    MOCK_UPDATE === 'downloading' ? { phase: 'downloading', progress: 42 } : { phase: 'idle', progress: 0 };
+
+  const day = 86_400;
+  const born = Math.floor(Date.now() / 1000) - 74 * day;
+  const wear = (turns: number, hottest: number, overload = 0) => ({
+    torqued_s: 180_000,
+    travel_rad: turns * 2 * Math.PI,
+    charge_as: 9_000,
+    hottest_c: hottest,
+    hot_s: 0,
+    trips: { overheat: 0, encoder: 0, shock: 0, overload },
+  });
+  const JOINTS = [
+    'left_hip_yaw', 'left_hip_roll', 'left_hip_pitch', 'left_knee', 'left_ankle',
+    'neck_pitch', 'head_pitch', 'head_yaw', 'head_roll',
+    'right_hip_yaw', 'right_hip_roll', 'right_hip_pitch', 'right_knee', 'right_ankle', 'beak',
+  ];
+  const vetbook = {
+    schema: 1,
+    opened: born,
+    life: {
+      powered_s: 412_000, walking_s: 61_000, standing_s: 90_000, sitting_s: 120_000, in_hands_s: 8_000,
+      distance_m: 3_420, turned_rad: 9_000, boots: 96, updates: 7, falls: 41, soft_landings: 33,
+      pickups: 212, wake_ups: 180, pets: 389, songs: 4, charges: 52, motor_reboots: 3,
+      skills: { kick: 64, bow: 12 }, hottest_motor_c: 66, hottest_cpu_c: 71,
+      tallies: {}, lows: {},
+      highs: { top_speed_mps: 0.34, walk_streak_m: 212, tilt_survived_deg: 38, spin_dps: 410, on_one_charge_s: 9_400 },
+    },
+    motors: JOINTS.map((joint, i) => ({
+      id: 10 + i,
+      joint,
+      installed: joint === 'left_knee' ? born + 40 * day : born,
+      wear: wear(800 + ((i * 337) % 2400), 44 + ((i * 7) % 20), joint === 'right_knee' ? 3 : 0),
+      identity: { model: 1200, firmware: 52 },
+      retired: joint === 'left_knee' ? [{ installed: born, removed: born + 40 * day, wear: wear(2900, 69, 5) }] : [],
+    })),
+    events: [
+      { at: born, kind: 'opened', text: 'the vet book was opened' },
+      { at: born + 12 * day, kind: 'update', text: 'updated to 0.5.2' },
+      { at: born + 40 * day, kind: 'swap', text: 'new servo in left_knee' },
+      { at: born + 41 * day, kind: 'note', text: 'reglued the beak' },
+      { at: born + 60 * day, kind: 'update', text: 'updated to 0.6.0' },
+      { at: born + 70 * day, kind: 'charge', text: 'charged' },
+    ],
+  };
+
+  /** `os.status`, moved on a step each time it is read while an update runs. */
+  function osNow() {
+    if (update.phase === 'downloading') {
+      update.progress = Math.min(100, update.progress + 12);
+      if (update.progress >= 100) update = { phase: 'installing', progress: 100 };
+    } else if (update.phase === 'installing') {
+      update = { phase: 'rebooting', progress: 100 };
+    } else if (update.phase === 'rebooting') {
+      update = { phase: 'idle', progress: 0 };
+      installed = AVAILABLE.build;
+    }
+    return {
+      machine: 'microduck',
+      channel: 'stable',
+      slot: 'A',
+      installed_build: installed,
+      available: MOCK_UPDATE ? AVAILABLE : null,
+      other: null,
+      builds: [],
+      phase: update.phase,
+      progress: update.progress,
+      message: null,
+      last_result: null,
+    };
+  }
+
+  mockIPC((cmd, args) => {
+    const a = (args ?? {}) as Record<string, unknown>;
+    switch (cmd) {
+      case 'known_robots':
+        return [{ name: 'Ducky-Duck', address: 'mock', serial: null }];
+      case 'robot_health':
+        return { healthy: true, battery: { volts: 7.6, percent: 72 } };
+      case 'robot_policies':
+        // Getting up takes a while on a real duck: awake only 3 s after asked.
+        return { mode: 'walk', enabled: enabled && Date.now() >= upAt, slots: [], homed: true, sitting };
+      case 'net_status':
+        return { state: 'connected', ssid: 'home', signal: 80, ip4: '127.0.0.1', ip6: null, mac: null, iface: 'wlan0' };
+      case 'system_info':
+        return { name: 'Ducky-Duck', serial: null, uptime_seconds: 3600 };
+      case 'account_status':
+        return { account: null };
+      case 'robot_volume':
+        return { volume: 70, applies: true };
+      case 'os_apply':
+        // A pretend install: downloading, then installing, then on the new build.
+        update = { phase: 'downloading', progress: 0 };
+        return osNow();
+      case 'os_status':
+      case 'os_check':
+      case 'os_switch':
+        return osNow();
+      case 'robot_greeting':
+        return { api_version: 70, daemon_version: 'mock', revision: null };
+      case 'robot_mode':
+        return { mode: 'walk', autonomous, flashlight };
+      case 'start_driving':
+        enabled = true;
+        upAt = Date.now() + 3000;
+        sitting = false;
+        return yes;
+      case 'robot_do':
+        if (a.skill === 'sit_toggle') {
+          sitting = !sitting;
+          if (sitting) enabled = false;
+          else enabled = true;
+        }
+        return yes;
+      case 'robot_play':
+        if (a.mode === 'autonomous') autonomous = !!a.on;
+        if (a.mode === 'flashlight') flashlight = !flashlight;
+        return { accepted: true, reason: null, over_ble: true };
+      case 'robot_sound':
+      case 'photo_take':
+        return yes;
+      case 'photo_list':
+        return { photos: [] };
+      case 'robot_vetbook':
+        return vetbook;
+      case 'robot_vetbook_note':
+        vetbook.events.push({ at: Math.floor(Date.now() / 1000), kind: 'note', text: String(a.text) });
+        return {};
+      case 'ensure_local_network':
+        throw new Error('no video in the mock');
+      default:
+        return null;
+    }
+  }, { shouldMockEvents: true });
+}

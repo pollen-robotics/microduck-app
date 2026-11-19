@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- Dev only: the home screen asleep and awake, side by side at phone size,
+     against the pretend duck in `src/devmock.ts`. Open /preview.html on the
+     dev server. Each phone is live: tap Wake up, the tabs, Put to sleep. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>microduck preview</title>
+    <style>
+      body { margin: 0; padding: 24px; background: #22222c; color: #faf8f2;
+             font: 600 13px system-ui; display: flex; gap: 32px; flex-wrap: wrap;
+             justify-content: center; }
+      figure { margin: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+      iframe { width: 390px; height: 844px; border: 10px solid #000; border-radius: 44px;
+               background: #08080c; }
+      iframe.land { width: 844px; height: 390px; }
+      a { color: #2ff0e6; }
+    </style>
+  </head>
+  <body>
+    <figure>
+      <figcaption>Asleep — <a href="/?mock" target="_blank">open alone</a></figcaption>
+      <iframe src="/?mock"></iframe>
+    </figure>
+    <figure>
+      <figcaption>Awake — <a href="/?mock=awake" target="_blank">open alone</a></figcaption>
+      <iframe src="/?mock=awake"></iframe>
+    </figure>
+    <figure>
+      <figcaption>Update ready — <a href="/?mock&update=ready" target="_blank">open alone</a></figcaption>
+      <iframe src="/?mock&update=ready"></iframe>
+    </figure>
+    <figure>
+      <figcaption>Updating — <a href="/?mock&update=downloading" target="_blank">open alone</a></figcaption>
+      <iframe src="/?mock&update=downloading"></iframe>
+    </figure>
+    <figure>
+      <figcaption>Profile — <a href="/?mock=awake&page=profile" target="_blank">open alone</a></figcaption>
+      <iframe src="/?mock=awake&page=profile"></iframe>
+    </figure>
+    <figure>
+      <figcaption>Vet book — <a href="/?mock=awake&page=vetbook" target="_blank">open alone</a></figcaption>
+      <iframe src="/?mock=awake&page=vetbook"></iframe>
+    </figure>
+    <figure>
+      <figcaption>Drive, landscape — <a href="/?mock=awake&page=drive" target="_blank">open alone</a></figcaption>
+      <iframe class="land" src="/?mock=awake&page=drive"></iframe>
+    </figure>
+  </body>
+</html>
