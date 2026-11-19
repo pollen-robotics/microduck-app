@@ -18,7 +18,12 @@
 //   APPLE_API_ISSUER     issuer id
 //   APPLE_API_KEY_PATH   the .p8
 //
-//   node scripts/asc-encryption.mjs <bundle-id> <build-number>
+//   node scripts/asc-encryption.mjs <bundle-id> <bundle-version>
+//
+// `<bundle-version>` is the build's full CFBundleVersion, which is what the
+// API filters builds by. `tauri ios build --build-number 23` appends to the
+// app version, so build 23 of 0.7.0 is `0.7.0.23` — a bare `23` matches
+// nothing and the lookup waits out its deadline on "not visible yet".
 //
 // `ASC_ENCRYPTION_DECLARATION_ID` picks a declaration explicitly; otherwise
 // the most recent approved one for the app is used.
@@ -34,7 +39,7 @@ const DEADLINE_MS = 45 * 60_000;
 
 const [bundleId, buildNumber] = process.argv.slice(2);
 if (!bundleId || !buildNumber) {
-  console.error("usage: asc-encryption.mjs <bundle-id> <build-number>");
+  console.error("usage: asc-encryption.mjs <bundle-id> <bundle-version>");
   process.exit(2);
 }
 

@@ -184,5 +184,9 @@ jobs:
         run: |
           export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
           echo "$APPLE_API_KEY_P8" | base64 -d > "$APPLE_API_KEY_PATH"
+          # `--build-number` appends to the version rather than replacing it:
+          # the IPA's CFBundleVersion is `0.7.0.23`, not `23`, and that full
+          # string is what App Store Connect files the build under.
           bundle=$(node -p "require('./src-tauri/tauri.conf.json').identifier")
-          node scripts/asc-encryption.mjs "$bundle" ${{ github.run_number }}
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          node scripts/asc-encryption.mjs "$bundle" "$version.${{ github.run_number }}"
