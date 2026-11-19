@@ -915,10 +915,15 @@ pub async fn robot_vetbook(
 /// beak", "new feet". It moves nothing; servo swaps are not written here,
 /// `robotd` sees those itself.
 #[tauri::command]
-pub async fn robot_vetbook_note(text: String, session: State<'_, Session>) -> Result<Value, String> {
+pub async fn robot_vetbook_note(
+    text: String,
+    session: State<'_, Session>,
+) -> Result<Value, String> {
     result_of(
         session
-            .call(&Call::RobotVetbookNote(duck_ipc_proto::vetbook::VetbookNoteParams { text }))
+            .call(&Call::RobotVetbookNote(
+                duck_ipc_proto::vetbook::VetbookNoteParams { text },
+            ))
             .await?,
     )
 }
