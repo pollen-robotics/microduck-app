@@ -3264,6 +3264,57 @@ button.update-card.busy .update-tag {
   text-transform: uppercase;
 }
 
+/* ── home: not well ────────────────────────────────────────────────────── */
+
+/* The update card's shape, in the verdict's colour: yellow for degraded, red
+   for needs attention. Its words reuse the update card's classes. */
+button.health-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 0 30px;
+  padding: 20px 16px 16px;
+  border: 3px solid var(--tone);
+  background: var(--surface);
+  text-align: left;
+  box-shadow: 6px 6px 0 var(--tone);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+button.health-card.warn {
+  --tone: var(--warn);
+}
+
+button.health-card.bad {
+  --tone: var(--bad);
+}
+
+button.health-card:active {
+  transform: translate(3px, 3px);
+  box-shadow: 3px 3px 0 var(--tone);
+}
+
+.health-tag {
+  position: absolute;
+  top: -14px;
+  left: 14px;
+  padding: 4px 9px;
+  border: 2px solid var(--ink);
+  background: var(--tone);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform: rotate(-3deg);
+}
+
+button.health-card .update-go {
+  background: var(--tone);
+}
+
 /* NFC cards right after the rest, not pushed to the foot of the screen. */
 .home-foot {
   margin-top: 0;

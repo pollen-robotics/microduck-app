@@ -3,7 +3,8 @@
  * only, and only with `?mock` in the URL (`?mock=awake` to start awake): every
  * `invoke` is answered here instead of by the Rust side, so the home screen can
  * be seen asleep and awake without a robot, Bluetooth or Tauri. `&update=ready`
- * offers a new version; `&update=downloading` is one on its way in. There is no
+ * offers a new version; `&update=downloading` is one on its way in.
+ * `&health=degraded` and `&health=bad` are a duck that is not well. There is no
  * video — the eye shows its frame and "No video".
  */
 
@@ -15,6 +16,7 @@ export const MOCK = import.meta.env.DEV && params.has('mock') ? params.get('mock
 /** `&page=settings` and the like: the page the pretend duck opens on. */
 export const MOCK_PAGE = MOCK !== null ? params.get('page') : null;
 const MOCK_UPDATE = MOCK !== null ? params.get('update') : null;
+const MOCK_HEALTH = MOCK !== null ? params.get('health') : null;
 
 export function installMock() {
   let enabled = MOCK === 'awake';
@@ -104,6 +106,19 @@ export function installMock() {
       case 'known_robots':
         return [{ name: 'Ducky-Duck', address: 'mock', serial: null }];
       case 'robot_health':
+        if (MOCK_HEALTH === 'degraded')
+          return {
+            healthy: false,
+            degraded: true,
+            reason: 'servo power is off',
+            battery: { volts: 7.6, percent: 72 },
+          };
+        if (MOCK_HEALTH === 'bad')
+          return {
+            healthy: false,
+            reason: 'control loop stalled',
+            battery: { volts: 7.6, percent: 72 },
+          };
         return { healthy: true, battery: { volts: 7.6, percent: 72 } };
       case 'robot_policies':
         // Getting up takes a while on a real duck: awake only 3 s after asked.

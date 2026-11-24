@@ -357,8 +357,10 @@ export default function Home({
 
   const verdict: { tone: 'ok' | 'warn' | 'bad' | 'quiet'; word: string } = !health
     ? { tone: 'quiet', word: 'Saying hello…' }
-    : !health.healthy && !health.degraded
-      ? { tone: 'bad', word: 'Needs attention' }
+    : !health.healthy
+      ? health.degraded
+        ? { tone: 'warn', word: 'Degraded' }
+        : { tone: 'bad', word: 'Needs attention' }
       : awake === 'awake'
         ? { tone: 'ok', word: 'Awake' }
         : awake === 'sitting'
@@ -424,7 +426,33 @@ export default function Home({
         </div>
       </header>
 
-      {/* **A new version is the one thing that interrupts the page**: a card
+      {/* **A duck that is not well says so before anything else**: a card
+          like the update's, under the head, the whole of it the way to the
+          health page. Degraded is the board, not the release — the words say
+          so, so nobody reaches for an update or a rollback to fix it. */}
+      {health && !health.healthy && (
+        <button
+          className={`health-card ${health.degraded ? 'warn' : 'bad'}`}
+          onClick={onHealth}
+        >
+          <span className="health-tag" aria-hidden>
+            {health.degraded ? 'Degraded' : 'Not well'}
+          </span>
+          <span className="update-text">
+            <span className="update-what">
+              {health.degraded ? 'Running degraded' : 'Needs attention'}
+            </span>
+            <span className="update-sub">
+              {health.reason ??
+                (health.degraded ? 'something on the board is off' : 'something is wrong')}
+              {health.degraded && ' · the board, not the software'}
+            </span>
+          </span>
+          <span className="update-go">See why ›</span>
+        </button>
+      )}
+
+      {/* **A new version is the other thing that interrupts the page**: a card
           of its own, under the head, the whole of it the way to the software
           page that installs it. While it installs, the same card says how far. */}
       {(update || updating) && (
