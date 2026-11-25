@@ -60,6 +60,12 @@ class Shared {
   private retrying: number | null = null;
   private stall: number | null = null;
   private tries = 0;
+  /** Bumped by every `connect()` and `close()`: a connection still waiting on
+   *  the local-network check when a newer one starts, or when the page hides,
+   *  sees the number has moved and gives up rather than opening a second
+   *  session nobody holds. On first launch the iOS prompt hides and shows the
+   *  page while the first check is pending, which is what used to do it. */
+  private attempt = 0;
   private watchers = new Set<() => void>();
   private lines = new Set<(value: unknown) => void>();
   now: VideoNow = { phase: 'idle', stream: null, state: null, info: null };
@@ -137,18 +143,21 @@ class Shared {
 
   /** Again, from nothing. */
   async connect() {
+    const mine = ++this.attempt;
     this.clearTimers();
     this.session?.close();
     this.session = null;
     try {
       await ensureLocalNetwork();
     } catch {
+      if (mine !== this.attempt) return;
       this.set({ phase: 'failed' });
       this.again();
       return;
     }
-    // Let go of while the permission dialog was up.
-    if (this.users === 0) return;
+    // Overtaken by a newer try, closed by the page hiding, or let go of while
+    // the permission dialog was up.
+    if (mine !== this.attempt || this.users === 0) return;
     const s = new Session(this.ip, {
       onPhase: (phase) => {
         if (s !== this.session) return;
@@ -194,6 +203,7 @@ class Shared {
   }
 
   private close() {
+    this.attempt += 1;
     this.clearTimers();
     this.session?.close();
     this.session = null;
