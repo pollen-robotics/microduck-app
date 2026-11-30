@@ -2403,7 +2403,7 @@ dependencies = [
 
 [[package]]
 name = "microduck-app"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
