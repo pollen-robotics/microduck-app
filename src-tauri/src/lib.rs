@@ -25,6 +25,7 @@ use tauri::Manager;
 mod commands;
 mod link;
 mod media_proxy;
+mod nfc;
 mod photos;
 mod remembered;
 mod say;
@@ -114,6 +115,8 @@ pub fn run() {
             commands::set_volume,
             commands::system_reboot,
             commands::robot_policies,
+            commands::robot_vetbook,
+            commands::robot_vetbook_note,
             commands::policy_check,
             commands::policy_install,
             commands::policy_search,
@@ -139,6 +142,8 @@ pub fn run() {
             photos::photo_native,
             photos::photo_save,
             photos::photo_share,
+            nfc::nfc_write,
+            nfc::nfc_read,
             teleop::teleop_move,
             teleop::teleop_stop,
             teleop::teleop_head,

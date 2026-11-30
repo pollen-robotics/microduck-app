@@ -983,4 +983,21 @@ mod budget_tests {
         });
         assert!(budget(&call) >= Duration::from_secs(u64::from(scan) * 2));
     }
+
+    /// Writing or reading a card waits for somebody to touch one to the head,
+    /// for as long as the daemon will honour; a shorter budget would give up on
+    /// a card that was written.
+    #[test]
+    fn a_card_wait_outlasts_the_longest_the_duck_honours() {
+        use duck_ipc_proto::{NfcReadParams, NfcWriteParams};
+        let longest = Some(NfcWriteParams::MAX_TIMEOUT_S);
+        let write = Call::NfcWrite(NfcWriteParams {
+            text: "walk_mode".into(),
+            timeout_s: longest,
+        });
+        let read = Call::NfcRead(NfcReadParams { timeout_s: longest });
+        for call in [write, read] {
+            assert!(budget(&call) > Duration::from_secs(u64::from(NfcWriteParams::MAX_TIMEOUT_S)));
+        }
+    }
 }

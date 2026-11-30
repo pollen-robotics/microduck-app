@@ -29,6 +29,8 @@
   --ok: var(--cyan);
   --warn: var(--yellow);
   --bad: #ff5f57;
+  /* A card set up: the one green, so a tick reads as done at a glance. */
+  --green: #3ddc84;
   --card: var(--surface);
   --display: 'Anton', 'Impact', sans-serif;
   --body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -1572,6 +1574,431 @@ html.scanning #root {
   margin-top: 20px;
 }
 
+/* ── NFC cards ───────────────────────────────────────────────────────────── */
+
+.cards > .sub {
+  margin-bottom: 16px;
+}
+
+/* The menu: the accessory setup as one big card holding the pack's cards and
+   the page's one orange button; Read and Write as two quieter tiles under it.
+   Only what can be tapped is orange, and presses into its hard shadow. */
+.cards-home > .sub {
+  margin-bottom: 22px;
+}
+
+.cards-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 18px 22px;
+  border: 3px solid var(--paper);
+  background: var(--surface);
+  text-align: center;
+}
+
+.cards-hero-tag {
+  align-self: flex-start;
+  padding: 3px 8px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transform: rotate(-2deg);
+}
+
+h2.cards-hero-title {
+  margin: 4px 0 0;
+  color: var(--fg);
+  font: 400 36px/1 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+.cards-hero-sub {
+  max-width: 32ch;
+  margin: 0 0 12px;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+/* The pack's five cards, fanned like a hand. */
+.card-fan {
+  display: flex;
+  justify-content: center;
+  margin: 18px 0 14px;
+  padding-inline: 10px;
+}
+
+.card-fan-card {
+  position: relative;
+  flex: none;
+  width: 22%;
+  max-width: 96px;
+  margin-left: -6%;
+  transform-origin: 50% 120%;
+  transition: transform 0.2s ease;
+}
+
+.card-fan-card:first-child {
+  margin-left: 0;
+}
+
+.card-fan-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 49 / 80.5;
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.card-fan-card:nth-child(1) { transform: rotate(-14deg); }
+.card-fan-card:nth-child(2) { transform: rotate(-7deg) translateY(-6px); }
+.card-fan-card:nth-child(3) { transform: translateY(-9px); z-index: 1; }
+.card-fan-card:nth-child(4) { transform: rotate(7deg) translateY(-6px); }
+.card-fan-card:nth-child(5) { transform: rotate(14deg); }
+
+.card-fan-card .tick {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.cards-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 26px;
+}
+
+.cards-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px;
+  border: 3px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  text-align: left;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.cards-tool.read {
+  box-shadow: 5px 5px 0 var(--cyan);
+}
+
+.cards-tool.write {
+  box-shadow: 5px 5px 0 var(--pink);
+}
+
+.cards-tool:active {
+  transform: translate(3px, 3px);
+  box-shadow: 2px 2px 0 var(--line);
+}
+
+.cards-tool-title {
+  font: 400 26px/1 var(--display);
+  text-transform: uppercase;
+}
+
+.cards-tool-sub {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.cards-foot {
+  margin-top: 26px;
+  font-size: 12px;
+}
+
+.cards .rows.menu {
+  margin-bottom: 16px;
+}
+
+.cards > button.primary {
+  margin-top: 6px;
+}
+
+/* A card's front, small, in a row or beside an answer. */
+.menu.with-cards .row {
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: 'card main chev' 'card sub chev';
+  column-gap: 12px;
+}
+
+.row-card {
+  grid-area: card;
+  width: 30px;
+  aspect-ratio: 49 / 80.5;
+  border: 1px solid var(--line);
+}
+
+.row-card.blank {
+  border-style: dashed;
+}
+
+/* The text read off a card, as it is written. */
+.card-text {
+  margin: 4px 0 0;
+  color: var(--fg);
+  font: 600 20px/1.3 var(--body);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.card-text.empty {
+  color: var(--dim);
+  font-weight: 500;
+}
+
+/* Your own text, first on the Write page. */
+.card-write-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 24px;
+  padding: 16px;
+  border: 3px solid var(--orange);
+  background: var(--surface);
+  box-shadow: 6px 6px 0 var(--orange);
+}
+
+/* What is being written, and the way out of waiting for it. */
+.card-writing {
+  margin-bottom: 24px;
+}
+
+.card-writing .card-text {
+  margin: 6px 0 4px;
+}
+
+.card-writing button.card-cancel {
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 8px 14px;
+  border: 2px solid var(--line);
+  color: var(--fg);
+}
+
+.card-write-form textarea {
+  width: 100%;
+  padding: 13px 12px;
+  border: 2px solid var(--line);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 500 16px var(--body); /* 16px or iOS zooms the page on focus. */
+  resize: vertical;
+}
+
+.card-write-form textarea:focus {
+  border-color: var(--orange);
+  outline: none;
+}
+
+/* The stickers to put on: the five fronts, as they are printed. */
+.sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 18px 14px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+
+/* Big enough to match a sticker to its card: three on top, two below. */
+.sticker-grid li {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.sticker-grid li:nth-child(4) {
+  grid-column: 2 / span 2;
+}
+
+.sticker-grid img {
+  width: 100%;
+  aspect-ratio: 49 / 80.5;
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--paper);
+}
+
+.setup-count {
+  margin: 0 0 8px;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* One small card per card of the pack: the one being written is outlined in
+   orange and lit, the others dimmed; the ones done carry a green tick. */
+.setup-progress {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 22px;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-progress li {
+  position: relative;
+  flex: 1;
+  border: 2px solid var(--line);
+}
+
+.setup-progress img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 49 / 80.5;
+  opacity: 0.45;
+  transition: opacity 0.2s ease;
+}
+
+.setup-progress li.here {
+  border-color: var(--orange);
+}
+
+.setup-progress li.here img,
+.setup-progress li.ok img {
+  opacity: 1;
+}
+
+.setup-progress li.ok {
+  border-color: var(--green);
+}
+
+.setup-progress .tick {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+}
+
+.setup-progress .tick:not(.on) {
+  display: none;
+}
+
+.setup-progress .tick svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* The card to take, large, its tick on the corner. */
+.setup-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.setup-card-image {
+  position: relative;
+  flex: none;
+  width: 38%;
+  max-width: 170px;
+}
+
+.setup-card-image img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 49 / 80.5;
+  border: 2px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--paper);
+}
+
+.setup-card-image .tick {
+  position: absolute;
+  right: -14px;
+  bottom: -14px;
+}
+
+/* In the setup, a card done is green, as its tick is. */
+.setup-card ~ .card-block.uptodate,
+.card-fan ~ .card-block.uptodate {
+  border-color: var(--green);
+}
+
+.setup-card ~ .card-block.uptodate .verdict,
+.card-fan ~ .card-block.uptodate .verdict {
+  color: var(--green);
+}
+
+.setup-card h1 {
+  overflow-wrap: anywhere;
+}
+
+/* What the card does, apart from what to do with it (the block below). */
+.setup-card-does {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+/* The tick: an empty box, green once the card is written and read back. */
+.tick {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line);
+  background: var(--bg);
+  transition: background 0.25s ease, border-color 0.25s ease;
+}
+
+.tick svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3.5;
+  stroke-linecap: square;
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.tick.on {
+  border-color: var(--ink);
+  background: var(--green);
+}
+
+.tick.on svg {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.tick.big {
+  width: 44px;
+  height: 44px;
+  border: 3px solid var(--paper);
+}
+
+.tick.big.on {
+  border-color: var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.tick.big svg {
+  width: 30px;
+  height: 30px;
+}
+
 /* ── errors ──────────────────────────────────────────────────────────────── */
 
 /* The sentence, then a quiet way into the words it replaced. */
@@ -1996,6 +2423,10 @@ button.home-snap + button.home-photos {
   margin-top: 14px;
 }
 
+button.home-photos + button.home-cards {
+  margin-top: 10px;
+}
+
 button.home-photos {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -2060,4 +2491,1454 @@ button.mode-chip.stop {
 
 button.mode-chip:disabled {
   color: var(--dim);
+}
+
+/* ── home, one screen asleep or awake ───────────────────────────────────── */
+
+/* Tall enough that Photos and NFC cards sit at the foot of the screen when
+   the duck is asleep and there is little above them. */
+.home {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 100px);
+}
+
+.home-head {
+  margin: 18px 0 26px;
+}
+
+.home-head .duck.big {
+  width: 92px;
+}
+
+.home-title h1 {
+  font-size: 44px;
+}
+
+button.home-verdict {
+  gap: 10px;
+  color: var(--dim);
+  font-size: 14px;
+  letter-spacing: 0.14em;
+}
+
+button.home-verdict .battery {
+  flex: none;
+  color: var(--fg);
+}
+
+.home-percent {
+  color: var(--fg);
+}
+
+button.home-gear {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 3px solid #4a4a56;
+}
+
+/* Sounds: speech bubbles, paper with an accent shadow and a tail. */
+.say-row {
+  gap: 14px;
+  padding: 4px 16px 22px;
+}
+
+button.say,
+button.say:first-child {
+  position: relative;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 0;
+  background: var(--paper);
+  font-size: 22px;
+  box-shadow: 5px 5px 0 var(--accent, var(--pink));
+}
+
+button.say:nth-child(5n + 1) { --accent: var(--pink); }
+button.say:nth-child(5n + 2) { --accent: var(--cyan); }
+button.say:nth-child(5n + 3) { --accent: var(--orange); }
+button.say:nth-child(5n + 4) { --accent: var(--lilac); }
+button.say:nth-child(5n + 5) { --accent: var(--yellow); }
+
+button.say::after {
+  content: '';
+  position: absolute;
+  left: 18px;
+  bottom: -10px;
+  border-top: 11px solid var(--paper);
+  border-right: 11px solid transparent;
+  border-left: 11px solid transparent;
+}
+
+button.say:active:not(:disabled) {
+  box-shadow: 2px 2px 0 var(--accent);
+}
+
+/* The duck asleep: a dark frame, a line through it, the one thing to do. */
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 210px;
+  border: 5px solid var(--paper);
+  box-shadow: 12px 12px 0 #1c1c28;
+}
+
+.stage.asleep::before {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 3px solid var(--paper);
+}
+
+.zzz {
+  font: 400 34px/1 var(--display);
+  color: var(--yellow);
+  text-shadow: 2px 0 0 var(--pink), -2px 0 0 var(--cyan);
+  letter-spacing: -0.02em;
+}
+
+.stage .zzz {
+  position: absolute;
+  top: 18px;
+  left: 26px;
+}
+
+.zzz.small {
+  font-size: 24px;
+}
+
+button.wake {
+  position: relative;
+  width: 72%;
+  padding: 18px 12px;
+  border: 3px solid var(--ink);
+  background: var(--yellow);
+  color: var(--ink);
+  font: 400 40px/1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  box-shadow: 10px 10px 0 var(--paper);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+button.wake:active:not(:disabled) {
+  transform: translate(5px, 5px);
+  box-shadow: 5px 5px 0 var(--paper);
+}
+
+/* Waiting: dimmer, but still opaque — at 0.7 opacity the line drawn across
+   the frame showed through the middle of the button. */
+button.wake:disabled {
+  background: #c9a634;
+}
+
+.home-hint {
+  margin: 30px 0 0;
+  color: var(--dim);
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.home-hint strong {
+  color: var(--fg);
+}
+
+.stage.nowifi {
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+.stage.nowifi p {
+  margin: 0;
+  color: var(--dim);
+}
+
+/* The modes: an outline in their accent, filled when on. */
+.mode-tabs {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+button.mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+  padding: 12px 18px;
+  border: 3px solid var(--accent);
+  color: var(--fg);
+  font: 400 22px/1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.mode-square {
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+}
+
+button.mode-tab.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--ink);
+  box-shadow: 6px 6px 0 var(--paper);
+}
+
+button.mode-tab.on .mode-square {
+  background: var(--ink);
+}
+
+button.mode-tab:disabled:not(.on) {
+  opacity: 0.6;
+}
+
+/* The eye: the video in the mode's colour, with the stick over it. */
+.eye .viewport {
+  width: 100%;
+  margin: 0 0 30px;
+  border: 6px solid var(--accent);
+  box-shadow: 10px 10px 0 var(--accent);
+  background: #000;
+}
+
+/* The tag, and the retry beside it when there is no video. */
+.eye-tags {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 1;
+  /* Tilted together, so the retry reads as part of the same sticker. */
+  transform: rotate(-2deg);
+  transform-origin: left center;
+}
+
+.eye-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.eye-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.eye-tag.live .eye-dot {
+  background: #e8322b;
+}
+
+.eye-fallen {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 6px 10px;
+  background: var(--bad);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+button.eye-retry {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+button.eye-retry:active {
+  transform: translate(1px, 1px);
+}
+
+/* Speech, photo, light: three square-cornered buttons in a row. */
+.tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+button.tool {
+  display: grid;
+  place-items: center;
+  height: 62px;
+  padding: 0;
+  border: 3px solid #4a4a56;
+  color: var(--fg);
+}
+
+button.tool.on {
+  border-color: var(--ink);
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+button.tool:disabled {
+  color: var(--line);
+}
+
+button.sleep {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 16px;
+  border: 3px solid #4a4a56;
+  color: var(--fg);
+  font: 400 26px/1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+button.sleep:disabled {
+  color: var(--dim);
+}
+
+/* Photos and NFC cards, side by side at the foot. */
+.home-foot {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: auto;
+  padding-top: 40px;
+}
+
+button.foot-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 18px 16px;
+  border: 2px solid #3a3a48;
+  background: var(--surface);
+  text-align: left;
+}
+
+.foot-what {
+  font: 400 22px/1 var(--display);
+  text-transform: uppercase;
+}
+
+.foot-sub {
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.robot-top .back,
+.robot-top .link-pill {
+  font-size: 14px;
+  letter-spacing: 0.16em;
+}
+
+/* ── the head, as the way to the profile ────────────────────────────────── */
+
+/* The head as a button: a dark key with a hard orange shadow, like the
+   site's buttons, and its label under the head. Presses into the shadow. */
+button.home-avatar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  padding: 14px 12px 10px;
+  border: 3px solid var(--paper);
+  background: var(--surface-2);
+  box-shadow: 5px 5px 0 var(--orange);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+button.home-avatar:active {
+  transform: translate(3px, 3px);
+  box-shadow: 2px 2px 0 var(--orange);
+}
+
+.avatar-tag {
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 10px 0 20px;
+}
+
+.profile-head h1 {
+  font-size: 40px;
+  overflow-wrap: anywhere;
+}
+
+.profile-facts {
+  margin: 6px 0 0;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* ── profile ─────────────────────────────────────────────────────────────── */
+
+/* The things about this duck: long, one under the other, each in its accent with
+   the site's hard shadow. */
+.profile-tiles {
+  display: grid;
+  gap: 16px;
+  margin: 8px 0 28px;
+}
+
+button.profile-tile {
+  --accent: var(--orange);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  min-height: 84px;
+  padding: 14px 18px;
+  border: 3px solid var(--ink);
+  background: var(--accent);
+  color: var(--ink);
+  text-align: left;
+  box-shadow: 6px 6px 0 var(--paper);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+button.profile-tile.lilac {
+  --accent: var(--lilac);
+}
+
+button.profile-tile.cyan {
+  --accent: var(--cyan);
+}
+
+button.profile-tile.pink {
+  --accent: var(--pink);
+}
+
+button.profile-tile:active {
+  transform: translate(3px, 3px);
+  box-shadow: 3px 3px 0 var(--paper);
+}
+
+.profile-what {
+  font: 400 28px/1 var(--display);
+  text-transform: uppercase;
+}
+
+.profile-sub {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Settings: one quiet row, everything else behind it. */
+button.row.profile-settings {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'main chev' 'sub chev';
+  align-items: center;
+  padding: 16px;
+  border: 2px solid #3a3a48;
+  background: var(--surface);
+  text-align: left;
+}
+
+button.profile-settings .row-main {
+  grid-area: main;
+  font: 400 22px/1.1 var(--display);
+  text-transform: uppercase;
+}
+
+button.profile-settings .row-sub {
+  grid-area: sub;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+button.profile-settings .chev {
+  grid-area: chev;
+  color: var(--dim);
+  font-size: 22px;
+}
+
+/* With Photos gone to the profile, NFC cards has the foot to itself. */
+.home-foot {
+  grid-template-columns: 1fr;
+}
+
+/* ── profile head, smaller ───────────────────────────────────────────────── */
+
+.profile-head .duck.big {
+  width: 96px;
+  margin: 0;
+}
+
+/* ── home: the way to drive ──────────────────────────────────────────────── */
+
+button.drive-my-duck {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: -6px 0 22px;
+  padding: 16px;
+  border: 3px solid var(--ink);
+  background: var(--yellow);
+  color: var(--ink);
+  font: 400 28px/1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  box-shadow: 6px 6px 0 var(--paper);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+button.drive-my-duck:active {
+  transform: translate(3px, 3px);
+  box-shadow: 3px 3px 0 var(--paper);
+}
+
+/* ── drive, landscape ────────────────────────────────────────────────────── */
+
+main.land {
+  max-width: none;
+  padding: 0;
+}
+
+/* The whole screen, framed in the mode's colour. A size container, so the
+   video's quarter turn can measure itself against it (`.stream.turn90`). */
+.drive-land {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  border: 8px solid var(--accent);
+  background: #000;
+}
+
+/* Held upright, the page is drawn turned a quarter: landscape regardless, and
+   the cue to turn the phone. */
+@media (orientation: portrait) {
+  .drive-land {
+    inset: auto;
+    top: 0;
+    left: 100vw;
+    width: 100vh;
+    height: 100vw;
+    transform: rotate(90deg);
+    transform-origin: top left;
+  }
+}
+
+.drive-land .land-stream {
+  object-fit: cover;
+}
+
+.land-top {
+  position: absolute;
+  top: 20px;
+  left: max(28px, env(safe-area-inset-left));
+  right: max(28px, env(safe-area-inset-right));
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.land-left {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+button.land-key {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 3px solid #6a6a76;
+  background: rgba(16, 16, 24, 0.85);
+  color: var(--fg);
+}
+
+button.land-key.on {
+  border-color: var(--ink);
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+button.land-key:disabled {
+  color: var(--dim);
+}
+
+button.say.land-say {
+  --accent: var(--pink);
+  padding: 12px 16px;
+}
+
+.land-mid {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  transform: translateX(-50%);
+}
+
+.land-mid .mode-tabs {
+  margin: 0;
+}
+
+.land-mid button.mode-tab {
+  padding: 10px 16px;
+  font-size: 20px;
+}
+
+.land-mid button.mode-tab:not(.on) {
+  background: rgba(16, 16, 24, 0.85);
+}
+
+.land-banner {
+  width: auto;
+  margin: 0;
+  padding: 9px 18px;
+  border: 3px solid var(--ink);
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: rotate(-1.5deg);
+}
+
+/* A stick under each thumb. */
+.land-stick {
+  position: absolute;
+  bottom: 24px;
+}
+
+.land-stick.left {
+  left: max(36px, env(safe-area-inset-left));
+}
+
+.land-stick.right {
+  right: max(36px, env(safe-area-inset-right));
+}
+
+.land-stick .stick {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  width: 140px;
+  height: 140px;
+  border-width: 3px;
+}
+
+.land-stick .knob {
+  width: 62px;
+  height: 62px;
+  margin: -31px 0 0 -31px;
+}
+
+
+/* ── home: a new version ─────────────────────────────────────────────────── */
+
+/* A card of its own under the head: dark, cyan-framed with a hard cyan
+   shadow, a NEW sticker on its corner and the action on the right. */
+button.update-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 0 30px;
+  padding: 20px 16px 16px;
+  border: 3px solid var(--cyan);
+  background: var(--surface);
+  text-align: left;
+  box-shadow: 6px 6px 0 var(--cyan);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+button.update-card:active {
+  transform: translate(3px, 3px);
+  box-shadow: 3px 3px 0 var(--cyan);
+}
+
+.update-tag {
+  position: absolute;
+  top: -14px;
+  left: 14px;
+  padding: 4px 9px;
+  border: 2px solid var(--ink);
+  background: var(--pink);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform: rotate(-3deg);
+}
+
+button.update-card.busy .update-tag {
+  background: var(--yellow);
+}
+
+.update-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.update-what {
+  font: 400 24px/1 var(--display);
+  text-transform: uppercase;
+}
+
+.update-sub {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.update-bar {
+  height: 8px;
+  margin-top: 6px;
+  border: 2px solid var(--paper);
+}
+
+.update-bar span {
+  display: block;
+  height: 100%;
+  background: var(--cyan);
+  transition: width 0.4s ease;
+}
+
+.update-go {
+  flex: none;
+  padding: 10px 12px;
+  border: 3px solid var(--ink);
+  background: var(--cyan);
+  color: var(--ink);
+  font: 400 18px/1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+/* ── home: not well ────────────────────────────────────────────────────── */
+
+/* The update card's shape, in the verdict's colour: yellow for degraded, red
+   for needs attention. Its words reuse the update card's classes. */
+button.health-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 0 30px;
+  padding: 20px 16px 16px;
+  border: 3px solid var(--tone);
+  background: var(--surface);
+  text-align: left;
+  box-shadow: 6px 6px 0 var(--tone);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+button.health-card.warn {
+  --tone: var(--warn);
+}
+
+button.health-card.bad {
+  --tone: var(--bad);
+}
+
+button.health-card:active {
+  transform: translate(3px, 3px);
+  box-shadow: 3px 3px 0 var(--tone);
+}
+
+.health-tag {
+  position: absolute;
+  top: -14px;
+  left: 14px;
+  padding: 4px 9px;
+  border: 2px solid var(--ink);
+  background: var(--tone);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform: rotate(-3deg);
+}
+
+button.health-card .update-go {
+  background: var(--tone);
+}
+
+/* NFC cards right after the rest, not pushed to the foot of the screen. */
+.home-foot {
+  margin-top: 0;
+  padding-top: 16px;
+}
+
+/* ── the sounds, bursting out of the speech button ───────────────────────── */
+
+.tool-wrap {
+  position: relative;
+}
+
+.tool-wrap button.tool {
+  width: 100%;
+}
+
+/* A point at the button's centre; each bubble is placed from it. */
+.say-burst {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 5;
+  width: 0;
+  height: 0;
+}
+
+.burst-spot {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.say-burst button.say {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 10px 12px;
+  font-size: 19px;
+  white-space: nowrap;
+  translate: -50% -50%;
+  animation: burst 0.2s cubic-bezier(0.3, 1.5, 0.6, 1) backwards;
+}
+
+@keyframes burst {
+  from {
+    opacity: 0;
+    scale: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .say-burst button.say {
+    animation: none;
+  }
+}
+
+/* The modes, flat: no offset under the one that is on. */
+button.mode-tab.on {
+  box-shadow: none;
+}
+
+/* Each burst bubble brings its own colour (set inline); the row's
+   nth-child colours do not reach them, one bubble per spot. */
+.say-burst button.say {
+  box-shadow: 5px 5px 0 var(--accent);
+}
+
+/* Tails pointing back at the speech button. */
+.say-burst button.say.tail-down::after {
+  left: 10px;
+}
+
+.say-burst button.say.tail-left::after {
+  top: calc(50% - 10px);
+  bottom: auto;
+  left: -10px;
+  border-top: 10px solid transparent;
+  border-right: 11px solid var(--paper);
+  border-bottom: 10px solid transparent;
+  border-left: 0;
+}
+
+/* Tails placed towards the button (`--tail-at`, set per bubble). */
+.say-burst button.say.tail-down::after {
+  left: var(--tail-at, 10px);
+}
+
+.say-burst button.say.tail-left::after {
+  top: var(--tail-at, 40%);
+}
+
+/* Behind the open fan: dims the page, and a tap on it folds the fan away. */
+.burst-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  background: rgba(8, 8, 12, 0.55);
+  animation: veil 0.15s ease backwards;
+}
+
+.tool-wrap:has(.burst-veil) button.tool {
+  position: relative;
+  z-index: 5;
+}
+
+@keyframes veil {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── vet book ────────────────────────────────────────────────────────────── */
+
+.vetbook h1 {
+  margin-top: 6px;
+}
+
+/* The big numbers: stickers, two across, each with an accent shadow. */
+.vet-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 4px 0 8px;
+}
+
+.vet-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 5px 5px 0 var(--accent);
+}
+
+.vet-value {
+  font: 400 30px/1 var(--display);
+  letter-spacing: 0.01em;
+}
+
+.vet-what {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.vet-list,
+.vet-joints,
+.vet-journal {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vet-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+}
+
+.vet-list strong {
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.vet-joint {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'name trips' 'facts trips';
+  align-items: center;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.vet-joint-name {
+  grid-area: name;
+  font-weight: 700;
+}
+
+.vet-joint-facts {
+  grid-area: facts;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+/* A servo that has tripped is the one row worth a look. */
+.vet-joint-trips {
+  grid-area: trips;
+  padding: 4px 8px;
+  border: 2px solid var(--ink);
+  background: var(--pink);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.vet-note {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.vet-note input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px;
+  border: 2px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+}
+
+.vet-note button.secondary {
+  width: auto;
+  padding: 0 16px;
+}
+
+.vet-event {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: 'kind at' 'text text';
+  gap: 4px 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.vet-event-kind {
+  grid-area: kind;
+  justify-self: start;
+  padding: 3px 7px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.vet-event.note .vet-event-kind { background: var(--yellow); color: var(--ink); }
+.vet-event.swap .vet-event-kind { background: var(--pink); color: var(--ink); }
+.vet-event.update .vet-event-kind { background: var(--cyan); color: var(--ink); }
+.vet-event.opened .vet-event-kind { background: var(--orange); color: var(--ink); }
+
+.vet-event-at {
+  grid-area: at;
+  justify-self: end;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.vet-event-text {
+  grid-area: text;
+}
+
+/* Tails: plain, from the middle of the left edge; the bubble's own tilt is
+   what turns them towards the speech button. */
+.say-burst button.say.tail-left::after {
+  top: calc(50% - 10px);
+  left: -10px;
+}
+
+/* ── waking: the eye opens ───────────────────────────────────────────────── */
+
+.eye .viewport {
+  overflow: hidden;
+}
+
+/* Two lids meeting on the line the sleeping screen drew, parting a little,
+   closing again — the blink — then opening all the way. They end out of the
+   box, so what is left is the picture. */
+.eyelid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: 50%;
+  background: var(--bg);
+  animation: 1.2s cubic-bezier(0.45, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
+.eyelid.top {
+  top: 0;
+  border-bottom: 3px solid var(--paper);
+  animation-name: lid-top;
+}
+
+.eyelid.bottom {
+  bottom: 0;
+  border-top: 3px solid var(--paper);
+  animation-name: lid-bottom;
+}
+
+@keyframes lid-top {
+  0%, 12% { transform: translateY(0); }
+  38% { transform: translateY(-45%); }
+  52% { transform: translateY(-4%); }
+  100% { transform: translateY(-102%); }
+}
+
+@keyframes lid-bottom {
+  0%, 12% { transform: translateY(0); }
+  38% { transform: translateY(45%); }
+  52% { transform: translateY(4%); }
+  100% { transform: translateY(102%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eyelid {
+    display: none;
+  }
+}
+
+/* ── waking: the button shakes itself awake ──────────────────────────────── */
+
+button.wake.waking,
+button.wake.waking:disabled {
+  opacity: 1;
+  background: var(--yellow);
+  animation: wake-shake 0.9s ease-in-out infinite;
+}
+
+/* A shiver, a pause, a shiver: alive, not alarmed. */
+@keyframes wake-shake {
+  0%, 100% { transform: rotate(0) translate(0, 0); }
+  8% { transform: rotate(-2.5deg) translate(-3px, 0); }
+  16% { transform: rotate(2.5deg) translate(3px, -1px); }
+  24% { transform: rotate(-2deg) translate(-2px, 0); }
+  32% { transform: rotate(1.5deg) translate(2px, 0); }
+  40% { transform: rotate(0) translate(0, 0); }
+}
+
+/* The Zzz drift up and fade while it gets up. */
+.stage.waking .zzz {
+  animation: zzz-away 1.6s ease-in forwards;
+}
+
+@keyframes zzz-away {
+  to {
+    opacity: 0;
+    transform: translate(10px, -18px) scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.wake.waking,
+  .stage.waking .zzz {
+    animation: none;
+  }
+}
+
+/* ── drive: the sounds fanned round Say ──────────────────────────────────── */
+
+.say-anchor {
+  position: relative;
+}
+
+/* Above the veil, so Say can fold them back. */
+.say-anchor:has(.burst-veil) button.land-say,
+.say-anchor .say-burst {
+  position: relative;
+  z-index: 5;
+}
+
+.say-anchor .say-burst {
+  position: absolute;
+}
+
+.say-burst button.say.no-tail::after {
+  display: none;
+}
+
+
+/* Two keys over each stick: the photo and the light on the left, sitting and
+   the ground pick on the right. */
+.land-stick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.land-keys {
+  display: flex;
+  gap: 12px;
+}
+
+button.land-key.word {
+  width: 64px;
+  font: 400 18px/1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+/* ── drive, lighter ──────────────────────────────────────────────────────────
+   The picture is the screen: the controls float on it, small, glassy and
+   borderless, rather than sitting on it as boxes. */
+
+.drive-land {
+  border-width: 5px;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Round, translucent keys instead of bordered squares. */
+.drive-land button.land-key {
+  width: 46px;
+  height: 46px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(8, 8, 12, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.drive-land button.land-key svg {
+  width: 22px;
+  height: 22px;
+}
+
+.drive-land button.land-key.word {
+  width: 46px;
+  font-size: 14px;
+}
+
+.drive-land button.land-key.on {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.drive-land button.land-key:disabled {
+  color: rgba(250, 248, 242, 0.35);
+}
+
+.drive-land .land-keys {
+  gap: 10px;
+}
+
+.drive-land .land-stick {
+  gap: 10px;
+}
+
+/* Say, smaller. */
+.drive-land button.say.land-say {
+  padding: 8px 11px;
+  font-size: 17px;
+  box-shadow: 3px 3px 0 var(--accent);
+}
+
+/* The modes: a slim pair rather than two big tiles. */
+.land-mid {
+  gap: 10px;
+}
+
+.land-mid .mode-tabs {
+  gap: 6px;
+}
+
+.land-mid button.mode-tab {
+  gap: 8px;
+  padding: 7px 12px;
+  border-width: 2px;
+  font-size: 15px;
+}
+
+.land-mid button.mode-tab:not(.on) {
+  border-color: transparent;
+  background: rgba(8, 8, 12, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.land-mid .mode-square {
+  width: 9px;
+  height: 9px;
+}
+
+/* The banner: a small tag, not a strip. */
+.drive-land .land-banner {
+  padding: 5px 11px;
+  border-width: 2px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+
+/* Sticks: a thin ring and a smaller knob; idle, just the ring. */
+.drive-land .land-stick .stick {
+  width: 118px;
+  height: 118px;
+  border: 2px solid rgba(250, 248, 242, 0.35);
+  background: rgba(8, 8, 12, 0.25);
+}
+
+.drive-land .land-stick .knob {
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+  border-width: 2px;
+  box-shadow: none;
+}
+
+.drive-land .stick.off {
+  opacity: 1;
+  border-color: rgba(250, 248, 242, 0.15);
+}
+
+.drive-land .stick.off .knob {
+  background: rgba(250, 248, 242, 0.15);
+  border-color: transparent;
+}
+
+.drive-land .land-stick.left {
+  left: max(28px, env(safe-area-inset-left));
+}
+
+.drive-land .land-stick.right {
+  right: max(28px, env(safe-area-inset-right));
+}
+
+.drive-land .land-top {
+  top: 16px;
+}
+
+/* Say, top right: still a speech bubble with its pink shadow and its tail,
+   but small, and glass where the sticker was cream, so it sits on the picture
+   rather than over it. */
+.drive-land button.say.land-say {
+  padding: 5px 9px;
+  border: 2px solid #c9c7c0;
+  background: rgba(8, 8, 12, 0.45);
+  color: var(--fg);
+  font-size: 15px;
+  box-shadow: 3px 3px 0 var(--pink);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* The tail, outlined like the bubble: a grey triangle with a smaller dark
+   one inside it, overlapping the bubble's border so the outline runs on. */
+.drive-land button.say.land-say::before,
+.drive-land button.say.land-say::after {
+  content: '';
+  position: absolute;
+  border-right-color: transparent;
+  border-left-color: transparent;
+  border-style: solid;
+}
+
+.drive-land button.say.land-say::before {
+  left: 10px;
+  bottom: -12px;
+  border-width: 10px 10px 0;
+  border-top-color: #c9c7c0;
+}
+
+.drive-land button.say.land-say::after {
+  left: 13px;
+  bottom: -7px;
+  border-width: 7px 7px 0;
+  border-top-color: #1a1a20;
+}
+
+.drive-land button.say.land-say.open {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.drive-land button.say.land-say.open::after {
+  border-top-color: var(--paper);
+}
+
+.drive-land button.say.land-say.open {
+  border-color: var(--paper);
+}
+
+/* The sounds fanned from Say: smaller on this screen, to match it. */
+.drive-land .say-burst button.say {
+  padding: 7px 10px;
+  font-size: 15px;
+  box-shadow: 3px 3px 0 var(--accent);
+}
+
+/* The round keys read as buttons: the same light outline as Say, a hard
+   shadow under them like every other button in the app, and a press into it. */
+.drive-land button.land-key {
+  border: 2px solid #c9c7c0;
+  box-shadow: 2px 3px 0 rgba(8, 8, 12, 0.7);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.drive-land button.land-key:active:not(:disabled) {
+  transform: translate(1px, 2px);
+  box-shadow: 1px 1px 0 rgba(8, 8, 12, 0.7);
+}
+
+.drive-land button.land-key.on {
+  border-color: var(--ink);
+}
+
+.drive-land button.land-key:disabled {
+  border-color: rgba(201, 199, 192, 0.35);
+  box-shadow: none;
+}
+
+/* The mode that is on: outlined in its colour rather than filled, so it
+   shows without shouting over the picture. */
+.land-mid button.mode-tab.on {
+  border-color: var(--accent);
+  background: rgba(8, 8, 12, 0.45);
+  color: var(--fg);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.land-mid button.mode-tab.on .mode-square {
+  background: var(--accent);
 }

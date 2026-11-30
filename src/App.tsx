@@ -19,6 +19,7 @@ import Drive from './screens/Drive';
 import Fallback from './screens/Fallback';
 import Software from './screens/Software';
 import Gallery from './screens/Gallery';
+import { CardsHome, CardsRead, CardsSetup, CardsWrite } from './screens/Cards';
 import Gamepad from './screens/Gamepad';
 import {
   SettingsMenu,
@@ -27,6 +28,8 @@ import {
   type SettingsPage,
 } from './screens/Settings';
 import Home from './screens/Home';
+import Profile from './screens/Profile';
+import VetBook from './screens/VetBook';
 import Status from './screens/Status';
 import Wizard from './screens/Wizard';
 import {
@@ -37,18 +40,33 @@ import {
   type LinkState,
 } from './robot/api';
 import { usePhotoWatch, type PhotoWatch } from './robot/photos';
+import { MOCK, MOCK_PAGE } from './devmock';
 import './App.css';
 
 /** **A robot opens on its home screen: things to make it do.** How it is
  * (`health`), its software, gamepad and settings are behind ⚙. The Hub, logs
  * and the rest of the machinery are still in `screens/` (`Play`, `Setup`,
  * `Robot`), unreachable from here until they are given the same treatment. */
-type Page = 'home' | 'drive' | 'photos' | 'settings' | MachineryPage | SettingsPage;
+type Page =
+  | 'home'
+  | 'drive'
+  | 'photos'
+  | 'profile'
+  | 'vetbook'
+  | 'settings'
+  | MachineryPage
+  | SettingsPage
+  | CardsPage;
+
+/** NFC cards (`Cards.tsx`): its menu, and the three pages reached from it. */
+type CardsPage = 'cards' | 'cards-read' | 'cards-write' | 'cards-setup';
 
 /** What a back button says it goes back to. */
 const BACK_WORDS: Partial<Record<Page, string>> = {
+  profile: 'profile',
   settings: 'settings',
   health: 'health',
+  cards: 'NFC cards',
 };
 
 /** Whichever robot the app is pointed at, however it got there. */
@@ -61,14 +79,16 @@ type View =
   | { at: 'robot'; robot: Chosen };
 
 export default function App() {
-  const [view, setView] = useState<View>({ at: 'starting' });
-  const [page, setPage] = useState<Page>('home');
+  const [view, setView] = useState<View>(
+    MOCK ? { at: 'robot', robot: { name: 'Ducky-Duck', address: 'mock' } } : { at: 'starting' },
+  );
+  const [page, setPage] = useState<Page>((MOCK_PAGE as Page | null) ?? 'home');
   /** The pages behind this one, so back goes where the person came from: the
    *  software page is reached from home's update banner, from health and from
    *  settings, and each wants its own way back. */
   const [trail, setTrail] = useState<Page[]>([]);
   /** The mode the camera screen switches on when it opens. */
-  const [link, setLink] = useState<LinkState>('down');
+  const [link, setLink] = useState<LinkState>(MOCK ? 'up' : 'down');
   /** The photo the gallery opens on, when it was reached from the banner. */
   const [photoToOpen, setPhotoToOpen] = useState<string | undefined>();
   // Before any early return: a hook is called on every render or on none.
@@ -79,6 +99,8 @@ export default function App() {
   );
 
   useEffect(() => {
+    // The pretend duck is always up, and has no events to listen to.
+    if (MOCK) return;
     const stop = onLinkState(setLink);
     return () => {
       void stop.then((un) => un());
@@ -86,6 +108,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (MOCK) return;
     void knownRobots()
       .then((known) =>
         setView(known.length === 0 ? { at: 'setup', canLeave: false } : { at: 'ducks' }),
@@ -174,10 +197,39 @@ export default function App() {
 
   if (page === 'drive')
     return (
-      <main className="wide">
+      <main className="land">
         <Fallback onBack={back}>
           <Drive onBack={back} />
         </Fallback>
+      </main>
+    );
+
+  if (page === 'profile')
+    return (
+      <main>
+        {top}
+        <Fallback onBack={back}>
+          <Profile
+            name={robot.name || robot.address}
+            photos={photos}
+            onPhotos={() => seePhotos()}
+            onHealth={() => go('health')}
+            onVetbook={() => go('vetbook')}
+            onSettings={() => go('settings')}
+          />
+        </Fallback>
+        {arrival}
+      </main>
+    );
+
+  if (page === 'vetbook')
+    return (
+      <main>
+        {top}
+        <Fallback onBack={back}>
+          <VetBook />
+        </Fallback>
+        {arrival}
       </main>
     );
 
@@ -218,6 +270,25 @@ export default function App() {
       </main>
     );
 
+  if (page === 'cards' || page === 'cards-read' || page === 'cards-write' || page === 'cards-setup')
+    return (
+      <main>
+        {top}
+        <Fallback onBack={back}>
+          {page === 'cards' ? (
+            <CardsHome onOpen={(view) => go(`cards-${view}` as const)} />
+          ) : page === 'cards-read' ? (
+            <CardsRead />
+          ) : page === 'cards-write' ? (
+            <CardsWrite />
+          ) : (
+            <CardsSetup onDone={back} />
+          )}
+        </Fallback>
+        {arrival}
+      </main>
+    );
+
   if (page === 'software' || page === 'gamepad')
     return (
       <main>
@@ -251,7 +322,7 @@ export default function App() {
     <main>
       <div className="robot-top">
         <button className="quiet back" onClick={() => setView({ at: 'ducks' })}>
-          ← my ducks
+          ‹ my ducks
         </button>
         {/* Bluetooth, which everything on this page is sent over. Reconnects
             on its own; this only says it is doing so. */}
@@ -262,12 +333,12 @@ export default function App() {
           address={robot.address}
           name={robot.name || robot.address}
           photos={photos}
-          onDrive={() => go('drive')}
           onHealth={() => go('health')}
-          onSettings={() => go('settings')}
+          onProfile={() => go('profile')}
+          onDrive={() => go('drive')}
           onSoftware={() => go('software')}
           onJoinWifi={() => go('wifi')}
-          onPhotos={() => seePhotos()}
+          onCards={() => go('cards')}
         />
       </Fallback>
       {arrival}

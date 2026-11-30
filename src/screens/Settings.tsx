@@ -19,6 +19,8 @@
  * the duck gets louder under the thumb. A robot too old to have a volume
  * (before API v66) has no such row.
  *
+ * Reached from the duck's profile (`Profile.tsx`), under its Settings button.
+ *
  * **The machinery lives here too**: the duck's health (what used to be the
  * page a duck opened on), its software and its gamepad. The home screen is for
  * playing; this is where somebody fixing a duck looks.
@@ -94,7 +96,6 @@ export function SettingsMenu({
     <>
       <h1>Settings</h1>
       <ul className="rows menu">
-        <MenuRow what="Duck health" value="battery, motors, sensors" onClick={() => onGo('health')} />
         {rows.map((row) => (
           <li key={row.page}>
             <button className="row" onClick={() => onOpen(row.page)}>

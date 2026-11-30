@@ -900,6 +900,34 @@ mod tests {
 // config before it queues the swap, so a gait chosen from a phone is the gait
 // the robot boots into. Undo is real and it is one call.
 
+/// The vet book (`robot.vetbook`, API v42): the duck's lifetime record —
+/// hours on, metres walked, falls, every servo and what it has been through,
+/// and its dated events. A read, routed over Bluetooth; a `robotd` older than
+/// v42 answers METHOD_NOT_FOUND, which the page says as "update the duck".
+#[tauri::command]
+pub async fn robot_vetbook(
+    session: State<'_, Session>,
+) -> Result<duck_ipc_proto::vetbook::Vetbook, String> {
+    typed(session.call(&Call::RobotVetbook).await?)
+}
+
+/// Write a dated line in the vet book (`robot.vetbookNote`): "reglued the
+/// beak", "new feet". It moves nothing; servo swaps are not written here,
+/// `robotd` sees those itself.
+#[tauri::command]
+pub async fn robot_vetbook_note(
+    text: String,
+    session: State<'_, Session>,
+) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::RobotVetbookNote(
+                duck_ipc_proto::vetbook::VetbookNoteParams { text },
+            ))
+            .await?,
+    )
+}
+
 /// What each slot is running, and whether config is overriding it.
 #[tauri::command]
 pub async fn robot_policies(session: State<'_, Session>) -> Result<PoliciesResult, String> {

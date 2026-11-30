@@ -376,6 +376,27 @@ export const photoShare = (photo: Photo) =>
 export const onPhotoProgress = (fn: (p: PhotoProgress) => void) =>
   listen<PhotoProgress>('photo-progress', (e) => fn(e.payload));
 
+// ── NFC cards ────────────────────────────────────────────────────────────────
+
+/** Mirrors `duck_ipc_proto::NfcWriteResult`. `written: false` is a refusal the
+ *  duck explains in `reason` — no card in time, a card it cannot write. */
+export type NfcWriteResult = { written: boolean; uid?: string; reason?: string };
+/** Mirrors `duck_ipc_proto::NfcRecord`. */
+export type NfcRecord = { type: 'text' | 'uri'; value: string };
+/** Mirrors `duck_ipc_proto::NfcReadResult`. `read` is true for a blank card too. */
+export type NfcReadResult = {
+  read: boolean;
+  uid?: string;
+  records?: NfcRecord[];
+  reason?: string;
+};
+
+/** Write `text` onto the next card touched to the duck's head. Waits for it. */
+export const nfcWrite = (text: string, timeoutS: number) =>
+  invoke<NfcWriteResult>('nfc_write', { text, timeoutS });
+/** What the next card touched to the duck's head holds. Waits for it. */
+export const nfcRead = (timeoutS: number) => invoke<NfcReadResult>('nfc_read', { timeoutS });
+
 // ── the OS ───────────────────────────────────────────────────────────────────
 
 /** Mirrors `duck_ipc_proto::OsAvailable`: the channel's newest build. */
@@ -580,6 +601,10 @@ export type ModeNow = {
 };
 /** `null` from a `btd` that does not route `robot.mode` over Bluetooth. */
 export const robotMode = () => invoke<ModeNow | null>('robot_mode');
+/** The API version whose `btd` switches the play modes and the light over
+ *  Bluetooth, and says which is on (`robot.mode`): v67, daemon 0.23. Before
+ *  it they go over the video connection only. */
+export const PLAY_OVER_BLE_SINCE = 67;
 
 // ── gaits ────────────────────────────────────────────────────────────────────
 
@@ -881,3 +906,80 @@ export const headLine = (
   head_yaw: number,
   head_roll: number,
 ) => invoke<string>('teleop_head', { neckPitch: neck_pitch, headPitch: head_pitch, headYaw: head_yaw, headRoll: head_roll });
+
+// ── the vet book ────────────────────────────────────────────────────────────
+
+/** Mirrors `duck_ipc_proto::vetbook::Wear`: what one servo has been through. */
+export type Wear = {
+  torqued_s: number;
+  /** Total angle turned, either way, radians: the joint's odometer. */
+  travel_rad: number;
+  /** Current over time, ampere-seconds: how hard it has worked. */
+  charge_as: number;
+  hottest_c: number;
+  /** Time at or above 60 °C. */
+  hot_s: number;
+  /** Latched hardware alerts, each one a torque-off until a reboot. */
+  trips: { overheat: number; encoder: number; shock: number; overload: number };
+};
+
+/** Mirrors `vetbook::MotorRecord`: one joint's servo, and the ones before it. */
+export type MotorRecord = {
+  id: number;
+  joint: string;
+  /** When the servo now in it went in, Unix seconds. */
+  installed: number;
+  wear: Wear;
+  identity: { model: number; firmware: number } | null;
+  retired: { installed: number; removed: number; wear: Wear }[];
+};
+
+/** Mirrors `vetbook::VetEvent`: something worth a date. */
+export type VetEvent = {
+  at: number;
+  /** `opened`, `update`, `swap`, `note`, `charge`, `policy`. */
+  kind: string;
+  text: string;
+};
+
+/** Mirrors `duck_ipc_proto::vetbook::Vetbook`, the answer to `robot.vetbook`
+ *  (API v42). Every field defaults on the robot's side, so a missing one is
+ *  zero, not an error. Only what the page reads is typed here. */
+export type Vetbook = {
+  schema: number;
+  /** When the book was started, Unix seconds — as good as the clock was. */
+  opened: number;
+  life: {
+    powered_s: number;
+    walking_s: number;
+    standing_s: number;
+    sitting_s: number;
+    in_hands_s: number;
+    distance_m: number;
+    turned_rad: number;
+    boots: number;
+    updates: number;
+    falls: number;
+    soft_landings: number;
+    pickups: number;
+    wake_ups: number;
+    pets: number;
+    songs: number;
+    charges: number;
+    motor_reboots: number;
+    skills: Record<string, number>;
+    hottest_motor_c: number;
+    hottest_cpu_c: number;
+    tallies: Record<string, number>;
+    highs: Record<string, number>;
+    lows: Record<string, number>;
+  };
+  motors: MotorRecord[];
+  /** Oldest first. */
+  events: VetEvent[];
+};
+
+/** Since API v42; an older `robotd` answers METHOD_NOT_FOUND. */
+export const VETBOOK_SINCE = 42;
+export const robotVetbook = () => invoke<Vetbook>('robot_vetbook');
+export const robotVetbookNote = (text: string) => invoke<unknown>('robot_vetbook_note', { text });
