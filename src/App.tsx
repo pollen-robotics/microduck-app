@@ -30,6 +30,7 @@ import {
 import Home from './screens/Home';
 import Profile from './screens/Profile';
 import VetBook from './screens/VetBook';
+import Help from './screens/Help';
 import Status from './screens/Status';
 import Wizard from './screens/Wizard';
 import {
@@ -53,6 +54,7 @@ type Page =
   | 'photos'
   | 'profile'
   | 'vetbook'
+  | 'help'
   | 'settings'
   | MachineryPage
   | SettingsPage
@@ -216,6 +218,7 @@ export default function App() {
             onHealth={() => go('health')}
             onVetbook={() => go('vetbook')}
             onSettings={() => go('settings')}
+            onHelp={() => go('help')}
           />
         </Fallback>
         {arrival}
@@ -230,6 +233,16 @@ export default function App() {
           <VetBook />
         </Fallback>
         {arrival}
+      </main>
+    );
+
+  if (page === 'help')
+    return (
+      <main>
+        {top}
+        <Fallback onBack={back}>
+          <Help />
+        </Fallback>
       </main>
     );
 

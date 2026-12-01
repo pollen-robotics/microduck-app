@@ -169,6 +169,17 @@ export function installMock() {
       case 'robot_vetbook_note':
         vetbook.events.push({ at: Math.floor(Date.now() / 1000), kind: 'note', text: String(a.text) });
         return {};
+      case 'system_services':
+        return [
+          { unit: 'robotd', state: 'active', identity: { service: 'robotd', version: '0.31.0' } },
+          { unit: 'mediad', state: 'restarting', identity: null },
+        ];
+      case 'system_logs':
+        return {
+          unit: String(a.unit),
+          lines: [`Dec 01 09:58:01 ${String(a.unit)}[412]: started`, '-- restarted --'],
+          truncated: false,
+        };
       case 'ensure_local_network':
         throw new Error('no video in the mock');
       default:

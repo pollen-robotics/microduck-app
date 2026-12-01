@@ -1,6 +1,6 @@
 [package]
 name = "microduck-app"
-version = "0.8.0"
+version = "0.9.0"
 description = "The microduck phone app — the robot over BLE, from a phone"
 authors = ["Pollen Robotics"]
 edition = "2021"

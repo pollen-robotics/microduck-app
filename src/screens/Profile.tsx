@@ -21,6 +21,7 @@ export default function Profile({
   onHealth,
   onVetbook,
   onSettings,
+  onHelp,
 }: {
   /** The name the app knows it by, until the duck says its own. */
   name: string;
@@ -30,6 +31,8 @@ export default function Profile({
   /** The vet book (`VetBook.tsx`). */
   onVetbook: () => void;
   onSettings: () => void;
+  /** Get help (`Help.tsx`): send a report of this duck. */
+  onHelp: () => void;
 }) {
   const [named, setNamed] = useState<string | null>(null);
   const [battery, setBattery] = useState<number | null>(null);
@@ -88,6 +91,14 @@ export default function Profile({
       <button className="row profile-settings" onClick={onSettings}>
         <span className="row-main">Settings</span>
         <span className="row-sub">wifi, name, volume, software, gamepad</span>
+        <span className="chev" aria-hidden>
+          ›
+        </span>
+      </button>
+
+      <button className="row profile-settings" onClick={onHelp}>
+        <span className="row-main">Get help</span>
+        <span className="row-sub">something not right? send us a report</span>
         <span className="chev" aria-hidden>
           ›
         </span>
