@@ -5,7 +5,10 @@
  * be seen asleep and awake without a robot, Bluetooth or Tauri. `&update=ready`
  * offers a new version; `&update=downloading` is one on its way in.
  * `&health=degraded` and `&health=bad` are a duck that is not well. There is no
- * video — the eye shows its frame and "No video".
+ * video — the eye shows its frame and "No video". `&reach=held` (or
+ * `not-seen`, `stale-bond`, `code`, `too-old`, `bluetooth`) is a duck this
+ * phone cannot reach, for that reason: the link starts down, and Get help
+ * says why (`robot/reach.ts`).
  */
 
 import { mockIPC } from '@tauri-apps/api/mocks';
@@ -17,6 +20,19 @@ export const MOCK = import.meta.env.DEV && params.has('mock') ? params.get('mock
 export const MOCK_PAGE = MOCK !== null ? params.get('page') : null;
 const MOCK_UPDATE = MOCK !== null ? params.get('update') : null;
 const MOCK_HEALTH = MOCK !== null ? params.get('health') : null;
+/** `&reach=held` and the like: why the pretend duck cannot be reached. */
+export const MOCK_REACH = MOCK !== null ? params.get('reach') : null;
+
+/** What a real session says for each, as `robot/reach.ts` reads it. */
+const LINK_LOST =
+  'Lost the Bluetooth connection to the duck. Keep the phone close to it, check it is switched on, and try again.\n\n';
+const UNREACHABLE: Record<string, string> = {
+  held: `${LINK_LOST}Connection timed out`,
+  'stale-bond': `${LINK_LOST}Failed to encrypt the connection, the connection has timed out unexpectedly.`,
+  code: 'That code does not match this duck. 2 more tries before it hangs up.',
+  'too-old':
+    'This robot speaks API v40, and this app needs v49 (robot 0.18.5) or newer. Update it with `duckctl os apply` and try again.',
+};
 
 export function installMock() {
   let enabled = MOCK === 'awake';
@@ -105,6 +121,16 @@ export function installMock() {
     switch (cmd) {
       case 'known_robots':
         return [{ name: 'Ducky-Duck', address: 'mock', serial: null }];
+      case 'look_around': {
+        if (MOCK_REACH === 'bluetooth') throw 'Bluetooth is off. Turn it on to find your robot.';
+        const robot = { name: 'Ducky-Duck', address: 'mock', serial: null };
+        const seen = {
+          address: 'mock', name: 'Ducky-Duck', rssi: -71, serves_us: true, bonded: true, ipv4: null, connected: false,
+        };
+        return { known: [{ robot, seen: MOCK_REACH === 'not-seen' ? null : seen }], new: [] };
+      }
+      case 'open_known':
+        return null;
       case 'robot_health':
         if (MOCK_HEALTH === 'degraded')
           return {
@@ -126,6 +152,7 @@ export function installMock() {
       case 'net_status':
         return { state: 'connected', ssid: 'home', signal: 80, ip4: '127.0.0.1', ip6: null, mac: null, iface: 'wlan0' };
       case 'system_info':
+        if (MOCK_REACH && UNREACHABLE[MOCK_REACH]) throw UNREACHABLE[MOCK_REACH];
         return { name: 'Ducky-Duck', serial: null, uptime_seconds: 3600 };
       case 'account_status':
         return { account: null };

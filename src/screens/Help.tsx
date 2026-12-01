@@ -1,13 +1,22 @@
 /**
- * Get help: send Pollen Robotics a report of this duck.
+ * Get help: send Pollen Robotics a report of this duck — or, when this phone
+ * cannot reach it, say why and what to try first.
  *
  * The person says what is wrong; the app reads the duck's own side — health,
  * services, software, wifi, vet book, policies, gamepads, recent logs — over
- * Bluetooth
- * (`robot/report.ts`) and sends both to the microduck reports drop box, which
- * answers with a short ID. Nothing answers the report automatically yet: the ID
- * is what the person quotes when they ask for help, and what the team looks
- * the report up by.
+ * Bluetooth (`robot/report.ts`) and sends both to the microduck reports drop
+ * box, which answers with a short ID. Nothing answers the report automatically
+ * yet: the ID is what the person quotes when they ask for help, and what the
+ * team looks the report up by.
+ *
+ * **A duck that cannot be reached gets one try, not twenty-five.** Every call
+ * to an unreachable duck waits out a connect, a rescan and a retry — the
+ * better part of two minutes — so asking it each question in turn would keep
+ * the person waiting a long time for a report with nothing in it. Instead:
+ * one sweep, one attempt to connect, and if that fails, what the phone saw
+ * (`robot/reach.ts`) names the likely cause and its fix. Most are the
+ * person's to make; the report is still one tap away, and carries what the
+ * phone saw, which is often enough for the team to say why.
  *
  * **Says what is in it before it goes.** It holds the duck's name, serial,
  * wifi network and address, and logs; the line under the button says so, and
@@ -15,26 +24,113 @@
  */
 
 import { useState } from 'react';
-import { buildReport, sendReport } from '../robot/report';
+import {
+  knownRobots,
+  lookAround,
+  openKnown,
+  systemInfo,
+  type LinkState,
+  type Remembered,
+} from '../robot/api';
+import { adviceFor, causeOf, type PhoneSide } from '../robot/reach';
+import { buildReport, phoneOnlyReport, sendReport } from '../robot/report';
 import ErrorNote from './ErrorNote';
+
+type Props = {
+  /** The duck this is about, by address; `null` from My ducks with none picked. */
+  address: string | null;
+  /** The link as the app sees it. */
+  link: LinkState;
+  /** Opened from the duck's own screens, where the session is already
+   *  pointed at it; from My ducks it has to be pointed first. */
+  inRobot: boolean;
+  /** Where Done goes; without it, Done starts over. */
+  onDone?: () => void;
+};
 
 type Phase =
   | { at: 'idle' }
   | { at: 'working'; step: string }
-  | { at: 'sent'; id: string; missing: number }
+  | { at: 'stuck'; phone: PhoneSide }
+  | { at: 'sent'; id: string; missing: number; reached: boolean }
   | { at: 'failed'; error: string };
 
-export default function Help() {
+/** One attempt to connect: long enough for a duck in range, which answers in
+ *  a second or two, and far short of the session's own retries. */
+const TRY_MS = 40_000;
+
+export default function Help({ address, link, inRobot, onDone }: Props) {
   const [note, setNote] = useState('');
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
 
+  const step = (what: string) => setPhase({ at: 'working', step: what });
+
   async function send() {
-    setPhase({ at: 'working', step: 'Starting…' });
+    step('Starting…');
     try {
-      const report = await buildReport(note, (step) => setPhase({ at: 'working', step }));
-      setPhase({ at: 'working', step: 'Sending…' });
-      const id = await sendReport(report);
-      setPhase({ at: 'sent', id, missing: Object.keys(report.errors).length });
+      const duck = address ? await whichDuck(address) : null;
+      const name = duck?.name || 'your duck';
+      const phone: PhoneSide = {
+        duck: duck ? { name: duck.name, serial: duck.serial } : null,
+        link,
+        scan_error: null,
+        seen: null,
+        connect_error: null,
+        cause: null,
+      };
+      if (inRobot && link === 'up') return await sendFull(phone);
+      if (!duck) return await sendPhoneOnly(phone);
+
+      step(`Looking for ${name}…`);
+      let at: string | null = null;
+      try {
+        const nearby = await lookAround();
+        const seen = nearby.known.find((s) => sameDuck(s.robot, duck))?.seen ?? null;
+        if (seen) {
+          at = seen.address;
+          phone.seen = {
+            rssi: seen.rssi,
+            serves_us: seen.serves_us,
+            bonded: seen.bonded,
+            connected: seen.connected,
+            on_wifi: seen.ipv4 !== null,
+          };
+        }
+      } catch (e) {
+        phone.scan_error = String(e);
+      }
+
+      if (at !== null) {
+        step(`Connecting to ${name}…`);
+        try {
+          const reach = inRobot
+            ? systemInfo()
+            : openKnown(at, duck.serial).then(() => systemInfo());
+          await within(reach, TRY_MS, `${name} did not answer within ${TRY_MS / 1000} s`);
+          return await sendFull(phone);
+        } catch (e) {
+          phone.connect_error = e instanceof Error ? e.message : String(e);
+        }
+      }
+      phone.cause = causeOf(phone);
+      setPhase({ at: 'stuck', phone });
+    } catch (e) {
+      setPhase({ at: 'failed', error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  async function sendFull(phone: PhoneSide) {
+    const report = await buildReport(note, phone, step);
+    step('Sending…');
+    const id = await sendReport(report);
+    setPhase({ at: 'sent', id, missing: Object.keys(report.errors).length, reached: true });
+  }
+
+  async function sendPhoneOnly(phone: PhoneSide) {
+    try {
+      step('Sending…');
+      const id = await sendReport(await phoneOnlyReport(note, phone));
+      setPhase({ at: 'sent', id, missing: 0, reached: false });
     } catch (e) {
       setPhase({ at: 'failed', error: e instanceof Error ? e.message : String(e) });
     }
@@ -46,16 +142,48 @@ export default function Help() {
         <h1>Report sent</h1>
         <p className="sub">Quote this when you ask Pollen Robotics for help:</p>
         <p className="help-id">{phase.id}</p>
+        {!phase.reached && (
+          <p className="help-small">
+            It holds what you wrote and what this phone saw. Your duck could not be reached, so
+            nothing from the duck itself is in it.
+          </p>
+        )}
         {phase.missing > 0 && (
           <p className="help-small">
             The duck could not answer {phase.missing} of the questions; that is in the report too.
           </p>
         )}
-        <button className="secondary" onClick={() => setPhase({ at: 'idle' })}>
+        <button className="secondary" onClick={() => (onDone ? onDone() : setPhase({ at: 'idle' }))}>
           Done
         </button>
       </div>
     );
+
+  if (phase.at === 'stuck') {
+    const name = phase.phone.duck?.name || 'Your duck';
+    const advice = adviceFor(phase.phone.cause ?? 'unknown', name);
+    return (
+      <div className="help">
+        <h1>{advice.title}</h1>
+        <p className="sub">Try this first:</p>
+        <ol className="help-steps">
+          {advice.steps.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ol>
+        <button className="primary" onClick={() => void send()}>
+          Try again
+        </button>
+        <button className="secondary" onClick={() => void sendPhoneOnly(phase.phone)}>
+          Send a report anyway
+        </button>
+        <p className="help-small">
+          The report holds what you wrote and what this phone saw: whether it found your duck,
+          how strong its signal was, and what went wrong connecting.
+        </p>
+      </div>
+    );
+  }
 
   const busy = phase.at === 'working';
 
@@ -88,9 +216,29 @@ export default function Help() {
 
       <p className="help-small">
         The report holds your duck’s name and serial, its health, its vet book, its policies and
-        gamepads, its wifi network and address, and its recent logs. It does not hold your Hugging Face account. Only the
-        Pollen Robotics team can read it.
+        gamepads, its wifi network and address, and its recent logs. It does not hold your Hugging
+        Face account. Only the Pollen Robotics team can read it.
       </p>
     </div>
   );
+}
+
+/** The duck this phone knows at `address`, with its serial. */
+async function whichDuck(address: string): Promise<Remembered | null> {
+  const known = await knownRobots();
+  return known.find((r) => r.address === address) ?? null;
+}
+
+/** By serial when both have one, as `look_around` matches; else by address. */
+function sameDuck(a: Remembered, b: Remembered) {
+  return a.serial && b.serial ? a.serial === b.serial : a.address === b.address;
+}
+
+/** `promise`, or a rejection saying `why` after `ms`. The call itself keeps
+ *  going underneath; nothing after this asks the duck anything. */
+function within<T>(promise: Promise<T>, ms: number, why: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(why)), ms)),
+  ]);
 }

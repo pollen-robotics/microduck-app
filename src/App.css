@@ -3979,3 +3979,18 @@ button.land-key.word {
   color: var(--dim);
   font-size: 12px;
 }
+
+/* What to try first, when the duck could not be reached. */
+.help-steps {
+  margin: 0 0 20px;
+  padding-left: 22px;
+  line-height: 1.45;
+}
+
+.help-steps li + li {
+  margin-top: 8px;
+}
+
+.help .secondary {
+  margin-top: 10px;
+}

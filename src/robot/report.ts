@@ -34,6 +34,7 @@ import {
   systemServices,
 } from './api';
 import { MOCK } from '../devmock';
+import type { PhoneSide } from './reach';
 
 /** The drop box. Public, so the app holds no token; it writes to a private
  *  dataset with its own. */
@@ -62,11 +63,15 @@ export type DuckReport = {
   logs_previous_boot: Record<string, { lines: string[]; truncated: boolean }>;
   /** Call → the sentence it failed with. */
   errors: Record<string, string>;
+  /** What this phone saw of the duck: the whole report when it could not be
+   *  reached, and the context for one that could. */
+  phone: PhoneSide;
 };
 
 /** Builds the report, saying what it is reading as it goes. */
 export async function buildReport(
   userNote: string,
+  phone: PhoneSide,
   onStep: (what: string) => void = () => {},
 ): Promise<DuckReport> {
   const robot: Record<string, unknown> = {};
@@ -126,24 +131,43 @@ export async function buildReport(
   onStep('Reading the log from before its last restart…');
   await readLog('robotd', LOG_LINES, -1, logs_previous_boot);
 
+  return {
+    ...(await envelope(userNote, phone)),
+    robot,
+    logs,
+    logs_previous_boot,
+    errors,
+  };
+}
+
+/** The report of a duck this phone could not reach: the person's words and
+ *  what the phone saw, which is often enough to say why. Nothing is asked of
+ *  the duck, so it goes at once. */
+export async function phoneOnlyReport(userNote: string, phone: PhoneSide): Promise<DuckReport> {
+  return {
+    ...(await envelope(userNote, phone)),
+    robot: {},
+    logs: {},
+    logs_previous_boot: {},
+    errors: { robot: phone.connect_error ?? phone.scan_error ?? 'not reached' },
+  };
+}
+
+async function envelope(userNote: string, phone: PhoneSide) {
   let version: string | null = null;
   try {
     version = await getVersion();
   } catch {
     version = null;
   }
-
   return {
-    kind: 'microduck-report',
-    version: 1,
-    source: 'app',
+    kind: 'microduck-report' as const,
+    version: 1 as const,
+    source: 'app' as const,
     created_at: new Date().toISOString(),
     client: { version, platform: navigator.userAgent },
     user_note: userNote.trim(),
-    robot,
-    logs,
-    logs_previous_boot,
-    errors,
+    phone,
   };
 }
 
