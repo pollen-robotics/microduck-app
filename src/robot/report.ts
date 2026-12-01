@@ -22,8 +22,11 @@ import {
   accountStatus,
   netStatus,
   osStatus,
+  padStatus,
   robotGreeting,
   robotHealth,
+  robotMode,
+  robotPolicies,
   robotVetbook,
   systemInfo,
   systemLogs,
@@ -35,9 +38,12 @@ import { MOCK } from '../devmock';
  *  dataset with its own. */
 export const REPORTS_URL = 'https://pollen-robotics-microduck-reports.hf.space/report';
 
-/** Per unit. Enough to see a restart loop, and far under the drop box's
- *  512 KB limit even with every readable unit in. */
+/** Per unit: `robotd` and anything not simply running get the long tail,
+ *  enough to see a restart loop; a daemon that is running gets the short one.
+ *  The robot also caps each answer at 48 KB, so even every unit at its cap
+ *  stays under the drop box's 1 MB. */
 const LOG_LINES = 200;
+const QUIET_LOG_LINES = 100;
 
 export type DuckReport = {
   kind: 'microduck-report';
@@ -48,7 +54,11 @@ export type DuckReport = {
   /** What the person typed, if anything. */
   user_note: string;
   robot: Record<string, unknown>;
+  /** Unit → its journal since this boot. */
   logs: Record<string, { lines: string[]; truncated: boolean }>;
+  /** `robotd` in the boot before this one: what it said before a crash, a
+   *  brown-out or a reboot, which this boot's log starts after. */
+  logs_previous_boot: Record<string, { lines: string[]; truncated: boolean }>;
   /** Call → the sentence it failed with. */
   errors: Record<string, string>;
 };
@@ -88,21 +98,29 @@ export async function buildReport(
       last_error: account.last_error,
     };
   await read('vetbook', 'Opening the vet book…', robotVetbook);
+  // "It walks wrong" starts here: which policy is in each slot, whether a load
+  // failed, and walk or roller.
+  await read('policies', 'Checking its policies…', robotPolicies);
+  await read('mode', 'Checking its mode…', robotMode);
+  await read('pads', 'Checking its gamepads…', padStatus);
 
-  // robotd always; then any service that is not simply running, since a unit
-  // stuck restarting is usually the story.
-  const units = new Set(['robotd']);
-  for (const s of services ?? []) if (s.state !== 'active' && s.state !== 'absent') units.add(s.unit);
   const logs: DuckReport['logs'] = {};
-  for (const unit of units) {
-    onStep(`Reading the ${unit} log…`);
+  const logs_previous_boot: DuckReport['logs'] = {};
+  async function readLog(unit: string, lines: number, boot: number, into: DuckReport['logs']) {
+    const key = boot === 0 ? `logs:${unit}` : `logs_previous_boot:${unit}`;
     try {
-      const got = await systemLogs(unit, LOG_LINES, 0);
-      logs[got.unit] = { lines: got.lines, truncated: got.truncated };
+      const got = await systemLogs(unit, lines, boot);
+      into[got.unit] = { lines: got.lines, truncated: got.truncated };
     } catch (e) {
-      errors[`logs:${unit}`] = String(e);
+      errors[key] = String(e);
     }
   }
+  for (const [unit, lines] of logPlan(services)) {
+    onStep(`Reading the ${unit} log…`);
+    await readLog(unit, lines, 0, logs);
+  }
+  onStep('Reading the log from before its last restart…');
+  await readLog('robotd', LOG_LINES, -1, logs_previous_boot);
 
   let version: string | null = null;
   try {
@@ -120,8 +138,23 @@ export async function buildReport(
     user_note: userNote.trim(),
     robot,
     logs,
+    logs_previous_boot,
     errors,
   };
+}
+
+/** Which logs, and how much of each: `robotd` first, then every installed
+ *  daemon — the long tail for one not simply running, since a unit stuck
+ *  restarting is usually the story, and the short one for the rest, since a
+ *  daemon can run and still be the problem (a gamepad that will not drive is
+ *  `padd`, up and unhappy). Absent units are not installed: no log to ask for. */
+export function logPlan(services: { unit: string; state: string }[] | null): [string, number][] {
+  const plan = new Map<string, number>([['robotd', LOG_LINES]]);
+  for (const s of services ?? []) {
+    if (s.state === 'absent' || plan.has(s.unit)) continue;
+    plan.set(s.unit, s.state === 'active' ? QUIET_LOG_LINES : LOG_LINES);
+  }
+  return [...plan];
 }
 
 /** Sends it; resolves to the ID the drop box gave it (`MD-7K3Q9X`), or throws

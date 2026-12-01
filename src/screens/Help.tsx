@@ -2,7 +2,8 @@
  * Get help: send Pollen Robotics a report of this duck.
  *
  * The person says what is wrong; the app reads the duck's own side — health,
- * services, software, wifi, vet book, recent logs — over Bluetooth
+ * services, software, wifi, vet book, policies, gamepads, recent logs — over
+ * Bluetooth
  * (`robot/report.ts`) and sends both to the microduck reports drop box, which
  * answers with a short ID. Nothing answers the report automatically yet: the ID
  * is what the person quotes when they ask for help, and what the team looks
@@ -86,8 +87,8 @@ export default function Help() {
       {phase.at === 'failed' && <ErrorNote text={phase.error} />}
 
       <p className="help-small">
-        The report holds your duck’s name and serial, its health, its vet book, its wifi network
-        and address, and its recent logs. It does not hold your Hugging Face account. Only the
+        The report holds your duck’s name and serial, its health, its vet book, its policies and
+        gamepads, its wifi network and address, and its recent logs. It does not hold your Hugging Face account. Only the
         Pollen Robotics team can read it.
       </p>
     </div>
