@@ -10,7 +10,8 @@
  * these is exactly the duck somebody wants help with.
  *
  * **What is left out on purpose**: the Hugging Face username (only whether the
- * duck is signed in), the wifi MAC and the IPv6 address. The SSID and IPv4 stay,
+ * duck is signed in), the wifi MAC and the IPv6 address, and each gamepad's
+ * MAC. The SSID and IPv4 stay,
  * because "it will not join the wifi" is one of the problems this is for.
  *
  * The drop box's README and `examples/sample-report.json` describe the shape;
@@ -102,7 +103,10 @@ export async function buildReport(
   // failed, and walk or roller.
   await read('policies', 'Checking its policies…', robotPolicies);
   await read('mode', 'Checking its mode…', robotMode);
-  await read('pads', 'Checking its gamepads…', padStatus);
+  const pads = await read('pads', 'Checking its gamepads…', padStatus);
+  // A gamepad's address identifies it as well as the wifi one does; its name
+  // and state are what a pad problem needs.
+  if (pads) robot.pads = { ...pads, pads: pads.pads.map((p) => ({ ...p, mac: undefined })) };
 
   const logs: DuckReport['logs'] = {};
   const logs_previous_boot: DuckReport['logs'] = {};
@@ -151,8 +155,10 @@ export async function buildReport(
 export function logPlan(services: { unit: string; state: string }[] | null): [string, number][] {
   const plan = new Map<string, number>([['robotd', LOG_LINES]]);
   for (const s of services ?? []) {
-    if (s.state === 'absent' || plan.has(s.unit)) continue;
-    plan.set(s.unit, s.state === 'active' ? QUIET_LOG_LINES : LOG_LINES);
+    // The duck says `robotd.service`; `robotd` above is the same unit, read once.
+    const unit = s.unit.replace(/\.service$/, '');
+    if (s.state === 'absent' || plan.has(unit)) continue;
+    plan.set(unit, s.state === 'active' ? QUIET_LOG_LINES : LOG_LINES);
   }
   return [...plan];
 }
