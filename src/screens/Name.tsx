@@ -8,10 +8,12 @@
 
 import { useEffect, useState } from 'react';
 import { setName, systemInfo, type SystemInfo } from '../robot/api';
+import { NAME_MAX, NAME_RULE, cleanName, isGoodName } from '../robot/naming';
 
 export default function Name() {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [naming, setNaming] = useState('');
+  const [dropped, setDropped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,12 +53,20 @@ export default function Name() {
       </p>
       <input
         value={naming}
-        maxLength={40}
+        maxLength={NAME_MAX}
         placeholder="what to call it"
-        onChange={(e) => setNaming(e.target.value)}
+        autoCapitalize="words"
+        autoCorrect="off"
+        spellCheck={false}
+        onChange={(e) => {
+          const cleaned = cleanName(e.target.value);
+          setNaming(cleaned.name);
+          setDropped(cleaned.dropped);
+        }}
       />
+      <p className={dropped ? 'sub error' : 'sub'}>{NAME_RULE}</p>
       <button
-        disabled={busy || naming.trim().length === 0 || naming.trim() === info?.name}
+        disabled={busy || !isGoodName(naming) || naming.trim() === info?.name}
         onClick={() => void rename()}
       >
         {busy ? 'renaming…' : 'Rename'}

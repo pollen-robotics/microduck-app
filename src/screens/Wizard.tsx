@@ -43,6 +43,7 @@ import {
 } from '../robot/api';
 import { settle } from '../robot/settle';
 import ErrorNote from './ErrorNote';
+import { NAME_MAX, NAME_RULE, cleanName, isGoodName } from '../robot/naming';
 import DuckMark from './DuckMark';
 
 type Step = 'find' | 'hello' | 'wifi' | 'name' | 'account' | 'done';
@@ -688,12 +689,14 @@ export function NameStep({
   mode?: StepMode;
 }) {
   const [naming, setNaming] = useState(current.startsWith('duck-') ? '' : current);
+  const [dropped, setDropped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function save() {
     const wanted = naming.trim();
     if (!wanted || wanted === current) return onDone(current);
+    if (!isGoodName(wanted)) return setDropped(true);
     setBusy(true);
     setError(null);
     try {
@@ -715,12 +718,20 @@ export function NameStep({
       </p>
       <input
         value={naming}
-        maxLength={40}
+        maxLength={NAME_MAX}
         placeholder={current}
         autoFocus
-        onChange={(e) => setNaming(e.target.value)}
+        autoCapitalize="words"
+        autoCorrect="off"
+        spellCheck={false}
+        onChange={(e) => {
+          const cleaned = cleanName(e.target.value);
+          setNaming(cleaned.name);
+          setDropped(cleaned.dropped);
+        }}
         onKeyDown={(e) => e.key === 'Enter' && void save()}
       />
+      <p className={dropped ? 'sub error' : 'sub'}>{NAME_RULE}</p>
       {error && <ErrorNote text={error} />}
       <button className="primary" disabled={busy} onClick={() => void save()}>
         {busy
