@@ -16,6 +16,11 @@
  *
  * The drop box's README and `examples/sample-report.json` describe the shape;
  * bump `version` if a field changes meaning.
+ *
+ * **What is in here is declared in three places**: the privacy manifest
+ * (`src-tauri/PrivacyInfo.xcprivacy`), the App Privacy label in App Store
+ * Connect, and section XI of Pollen's data protection charter. A field that
+ * adds a new kind of data changes all three.
  */
 
 import { getVersion } from '@tauri-apps/api/app';

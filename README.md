@@ -73,6 +73,13 @@ alpha channel) and shrinks the Android foreground into the adaptive icon's safe
 zone (launchers crop it to a circle). The init scripts copy `icons/ios/` and
 `icons/android/` into the generated projects.
 
+**The privacy manifest** is `src-tauri/PrivacyInfo.xcprivacy`, and
+`scripts/ios-init.sh` adds it to the app's resources. It declares the data in
+the Get help report, and must say the same thing as the App Privacy label in
+App Store Connect and section XI of Pollen's
+[data protection charter](https://pollen-robotics.com/personal-data-protection-charter/).
+A change to what the report sends changes all three.
+
 **iOS 27 needs the scene manifest in `Info.ios.plist`.** Built with the iOS 27
 SDK, an app that has not adopted the scene lifecycle is stopped by UIKit as it
 launches. `tao` implements scenes but only registers its delegate when the
