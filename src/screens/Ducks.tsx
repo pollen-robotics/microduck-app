@@ -16,6 +16,10 @@
  *
  * No robot is opened without a tap, even when there is only one. Opening by
  * itself is fine for somebody with one duck and wrong for anybody with two.
+ *
+ * **Get help is here too**, because this is where somebody whose duck will
+ * not connect is stuck: on a card that is not found or would not open, and at
+ * the bottom for the rest (`Help.tsx` tries once, then says why).
  */
 
 import { useEffect, useState } from 'react';
@@ -42,6 +46,8 @@ type Props = {
   onOpened: (robot: Remembered) => void;
   /** Set up a new robot — the one tapped in the banner, if any. */
   onSetUp: (robot?: Advertised) => void;
+  /** Get help about this duck, or about none in particular. */
+  onHelp: (robot: Remembered | null) => void;
 };
 
 /** The last sweep, kept across visits so coming back to this screen shows
@@ -52,7 +58,7 @@ let lastSweep: Nearby | null = null;
 /** A stable key for a robot that may have no serial. */
 const keyOf = (r: Remembered) => r.serial ?? r.address;
 
-export default function Ducks({ onOpened, onSetUp }: Props) {
+export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
   const [known, setKnown] = useState<Remembered[]>(lastSweep?.known.map((s) => s.robot) ?? []);
   const [nearby, setNearbyState] = useState<Nearby | null>(lastSweep);
   const setNearby = (next: Nearby | null | ((was: Nearby | null) => Nearby | null)) =>
@@ -199,6 +205,11 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
                     </button>
                   )}
                   {failed?.key === key && <ErrorNote text={failed.why} />}
+                  {(failed?.key === key || state === 'away') && !editing && (
+                    <button className="link" onClick={() => onHelp(sighting.robot)}>
+                      Get help
+                    </button>
+                  )}
                   {asking?.key === key && !editing && (
                     <PinForm
                       name={sighting.robot.name || 'this duck'}
@@ -234,6 +245,9 @@ export default function Ducks({ onOpened, onSetUp }: Props) {
         </button>
         <button className="quiet" onClick={() => onSetUp()}>
           ＋ Set up a new duck
+        </button>
+        <button className="quiet" onClick={() => onHelp(known.length === 1 ? known[0] : null)}>
+          Get help
         </button>
       </div>
     </>

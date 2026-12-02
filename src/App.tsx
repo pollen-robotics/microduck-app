@@ -41,7 +41,7 @@ import {
   type LinkState,
 } from './robot/api';
 import { usePhotoWatch, type PhotoWatch } from './robot/photos';
-import { MOCK, MOCK_PAGE } from './devmock';
+import { MOCK, MOCK_PAGE, MOCK_REACH } from './devmock';
 import './App.css';
 
 /** **A robot opens on its home screen: things to make it do.** How it is
@@ -78,6 +78,8 @@ type View =
   | { at: 'starting' }
   | { at: 'ducks' }
   | { at: 'setup'; preselect?: Advertised; canLeave: boolean }
+  /** Get help from My ducks, about a duck that would not open, or none. */
+  | { at: 'help'; address: string | null }
   | { at: 'robot'; robot: Chosen };
 
 export default function App() {
@@ -90,7 +92,7 @@ export default function App() {
    *  settings, and each wants its own way back. */
   const [trail, setTrail] = useState<Page[]>([]);
   /** The mode the camera screen switches on when it opens. */
-  const [link, setLink] = useState<LinkState>(MOCK ? 'up' : 'down');
+  const [link, setLink] = useState<LinkState>(MOCK && !MOCK_REACH ? 'up' : 'down');
   /** The photo the gallery opens on, when it was reached from the banner. */
   const [photoToOpen, setPhotoToOpen] = useState<string | undefined>();
   // Before any early return: a hook is called on every render or on none.
@@ -146,7 +148,27 @@ export default function App() {
         <Ducks
           onOpened={opened}
           onSetUp={(preselect) => setView({ at: 'setup', preselect, canLeave: true })}
+          onHelp={(robot) => setView({ at: 'help', address: robot?.address ?? null })}
         />
+      </main>
+    );
+
+  if (view.at === 'help')
+    return (
+      <main>
+        <div className="robot-top">
+          <button className="quiet back" onClick={() => setView({ at: 'ducks' })}>
+            ← My ducks
+          </button>
+        </div>
+        <Fallback onBack={() => setView({ at: 'ducks' })}>
+          <Help
+            address={view.address}
+            link={link}
+            inRobot={false}
+            onDone={() => setView({ at: 'ducks' })}
+          />
+        </Fallback>
       </main>
     );
 
@@ -241,7 +263,7 @@ export default function App() {
       <main>
         {top}
         <Fallback onBack={back}>
-          <Help />
+          <Help address={robot.address} link={link} inRobot />
         </Fallback>
       </main>
     );
