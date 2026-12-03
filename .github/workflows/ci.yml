@@ -12,7 +12,8 @@ name: ci
 
 # **And on a published release**, which is not a third kind of push but the
 # same checks run against the thing being handed out. It is also what puts the
-# APK on the release — see the step at the bottom of the `android` job. iOS is
+# APK on the release — see the step at the bottom of the `android` job — and the
+# signed AAB for Play, which is the `android-play` job. iOS is
 # `testflight.yml`'s, which the same event starts.
 on:
   push:
@@ -20,6 +21,9 @@ on:
   pull_request:
   release:
     types: [published]
+  # By hand, for the Play AAB without a release: `gh workflow run ci.yml`
+  # (`--ref <branch>` for another branch). See the `android-play` job.
+  workflow_dispatch:
 
 # Warnings are errors, the same as the daemon repo. The alternative is a lint
 # nobody reads and a clippy run that means nothing.
@@ -194,3 +198,129 @@ jobs:
           cp "$found" "$named"
           gh release upload "$GITHUB_REF_NAME" "$named" --clobber
           echo "attached $named to $GITHUB_REF_NAME"
+
+  # **The build that can go to Play**: a release AAB signed with the upload key
+  # (see KEY_ROTATION.md), attached to the release. Nothing is sent to Google
+  # from here — uploading it in the Play Console stays a decision somebody
+  # makes, and the first upload of an app has to be manual anyway.
+  #
+  # Its own job rather than more steps in `android`: a release target directory
+  # next to the debug one is what filled that runner's disk before, and here
+  # the two builds run side by side instead of one after the other.
+  #
+  # **Skipped, not failed, while there is no key.** Until the four
+  # `ANDROID_*` secrets exist a release still gets its debug APK and its iOS
+  # build; this job says why there is no AAB and stops.
+  #
+  # **Run by hand it keeps the AAB as an artifact instead**, which is how to
+  # check the secrets work, and how to get a build for the Play Console's
+  # first, manual upload without bumping the version to publish a release.
+  android-play:
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is there an upload key
+        id: key
+        env:
+          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+        run: |
+          if [ -z "$ANDROID_UPLOAD_KEYSTORE" ]; then
+            echo "::warning::no ANDROID_UPLOAD_KEYSTORE secret, so no Play AAB for this release — see KEY_ROTATION.md"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.present == 'true'
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.key.outputs.present == 'true'
+        with:
+          targets: aarch64-linux-android
+
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Find the NDK
+        if: steps.key.outputs.present == 'true'
+        run: |
+          NDK_ROOT=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          echo "NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+
+      - if: steps.key.outputs.present == 'true'
+        run: npm ci
+
+      - if: steps.key.outputs.present == 'true'
+        run: ./scripts/android-init.sh
+
+      # The keystore lives on the runner for this job only, outside the
+      # checkout so nothing can pick it up as a file to upload.
+      - name: Write the upload keystore
+        if: steps.key.outputs.present == 'true'
+        env:
+          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+        run: |
+          echo "$ANDROID_UPLOAD_KEYSTORE" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+
+      - name: Build the signed AAB
+        if: steps.key.outputs.present == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: npm run tauri android build -- --aab --target aarch64
+
+      # An unsigned AAB builds without complaint and is only refused at the
+      # Play Console, so the signature is checked here, where it is cheap.
+      - name: Check the AAB is signed
+        if: steps.key.outputs.present == 'true'
+        run: |
+          out=src-tauri/gen/android/app/build/outputs/bundle
+          found=$(find "$out" -name '*.aab')
+          count=$(printf '%s\n' "$found" | grep -c . || true)
+          if [ "$count" != "1" ]; then
+            echo "::error::expected one AAB under $out, found $count"
+            printf '%s\n' "$found"
+            exit 1
+          fi
+          if ! jarsigner -verify "$found" | grep -q 'jar verified'; then
+            echo "::error::$found is not signed — check the ANDROID_* secrets"
+            exit 1
+          fi
+          # Named after the release when there is one; by hand there is no
+          # tag, so after the version the app declares and the commit.
+          if [ "$GITHUB_EVENT_NAME" = release ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(node -p "require('./src-tauri/tauri.conf.json').version")-${GITHUB_SHA::7}"
+          fi
+          named="microduck-$version-arm64.aab"
+          cp "$found" "$named"
+          echo "AAB=$named" >> "$GITHUB_ENV"
+          echo "signed: $named"
+
+      - name: Attach the AAB to the release
+        if: steps.key.outputs.present == 'true' && github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" "$AAB" --clobber
+          echo "attached $AAB to $GITHUB_REF_NAME"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.present == 'true' && github.event_name == 'workflow_dispatch'
+        with:
+          name: microduck-play-aab
+          path: microduck-*-arm64.aab
+          if-no-files-found: error

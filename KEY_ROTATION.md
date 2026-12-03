@@ -16,14 +16,14 @@ microduck-app is a phone app, and that decides the whole list.
   outside the App Store. There is a Developer ID Application certificate in
   the Pollen keychain and it has nothing to do with this repo.
 - **No Windows certificate.** There is no Windows build.
-- **Android is signed by nobody in particular.** The APK CI uploads is
-  debug-signed with the keystore Gradle generates on the runner, which is why
-  it installs from a file and why it can never go to Play. That is the trade
-  the Android job's comment already states; if Play ever comes up, a release
-  keystore becomes a seventh secret and this file grows a section.
+- **The Android APK is signed by nobody in particular.** The one CI uploads
+  on every push is debug-signed with the keystore Gradle generates on the
+  runner, which is why it installs from a file and why it can never go to
+  Play. The AAB for Play is signed with the upload key — see
+  [Android: the upload key](#android-the-upload-key).
 
-So: one certificate, one provisioning profile, one API key, and the six
-secrets that carry them.
+So for iOS: one certificate, one provisioning profile, one API key, and the six
+secrets that carry them. Android adds one keystore and four secrets.
 
 ## The inventory
 
@@ -241,6 +241,127 @@ The build is the test. It signs with `IOS_CERTIFICATE` against
 green run has exercised every secret in this file. A red one names which:
 signing fails in **Build and sign**, credentials fail in **Upload to App Store
 Connect**, and the IPA is kept as an artefact either way.
+
+## Android: the upload key
+
+**Two keys, and only one of them is ours.** With Play App Signing, Google
+generates and keeps the *app signing key* — the one phones check, which can
+never change. We hold the *upload key*, which only proves to Google that an
+upload came from us. Lose it or leak it and the Play Console resets it; nothing
+installed on a phone notices. That is why this is the least frightening key in
+this file, and why there is no reason to keep it anywhere but CI and one backup.
+
+| secret | what it is |
+|---|---|
+| `ANDROID_UPLOAD_KEYSTORE` | the upload keystore (`.jks`), base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | its password |
+| `ANDROID_KEY_ALIAS` | the key's alias inside it — `upload` below |
+| `ANDROID_KEY_PASSWORD` | the key's own password; the same as the keystore's for a PKCS12 keystore, which is what keytool makes |
+
+`scripts/android-init.sh` wires Gradle to read these (as `ANDROID_KEYSTORE_PATH`
+and the rest) for release builds only. CI's `android-play` job builds the AAB
+on a published release, checks it is signed and attaches it to the release.
+While `ANDROID_UPLOAD_KEYSTORE` is unset that job warns and does nothing.
+
+### Creating it
+
+Generate the password first, because keytool asks for it and nothing saves it
+for you:
+
+```bash
+openssl rand -base64 18
+```
+
+```bash
+keytool -genkeypair -v -keystore microduck-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Pollen Robotics, O=Pollen Robotics, C=FR"
+```
+
+Give it the same password twice when asked. Then check it opens and note the
+certificate's fingerprint, which is what the Play Console shows for the upload
+key and how you will recognise this one later:
+
+```bash
+keytool -list -v -keystore microduck-upload.jks -alias upload | grep SHA256
+```
+
+**Back it up before anything else**: the `.jks` and its password in the team's
+password manager. GitHub secrets cannot be read back.
+
+```bash
+base64 -w0 microduck-upload.jks | gh secret set ANDROID_UPLOAD_KEYSTORE
+```
+
+(`base64 -i microduck-upload.jks` on macOS.)
+
+```bash
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+```bash
+gh secret set ANDROID_KEY_PASSWORD
+```
+
+```bash
+gh secret set ANDROID_KEY_ALIAS --body upload
+```
+
+```bash
+rm microduck-upload.jks
+```
+
+### The first upload registers it
+
+Nothing on Google's side knows this key until an AAB signed with it is uploaded.
+The first upload of an app has to be done by hand. Take the AAB off a release
+(`gh release download v0.9.3 --pattern '*.aab'`), or build one without a
+release by running the workflow by hand and downloading its artifact:
+
+```bash
+gh workflow run ci.yml --ref main
+```
+
+```bash
+gh run download --name microduck-play-aab
+```
+
+That run is also the check that the four secrets work. Then in the Play Console
+create the app, open **Testing → Internal testing → Create release**, accept
+Play App Signing with a Google-generated key, and drop the AAB in. From then on
+Play accepts only AABs signed with this upload key.
+
+The app's id on Play is `com.pollen_robotics.microduck`, underscore — Android
+does not allow `-` in a package name and Tauri replaces it. It is fixed forever
+at that first upload.
+
+### Rotating it
+
+Only when it is lost or leaked; it has no expiry worth planning around. Create a
+new keystore as above, then export its certificate:
+
+```bash
+keytool -export -rfc -keystore microduck-upload.jks -alias upload -file upload-certificate.pem
+```
+
+Play Console → the app → **Setup → App signing → Request upload key reset**,
+attach `upload-certificate.pem`. Google takes a day or two; replace the four
+secrets once it confirms, not before, or the next upload is refused.
+
+### Building one by hand
+
+```bash
+export ANDROID_KEYSTORE_PATH=/path/to/microduck-upload.jks ANDROID_KEYSTORE_PASSWORD=… ANDROID_KEY_ALIAS=upload
+```
+
+```bash
+./scripts/android-init.sh && npm run tauri android build -- --aab --target aarch64
+```
+
+```bash
+jarsigner -verify src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab
+```
+
+`jar verified.` is the answer you want; `jar is unsigned.` means the variables
+were not set when Gradle ran.
 
 ## Where this differs from the desktop app's procedure
 
