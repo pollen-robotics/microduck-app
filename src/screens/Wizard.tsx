@@ -82,7 +82,7 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
   }
 
   return (
-    <div className="wizard">
+    <div className={step === 'find' ? 'wizard with-foot' : 'wizard'}>
       <div className="wizard-top">
         {(step !== 'find' || onCancel) && step !== 'done' ? (
           <button className="quiet back" onClick={back}>
@@ -108,6 +108,11 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
             setStep('hello');
           }}
         />
+      )}
+      {step === 'find' && (
+        <div className="privacy-foot">
+          <PrivacyLink />
+        </div>
       )}
       {step === 'hello' && robot && (
         <Hello
@@ -372,10 +377,6 @@ function Find({
           Still nothing. Check it is switched on, and that it is not already in My ducks.
         </p>
       )}
-
-      <div className="privacy-foot">
-        <PrivacyLink />
-      </div>
     </>
   );
 }

@@ -3995,13 +3995,44 @@ button.land-key.word {
   margin-top: 10px;
 }
 
-/* The privacy policy link (PrivacyLink.tsx): quiet, and last on the screen. */
+/* The privacy policy (PrivacyLink.tsx). */
+
+/* At the foot of the first setup screen: at the bottom of the screen while the
+   step is short, after its content once the list of ducks is long. The wizard
+   is at least a screen tall and keeps room at its bottom for the link. */
+.wizard.with-foot {
+  position: relative;
+  box-sizing: border-box;
+  min-height: calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 52px);
+  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 52px);
+  padding-bottom: 48px;
+}
+
+.privacy-foot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  text-align: center;
+}
+
 button.link.privacy-link {
   color: var(--dim);
   font-size: 11px;
 }
 
-.privacy-foot {
-  margin-top: 32px;
-  text-align: center;
+/* Inside a sentence: looks like the words around it, underlined. */
+button.inline-link {
+  display: inline;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
