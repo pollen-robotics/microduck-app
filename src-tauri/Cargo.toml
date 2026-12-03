@@ -69,7 +69,9 @@ serde_json = "1"
 duck-ipc-proto = { git = "https://github.com/pollen-robotics/microduck" }
 # A photo comes from the duck base64 in a JSON line, and goes to the webview as a `data:` URL.
 base64 = "0.22"
-duck-ble = { git = "https://github.com/pollen-robotics/microduck", rev = "6ca1d79" }
+# Test pin: `advertise-first-name` (microduck PR 641), for `first_name_in` and the joined
+# twin field macOS reports. Re-pin to the merge commit on `main` before this ships.
+duck-ble = { git = "https://github.com/pollen-robotics/microduck", rev = "9e69a85c" }
 duck-auth = { git = "https://github.com/pollen-robotics/microduck", rev = "d915e1f" }
 
 # BLE central. Wraps `btleplug` and — the reason to use it rather than

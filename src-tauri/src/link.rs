@@ -71,6 +71,39 @@ static ECHOES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// construction — an echo takes no connections.
 static REACHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// `(advertised name, first name)` for every robot whose extended twin carried
+/// its first name, in any sweep this process made.
+///
+/// Kept across sweeps because only the twin carries it, and a sweep can end
+/// before the twin is heard: on a Mac it arrives 3 to 10 s into a scan, and a
+/// sweep is four. By advertised name, so the legacy advertisement — a device of
+/// its own on Android — gets it too.
+static FIRST_NAMES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// Note the first names this sweep heard, and lend them to every sighting of
+/// the same advertised name that did not carry one.
+fn with_first_names(mut seen: Vec<Advertised>) -> Vec<Advertised> {
+    let mut known = FIRST_NAMES.lock().unwrap();
+    for d in seen.iter().filter(|d| !d.name.is_empty()) {
+        let Some(first) = &d.first_name else { continue };
+        match known.iter_mut().find(|(name, _)| *name == d.name) {
+            Some((_, held)) if held == first => {}
+            Some((_, held)) => *held = first.clone(),
+            None => {
+                tracing::info!(name = %d.name, first_name = %first, "first name heard");
+                known.push((d.name.clone(), first.clone()));
+            }
+        }
+    }
+    for d in seen.iter_mut().filter(|d| d.first_name.is_none()) {
+        d.first_name = known
+            .iter()
+            .find(|(name, _)| *name == d.name)
+            .map(|(_, first)| first.clone());
+    }
+    seen
+}
+
 /// Note that a link to `address` opened.
 pub fn reached(address: &str) {
     let mut reached = REACHED.lock().unwrap();
@@ -168,6 +201,10 @@ pub struct Advertised {
     /// release from before the field existed", belongs to robots this app
     /// refuses anyway.
     pub ipv4: Option<String>,
+    /// The name on the robot's label — the id in its setup code — when its
+    /// extended twin carried one, in this sweep or an earlier one. Differs from
+    /// `name` once the robot has been renamed.
+    pub first_name: Option<String>,
     /// Whether this computer is connected to it right now. Needed to tell a
     /// robot from its own echo: while a central is connected, `btd` switches
     /// to an advertisement that does not take connections, which macOS lists
@@ -193,6 +230,7 @@ impl Advertised {
             serves_us: dev.services.contains(&SERVICE_UUID),
             bonded: dev.is_bonded,
             ipv4,
+            first_name: adv::first_name_in(&dev.service_data),
             connected: dev.is_connected,
         }
     }
@@ -239,11 +277,14 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
         devices = batch;
     }
 
-    let mut seen = without_echoes(devices.iter().map(Advertised::from).collect());
+    let mut seen = with_first_names(without_echoes(
+        devices.iter().map(Advertised::from).collect(),
+    ));
     for d in seen.iter().filter(|d| d.plausible()) {
         tracing::debug!(
             address = %d.address, name = %d.name, connected = d.connected,
-            ipv4 = ?d.ipv4, rssi = ?d.rssi, "heard"
+            ipv4 = ?d.ipv4, first_name = ?d.first_name, extended = d.extended,
+            rssi = ?d.rssi, "heard"
         );
     }
     // RSSI is a sort key and never identity — signal through a body or a table
@@ -436,6 +477,26 @@ fn spawn_reassembler(
 mod tests {
     use super::*;
 
+    /// A first name heard in one sweep names the robot in a later sweep that
+    /// missed its twin, and on its legacy sighting in the same sweep.
+    #[test]
+    fn a_first_name_outlives_the_sweep_that_heard_it() {
+        let sighting = |address: &str, first: Option<&str>| Advertised {
+            name: "first-name-test".into(),
+            first_name: first.map(str::to_owned),
+            ..heard(address, false)
+        };
+        let one = with_first_names(vec![
+            sighting("twin", Some("duck-7bf7")),
+            sighting("legacy", None),
+        ]);
+        assert!(one
+            .iter()
+            .all(|d| d.first_name.as_deref() == Some("duck-7bf7")));
+        let later = with_first_names(vec![sighting("legacy", None)]);
+        assert_eq!(later[0].first_name.as_deref(), Some("duck-7bf7"));
+    }
+
     fn heard(address: &str, connected: bool) -> Advertised {
         Advertised {
             busy: false,
@@ -446,6 +507,7 @@ mod tests {
             serves_us: true,
             bonded: false,
             ipv4: None,
+            first_name: None,
             connected,
         }
     }

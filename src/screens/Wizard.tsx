@@ -192,7 +192,11 @@ function Find({
   const [scanning, setScanning] = useState(false);
   const [scanAvailable, setScanAvailable] = useState(false);
   const target = scanned ? setupCodeRobot(scanned) : null;
-  const match = target ? fresh?.find((seen) => seen.name === target) : undefined;
+  // By the name it advertises, or — renamed since its label was printed — by
+  // the first name its extended advertisement carries.
+  const match = target
+    ? fresh?.find((seen) => seen.name === target || seen.first_name === target)
+    : undefined;
 
   useEffect(() => {
     void canScan()
@@ -336,6 +340,9 @@ function Find({
                     <DuckMark />
                     <span className="duck-card-text">
                       <span className="row-main">{seen.name}</span>
+                      {seen.first_name && seen.first_name !== seen.name && (
+                        <span className="row-sub">label: {seen.first_name}</span>
+                      )}
                       <span className="row-sub">
                         {connecting === seen.address
                           ? 'connecting…'
