@@ -127,7 +127,7 @@ export default function Home({
   onDrive,
   onSoftware,
   onJoinWifi,
-  onCards: _onCards,
+  onCards,
 }: {
   address: string;
   name: string;
@@ -139,8 +139,8 @@ export default function Home({
   onDrive: () => void;
   onSoftware: () => void;
   onJoinWifi: () => void;
-  /** NFC cards. Not wired yet: the tile is there, the tap does nothing. */
-  onCards?: () => void;
+  /** NFC cards (`Cards.tsx`). */
+  onCards: () => void;
 }) {
   const [health, setHealth] = useState<Health | null>(null);
   const [policies, setPolicies] = useState<Policies | null>(null);
@@ -626,8 +626,7 @@ export default function Home({
       {error && <ErrorNote text={error} />}
 
       <div className="home-foot">
-        {/* Not wired yet: the cards pages are still in `Cards.tsx`. */}
-        <button className="foot-tile" onClick={() => {}}>
+        <button className="foot-tile" onClick={onCards}>
           <span className="foot-what">NFC tools</span>
           <span className="foot-sub">read, write, set up</span>
         </button>
