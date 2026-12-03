@@ -312,8 +312,19 @@ rm microduck-upload.jks
 ### The first upload registers it
 
 Nothing on Google's side knows this key until an AAB signed with it is uploaded.
-The first upload of an app has to be done by hand: take the AAB off a release
-(`gh release download v0.9.3 --pattern '*.aab'`), and in the Play Console
+The first upload of an app has to be done by hand. Take the AAB off a release
+(`gh release download v0.9.3 --pattern '*.aab'`), or build one without a
+release by running the workflow by hand and downloading its artifact:
+
+```bash
+gh workflow run ci.yml --ref main
+```
+
+```bash
+gh run download --name microduck-play-aab
+```
+
+That run is also the check that the four secrets work. Then in the Play Console
 create the app, open **Testing → Internal testing → Create release**, accept
 Play App Signing with a Google-generated key, and drop the AAB in. From then on
 Play accepts only AABs signed with this upload key.
