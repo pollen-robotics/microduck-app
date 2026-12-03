@@ -185,10 +185,18 @@ rather than after `tauri.conf.json`, because keeping those two in step is
 
 `-debug` stays in the filename because it is true and because of what it costs
 later: a debug-signed APK cannot go to Play, and cannot be upgraded in place by
-a differently-signed build. The day this repo gets a release key, testers
-uninstall first. Debug-signed is still the right trade for "try this and tell me
-what breaks" — a release key is a decision to make when there is something to
-release, not a secret to add now.
+a differently-signed build. A tester moving from the APK to the Play build
+uninstalls first. Debug-signed is still the right trade for "try this and tell
+me what breaks".
+
+**For Play, a release also gets an AAB**, `microduck-<version>-arm64.aab`,
+signed with the upload key once its secrets exist — how to make that key,
+what Google does with it and how to replace it is in
+[`KEY_ROTATION.md`](KEY_ROTATION.md#android-the-upload-key). CI only builds and
+attaches it; uploading it in the Play Console is done by hand. A release build
+has to be tried on a phone before it goes anywhere: it is minified by R8 and
+checked more strictly than the debug one, so "the APK works" says nothing about
+it.
 
 arm64 only, which is every Android phone since about 2017 — and `minSdkVersion`
 is 26, from the same year, so the other ABIs would be weight nobody installs.
@@ -210,8 +218,11 @@ written from a template every time, so anything edited inside
 to be there is easy to miss, because its absence is not a build failure. Android
 has blocked plaintext HTTP since API 28, and `mediad` signals over `ws://` on an
 address that cannot have a certificate, so without the patch the drive screen
-fails with a WebSocket error and no other clue. The script applies it and is
-safe to re-run.
+fails with a WebSocket error and no other clue — and the template permits it in
+debug builds only, so the debug APK working proves nothing about the Play
+build. The script also wires release signing and lifts the plugins' compileSdk
+to the 36 Tauri now requires, both of which only a release build trips over. It
+is safe to re-run.
 
 The BLE permissions need nothing: `tauri-plugin-blec` declares them in its own
 manifest and Android's merger folds them in. It does set the floor, though —

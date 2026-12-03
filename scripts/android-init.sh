@@ -31,7 +31,16 @@ fi
 # write that would still work.
 #
 # Without it the drive screen fails with a WebSocket error and no other clue.
-if grep -q 'usesCleartextTraffic' "$MANIFEST"; then
+#
+# The template already carries the attribute, but as a placeholder that its
+# Gradle file sets to "true" for debug and "false" for release. Seeing the
+# attribute is therefore not the same as cleartext being permitted: a debug APK
+# would work and the Play build would not, so the placeholder is replaced with a
+# literal for every build type.
+if grep -q 'usesCleartextTraffic="${usesCleartextTraffic}"' "$MANIFEST"; then
+  sed -i.bak 's/usesCleartextTraffic="${usesCleartextTraffic}"/usesCleartextTraffic="true"/' "$MANIFEST" && rm -f "$MANIFEST.bak"
+  echo "patched $MANIFEST to permit cleartext in every build type, release included"
+elif grep -q 'usesCleartextTraffic' "$MANIFEST"; then
   echo "cleartext already permitted"
 else
   # The BLE permissions need no patch: `tauri-plugin-blec` declares
@@ -82,6 +91,89 @@ if count != 1:
 open(path, "w").write(patched)
 PY2
   echo "patched $MANIFEST to disable Auto Backup"
+fi
+
+# **Release signing, from the environment.**
+#
+# Play takes only an AAB signed with the app's upload key (see
+# KEY_ROTATION.md). The key is never in this repo: Gradle reads where it is and
+# its passwords from these variables, which CI fills from secrets and a person
+# sets by hand for a local release build:
+#
+#   ANDROID_KEYSTORE_PATH      the upload keystore (.jks)
+#   ANDROID_KEYSTORE_PASSWORD  its password
+#   ANDROID_KEY_ALIAS          the key's alias inside it
+#   ANDROID_KEY_PASSWORD       optional; defaults to the keystore's, which is
+#                              what keytool's PKCS12 keystores use anyway
+#
+# Unset, a release build still builds and comes out unsigned, which Play
+# refuses at upload. Debug builds are untouched: they keep Gradle's own debug
+# key, as the APK CI hands to testers always has.
+GRADLE=src-tauri/gen/android/app/build.gradle.kts
+if grep -q 'ANDROID_KEYSTORE_PATH' "$GRADLE"; then
+  echo "release signing already wired"
+else
+  python3 - "$GRADLE" <<'PY3'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+
+signing = '''    signingConfigs {
+        create("release") {
+            System.getenv("ANDROID_KEYSTORE_PATH")?.let { keystore ->
+                storeFile = file(keystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: storePassword
+            }
+        }
+    }
+    buildTypes {'''
+use = '''getByName("release") {
+            if (System.getenv("ANDROID_KEYSTORE_PATH") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }'''
+
+for old, new in (('    buildTypes {', signing), ('getByName("release") {', use)):
+    if text.count(old) != 1:
+        sys.exit(f"expected exactly one {old!r} in {path}; the template has changed")
+    text = text.replace(old, new)
+open(path, "w").write(text)
+PY3
+  echo "patched $GRADLE to sign release builds from ANDROID_KEYSTORE_*"
+fi
+
+# **A compileSdk floor for the plugins' Android libraries.**
+#
+# `tauri-android` requires everything that depends on it to compile against API
+# 36 or later, and two of the plugins say 34: `tauri-plugin-blec` (0.14, not
+# ours to edit) and `tauri-plugin-duck-bond`. A debug build never runs the check
+# that catches this; a release build does, so without the floor the AAB fails at
+# `checkReleaseAarMetadata`. compileSdk is only the API a library is compiled
+# against — minSdk, and so which phones can install the app, is unchanged.
+#
+# `finalizeDsl` runs after each plugin's own build script, which is what lets it
+# win over the `compileSdk = 34` written there.
+ROOT_GRADLE=src-tauri/gen/android/build.gradle.kts
+if grep -q 'compileSdk floor' "$ROOT_GRADLE"; then
+  echo "plugin compileSdk floor already set"
+else
+  cat >> "$ROOT_GRADLE" <<'KTS'
+
+// compileSdk floor for plugin libraries; added by scripts/android-init.sh.
+subprojects {
+    plugins.withId("com.android.library") {
+        extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExtension> {
+            finalizeDsl { android ->
+                if ((android.compileSdk ?: 0) < 36) {
+                    android.compileSdk = 36
+                }
+            }
+        }
+    }
+}
+KTS
+  echo "patched $ROOT_GRADLE to compile plugin libraries against API 36 or later"
 fi
 
 # **The app icon.**
