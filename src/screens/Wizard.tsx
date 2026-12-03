@@ -19,6 +19,7 @@
 import { useEffect, useState } from 'react';
 import Account from './Account';
 import PinForm from './PinForm';
+import PrivacyLink from './PrivacyLink';
 import Scanner from './Scanner';
 import {
   accessError,
@@ -371,6 +372,10 @@ function Find({
           Still nothing. Check it is switched on, and that it is not already in My ducks.
         </p>
       )}
+
+      <div className="privacy-foot">
+        <PrivacyLink />
+      </div>
     </>
   );
 }

@@ -35,6 +35,7 @@ import {
 import { adviceFor, causeOf, type PhoneSide } from '../robot/reach';
 import { buildReport, phoneOnlyReport, sendReport } from '../robot/report';
 import ErrorNote from './ErrorNote';
+import PrivacyLink from './PrivacyLink';
 
 type Props = {
   /** The duck this is about, by address; `null` from My ducks with none picked. */
@@ -219,6 +220,7 @@ export default function Help({ address, link, inRobot, onDone }: Props) {
         gamepads, its wifi network and address, and its recent logs. It does not hold your Hugging
         Face account. Only the Pollen Robotics team can read it.
       </p>
+      <PrivacyLink />
     </div>
   );
 }
