@@ -35,6 +35,7 @@ import {
 import { adviceFor, causeOf, type PhoneSide } from '../robot/reach';
 import { buildReport, phoneOnlyReport, sendReport } from '../robot/report';
 import ErrorNote from './ErrorNote';
+import { usePrivacyPolicy } from './PrivacyLink';
 
 type Props = {
   /** The duck this is about, by address; `null` from My ducks with none picked. */
@@ -62,6 +63,7 @@ const TRY_MS = 40_000;
 export default function Help({ address, link, inRobot, onDone }: Props) {
   const [note, setNote] = useState('');
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
+  const privacy = usePrivacyPolicy();
 
   const step = (what: string) => setPhase({ at: 'working', step: what });
 
@@ -217,8 +219,13 @@ export default function Help({ address, link, inRobot, onDone }: Props) {
       <p className="help-small">
         The report holds your duck’s name and serial, its health, its vet book, its policies and
         gamepads, its wifi network and address, and its recent logs. It does not hold your Hugging
-        Face account. Only the Pollen Robotics team can read it.
+        Face account. Only the Pollen Robotics team can read it. See our{' '}
+        <button className="inline-link" onClick={privacy.open}>
+          privacy policy
+        </button>
+        .
       </p>
+      {privacy.error && <ErrorNote text={privacy.error} />}
     </div>
   );
 }

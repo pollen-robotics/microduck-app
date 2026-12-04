@@ -19,6 +19,7 @@
 import { useEffect, useState } from 'react';
 import Account from './Account';
 import PinForm from './PinForm';
+import PrivacyLink from './PrivacyLink';
 import Scanner from './Scanner';
 import {
   accessError,
@@ -81,7 +82,7 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
   }
 
   return (
-    <div className="wizard">
+    <div className={step === 'find' ? 'wizard with-foot' : 'wizard'}>
       <div className="wizard-top">
         {(step !== 'find' || onCancel) && step !== 'done' ? (
           <button className="quiet back" onClick={back}>
@@ -107,6 +108,11 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
             setStep('hello');
           }}
         />
+      )}
+      {step === 'find' && (
+        <div className="privacy-foot">
+          <PrivacyLink />
+        </div>
       )}
       {step === 'hello' && robot && (
         <Hello
