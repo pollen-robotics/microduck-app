@@ -176,6 +176,26 @@ KTS
   echo "patched $ROOT_GRADLE to compile plugin libraries against API 36 or later"
 fi
 
+# **Keep ML Kit whole under R8.**
+#
+# The QR scanner (`tauri-plugin-barcode-scanner`) reads frames with Google's
+# ML Kit, which finds its own internal components by reflection. R8 cannot see
+# that, so a minified release build loses them, and the first analysed frame
+# crashes the app with a NullPointerException inside
+# `com.google.android.gms.internal.mlkit_vision_common` (0.9.3 from Play,
+# 2026-12-04: the camera opened, then the app died). Debug builds are not
+# minified and never showed it. Any `*.pro` under `app/` is picked up by the
+# template's `proguardFiles(fileTree(...))`, so the rules go in a file of their own.
+RULES=src-tauri/gen/android/app/microduck-rules.pro
+cat > "$RULES" <<'PRO'
+# Written by scripts/android-init.sh; edit it there.
+# ML Kit (QR scanner) looks its components up by reflection.
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+PRO
+echo "wrote $RULES to keep ML Kit through R8"
+
 # **The app icon.**
 #
 # The template ships Tauri's own launcher icon. The real one lives in
