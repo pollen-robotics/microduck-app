@@ -7,6 +7,12 @@
  * opened without that tap — opening on its own is right for somebody with one
  * duck and wrong for anybody with two.
  *
+ * **Except coming back to a robot the app was killed on.** iOS ends a
+ * backgrounded app when it wants the memory; the person returning to it from
+ * the app switcher is resuming, not choosing, so it reopens the page they left
+ * (`robot/place.ts`). The session's serial check still refuses a different
+ * duck at that address.
+ *
  * The link banner is the visible half of `mobile-app.md` §4 — the session
  * reconnects and re-authenticates without being asked, and what a screen owes
  * the user is not a retry button but the knowledge that the app is doing
@@ -36,11 +42,13 @@ import Wizard from './screens/Wizard';
 import {
   knownRobots,
   onLinkState,
+  openKnown,
   systemInfo,
   type Advertised,
   type LinkState,
 } from './robot/api';
 import { usePhotoWatch, type PhotoWatch } from './robot/photos';
+import { forgetPlace, keepPlace, lastPlace } from './robot/place';
 import { MOCK, MOCK_PAGE, MOCK_REACH } from './devmock';
 import './App.css';
 
@@ -114,11 +122,44 @@ export default function App() {
   useEffect(() => {
     if (MOCK) return;
     void knownRobots()
-      .then((known) =>
-        setView(known.length === 0 ? { at: 'setup', canLeave: false } : { at: 'ducks' }),
-      )
+      .then(async (known) => {
+        if (known.length === 0) return setView({ at: 'setup', canLeave: false });
+        // Still known: it may have been forgotten from My ducks since.
+        const was = lastPlace();
+        const robot = was && known.find((r) => r.address === was.robot.address);
+        if (!was || !robot) return setView({ at: 'ducks' });
+        // Binds without connecting; the page's own calls connect, and the
+        // pill says so meanwhile.
+        try {
+          await openKnown(robot.address, robot.serial);
+        } catch {
+          return setView({ at: 'ducks' });
+        }
+        setPage(was.page as Page);
+        setTrail(was.trail as Page[]);
+        setView({ at: 'robot', robot: { name: robot.name || was.robot.name, address: robot.address } });
+      })
       .catch(() => setView({ at: 'setup', canLeave: false }));
   }, []);
+
+  // Remember where the person is, for the launch after iOS kills the app.
+  useEffect(() => {
+    if (MOCK || view.at === 'starting') return;
+    if (view.at === 'robot') keepPlace({ robot: view.robot, page, trail });
+    else forgetPlace();
+  }, [view, page, trail]);
+
+  // Back from the background, reconnect now rather than at the next call: iOS
+  // dropped the link, and a page that does not poll would sit on it.
+  const usingLink = view.at === 'robot' || (view.at === 'setup' && link === 'up');
+  useEffect(() => {
+    if (MOCK || !usingLink) return;
+    const shown = () => {
+      if (!document.hidden) void systemInfo().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', shown);
+    return () => document.removeEventListener('visibilitychange', shown);
+  }, [usingLink]);
 
   // Renew the secure BLE lease while someone is using this duck, including during a
   // long update or a quiet wizard step. A hidden/closed app must stop retaining it.
