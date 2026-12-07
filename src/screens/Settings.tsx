@@ -90,7 +90,7 @@ export function SettingsMenu({
       try {
         setTelemetryRead(await telemetryStatus());
       } catch {
-        // Before API v47: no switch to show.
+        // Before API v47, or a failed read: no switch until Settings is reopened.
         setTelemetryRead(null);
       }
     })();

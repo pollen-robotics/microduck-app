@@ -605,7 +605,8 @@ pub async fn set_volume(volume: u8, session: State<'_, Session>) -> Result<Volum
 }
 
 /// Whether the duck shares anonymous usage data. A robot older than API v47
-/// answers METHOD_NOT_FOUND, and the settings screen reads that as "no row".
+/// answers METHOD_NOT_FOUND; the settings screen hides the row on any failed
+/// read, as it does the volume's, and reopening Settings reads it again.
 #[tauri::command]
 pub async fn telemetry_status(session: State<'_, Session>) -> Result<TelemetryResult, String> {
     typed(session.call(&Call::TelemetryStatus).await?)
