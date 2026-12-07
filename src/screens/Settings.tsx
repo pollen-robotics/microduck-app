@@ -26,9 +26,11 @@
  * playing; this is where somebody fixing a duck looks.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import Account from './Account';
-import { NameStep, WifiStep } from './Wizard';
+import { ColourStep, NameStep, WifiStep } from './Wizard';
+import { CurrentColour } from './DuckMark';
+import { COLOUR_WORDS, type DuckKey } from '../robot/colours';
 import { setShowSing, showSing } from '../robot/prefs';
 import {
   accountStatus,
@@ -42,7 +44,7 @@ import {
   type Volume,
 } from '../robot/api';
 
-export type SettingsPage = 'wifi' | 'name' | 'account';
+export type SettingsPage = 'wifi' | 'name' | 'colour' | 'account';
 
 /** The pages the menu opens that are not setup steps. */
 export type MachineryPage = 'health' | 'software' | 'gamepad';
@@ -96,9 +98,11 @@ export function SettingsMenu({
     })();
   }, []);
 
+  const colour = useContext(CurrentColour);
   const rows: { page: SettingsPage; what: string; value: string | null }[] = [
     { page: 'wifi', what: 'Wifi', value: network },
     { page: 'name', what: 'Name', value: named },
+    { page: 'colour', what: 'Colour', value: colour ? COLOUR_WORDS[colour] : 'not said' },
     { page: 'account', what: 'Hugging Face account', value: owner },
   ];
 
@@ -274,11 +278,14 @@ function VolumeRow({ initial }: { initial: Volume }) {
 export function SettingsStep({
   page,
   current,
+  duck,
   onDone,
   onRenamed,
 }: {
   page: SettingsPage;
   current: string;
+  /** Which duck, for the colour kept on this phone. */
+  duck: DuckKey;
   onDone: () => void;
   onRenamed: (name: string) => void;
 }) {
@@ -294,6 +301,9 @@ export function SettingsStep({
             onDone();
           }}
         />
+      )}
+      {page === 'colour' && (
+        <ColourStep mode="settings" duck={duck} name={current} onDone={onDone} />
       )}
       {page === 'account' && (
         <>

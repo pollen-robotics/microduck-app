@@ -956,6 +956,49 @@ button.link.danger-text {
   -webkit-user-select: none;
 }
 
+/* The colour step (`Wizard.tsx`): the four heads, two by two. */
+.colour-picks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 8px 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.colour-picks button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 14px 10px 10px;
+  border: 2px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.colour-picks button.picked {
+  border-color: var(--paper);
+  box-shadow: 5px 5px 0 var(--orange);
+}
+
+.colour-picks img {
+  width: 100%;
+  aspect-ratio: 454 / 269;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* A coloured head (`robot/colours.ts`): fitted inside the shut head's box,
+   whatever its own shape, so a list of mixed colours lines up. */
+.duck.tinted img {
+  height: 100%;
+  object-fit: contain;
+}
+
 .duck.big {
   width: 176px;
   margin: 0 auto 18px;
@@ -992,6 +1035,18 @@ button.link.danger-text {
   display: block;
   margin-bottom: 12px;
   font-size: 16px;
+}
+
+/* The one new duck's head beside its line (`Ducks.tsx`). */
+.banner-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.banner-head .row-main {
+  margin: 0;
 }
 
 .banner button:not([class]) {

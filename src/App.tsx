@@ -40,6 +40,8 @@ import VetBook from './screens/VetBook';
 import Help from './screens/Help';
 import Status from './screens/Status';
 import Wizard from './screens/Wizard';
+import { CurrentColour } from './screens/DuckMark';
+import { duckColour } from './robot/colours';
 import {
   knownRobots,
   onLinkState,
@@ -92,8 +94,9 @@ const RECONNECT_WAIT_MS = 5_000;
 const notThisWay = (e: unknown) =>
   isPinError(e) || String(e).startsWith('This is a different robot');
 
-/** Whichever robot the app is pointed at, however it got there. */
-type Chosen = { name: string; address: string };
+/** Whichever robot the app is pointed at, however it got there. The serial,
+ *  where known, is what its colour is kept under (`robot/colours.ts`). */
+type Chosen = { name: string; address: string; serial?: string | null };
 
 type View =
   | { at: 'starting' }
@@ -155,7 +158,10 @@ export default function App() {
         setPage(was.page as Page);
         setTrail(was.trail as Page[]);
         resumed.current = true;
-        setView({ at: 'robot', robot: { name: robot.name || was.robot.name, address: robot.address } });
+        setView({
+          at: 'robot',
+          robot: { name: robot.name || was.robot.name, address: robot.address, serial: robot.serial },
+        });
       })
       .catch(() => setView({ at: 'setup', canLeave: false }));
   }, []);
@@ -247,7 +253,9 @@ export default function App() {
     setPhotoToOpen(undefined);
     setPage('home');
     setTrail([]);
-    setView({ at: 'robot', robot });
+    // Only what a Chosen is: My ducks hands over the whole remembered robot,
+    // PIN included, and this is kept in browser storage (`keepPlace`).
+    setView({ at: 'robot', robot: { name: robot.name, address: robot.address, serial: robot.serial } });
   }
 
   if (view.at === 'starting') return <main />;
@@ -329,166 +337,175 @@ export default function App() {
 
   const arrival = <Arrival watch={photos} onSee={seePhotos} />;
 
-  if (page === 'drive')
-    return (
-      <main className="land">
-        <Fallback onBack={back}>
-          <Drive onBack={back} />
-        </Fallback>
-      </main>
-    );
+  // The duck's own colour, for every head drawn on its pages. Read on each
+  // render: it is a lookup in browser storage, and Settings changes it.
+  return (
+    <CurrentColour.Provider value={duckColour(robot)}>{robotPage()}</CurrentColour.Provider>
+  );
 
-  if (page === 'profile')
+  function robotPage() {
+    if (page === 'drive')
+      return (
+        <main className="land">
+          <Fallback onBack={back}>
+            <Drive onBack={back} />
+          </Fallback>
+        </main>
+      );
+
+    if (page === 'profile')
+      return (
+        <main>
+          {top}
+          <Fallback onBack={back}>
+            <Profile
+              name={robot.name || robot.address}
+              photos={photos}
+              onPhotos={() => seePhotos()}
+              onHealth={() => go('health')}
+              onVetbook={() => go('vetbook')}
+              onSettings={() => go('settings')}
+              onHelp={() => go('help')}
+            />
+          </Fallback>
+          {arrival}
+        </main>
+      );
+
+    if (page === 'vetbook')
+      return (
+        <main>
+          {top}
+          <Fallback onBack={back}>
+            <VetBook />
+          </Fallback>
+          {arrival}
+        </main>
+      );
+
+    if (page === 'help')
+      return (
+        <main>
+          {top}
+          <Fallback onBack={back}>
+            <Help address={robot.address} link={link} inRobot />
+          </Fallback>
+        </main>
+      );
+
+    if (page === 'settings')
+      return (
+        <main>
+          {top}
+          <Fallback onBack={back}>
+            <SettingsMenu onOpen={go} onGo={go} />
+          </Fallback>
+        </main>
+      );
+
+    if (page === 'wifi' || page === 'name' || page === 'colour' || page === 'account')
+      return (
+        <main>
+          {top}
+          <Fallback onBack={back}>
+            <SettingsStep
+              page={page}
+              current={robot.name}
+              duck={robot}
+              onDone={back}
+              onRenamed={(name) => setView({ at: 'robot', robot: { ...robot, name } })}
+            />
+          </Fallback>
+        </main>
+      );
+
+    if (page === 'photos')
+      return (
+        <main>
+          {top}
+          <h1>Photos</h1>
+          <Fallback onBack={back}>
+            {/* Keyed on the photo, so a second banner tap opens its own. */}
+            <Gallery key={photoToOpen ?? ''} watch={photos} open={photoToOpen} />
+          </Fallback>
+        </main>
+      );
+
+    if (page === 'cards' || page === 'cards-read' || page === 'cards-write' || page === 'cards-setup')
+      return (
+        <main>
+          {top}
+          <Fallback onBack={back}>
+            {page === 'cards' ? (
+              <CardsHome onOpen={(view) => go(`cards-${view}` as const)} />
+            ) : page === 'cards-read' ? (
+              <CardsRead />
+            ) : page === 'cards-write' ? (
+              <CardsWrite />
+            ) : (
+              <CardsSetup onDone={back} />
+            )}
+          </Fallback>
+          {arrival}
+        </main>
+      );
+
+    if (page === 'software' || page === 'gamepad')
+      return (
+        <main>
+          {top}
+          <Fallback onBack={back}>
+            {page === 'software' ? <Software /> : <Gamepad />}
+          </Fallback>
+          {arrival}
+        </main>
+      );
+
+    if (page === 'health')
+      return (
+        <main>
+          {top}
+          <h1>Health</h1>
+          <Fallback onBack={back}>
+            <Status
+              onSoftware={() => go('software')}
+              onGamepad={() => go('gamepad')}
+              onJoinWifi={() => go('wifi')}
+              photos={photos}
+              onPhotos={() => seePhotos()}
+            />
+          </Fallback>
+          {arrival}
+        </main>
+      );
+
     return (
       <main>
-        {top}
-        <Fallback onBack={back}>
-          <Profile
+        <div className="robot-top">
+          <button className="quiet back" onClick={() => setView({ at: 'ducks' })}>
+            ‹ my ducks
+          </button>
+          {/* Bluetooth, which everything on this page is sent over. Reconnects
+              on its own; this only says it is doing so. */}
+          {pill}
+        </div>
+        <Fallback onBack={() => setView({ at: 'ducks' })}>
+          <Home
+            address={robot.address}
             name={robot.name || robot.address}
             photos={photos}
-            onPhotos={() => seePhotos()}
             onHealth={() => go('health')}
-            onVetbook={() => go('vetbook')}
-            onSettings={() => go('settings')}
-            onHelp={() => go('help')}
-          />
-        </Fallback>
-        {arrival}
-      </main>
-    );
-
-  if (page === 'vetbook')
-    return (
-      <main>
-        {top}
-        <Fallback onBack={back}>
-          <VetBook />
-        </Fallback>
-        {arrival}
-      </main>
-    );
-
-  if (page === 'help')
-    return (
-      <main>
-        {top}
-        <Fallback onBack={back}>
-          <Help address={robot.address} link={link} inRobot />
-        </Fallback>
-      </main>
-    );
-
-  if (page === 'settings')
-    return (
-      <main>
-        {top}
-        <Fallback onBack={back}>
-          <SettingsMenu onOpen={go} onGo={go} />
-        </Fallback>
-      </main>
-    );
-
-  if (page === 'wifi' || page === 'name' || page === 'account')
-    return (
-      <main>
-        {top}
-        <Fallback onBack={back}>
-          <SettingsStep
-            page={page}
-            current={robot.name}
-            onDone={back}
-            onRenamed={(name) => setView({ at: 'robot', robot: { ...robot, name } })}
-          />
-        </Fallback>
-      </main>
-    );
-
-  if (page === 'photos')
-    return (
-      <main>
-        {top}
-        <h1>Photos</h1>
-        <Fallback onBack={back}>
-          {/* Keyed on the photo, so a second banner tap opens its own. */}
-          <Gallery key={photoToOpen ?? ''} watch={photos} open={photoToOpen} />
-        </Fallback>
-      </main>
-    );
-
-  if (page === 'cards' || page === 'cards-read' || page === 'cards-write' || page === 'cards-setup')
-    return (
-      <main>
-        {top}
-        <Fallback onBack={back}>
-          {page === 'cards' ? (
-            <CardsHome onOpen={(view) => go(`cards-${view}` as const)} />
-          ) : page === 'cards-read' ? (
-            <CardsRead />
-          ) : page === 'cards-write' ? (
-            <CardsWrite />
-          ) : (
-            <CardsSetup onDone={back} />
-          )}
-        </Fallback>
-        {arrival}
-      </main>
-    );
-
-  if (page === 'software' || page === 'gamepad')
-    return (
-      <main>
-        {top}
-        <Fallback onBack={back}>
-          {page === 'software' ? <Software /> : <Gamepad />}
-        </Fallback>
-        {arrival}
-      </main>
-    );
-
-  if (page === 'health')
-    return (
-      <main>
-        {top}
-        <h1>Health</h1>
-        <Fallback onBack={back}>
-          <Status
+            onProfile={() => go('profile')}
+            onDrive={() => go('drive')}
             onSoftware={() => go('software')}
-            onGamepad={() => go('gamepad')}
             onJoinWifi={() => go('wifi')}
-            photos={photos}
-            onPhotos={() => seePhotos()}
+            onCards={() => go('cards')}
           />
         </Fallback>
         {arrival}
       </main>
     );
-
-  return (
-    <main>
-      <div className="robot-top">
-        <button className="quiet back" onClick={() => setView({ at: 'ducks' })}>
-          ‹ my ducks
-        </button>
-        {/* Bluetooth, which everything on this page is sent over. Reconnects
-            on its own; this only says it is doing so. */}
-        {pill}
-      </div>
-      <Fallback onBack={() => setView({ at: 'ducks' })}>
-        <Home
-          address={robot.address}
-          name={robot.name || robot.address}
-          photos={photos}
-          onHealth={() => go('health')}
-          onProfile={() => go('profile')}
-          onDrive={() => go('drive')}
-          onSoftware={() => go('software')}
-          onJoinWifi={() => go('wifi')}
-          onCards={() => go('cards')}
-        />
-      </Fallback>
-      {arrival}
-    </main>
-  );
+  }
 }
 
 /** "Your duck took a photo", wherever the app is, while it is watching. */

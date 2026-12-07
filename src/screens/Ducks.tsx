@@ -40,6 +40,7 @@ import {
 } from '../robot/api';
 import ErrorNote from './ErrorNote';
 import DuckMark from './DuckMark';
+import { duckColour } from '../robot/colours';
 
 type Props = {
   /** A known robot has answered with its serial; open it. */
@@ -185,7 +186,7 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
                     disabled={editing || !here || opening !== null}
                     onClick={() => void open(sighting)}
                   >
-                    <DuckMark />
+                    <DuckMark colour={duckColour(sighting.robot)} />
                     <span className="duck-card-text">
                       <span className="row-main">{sighting.robot.name || 'a duck'}</span>
                       <span className="row-sub">
@@ -228,11 +229,15 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
 
       {fresh.length > 0 && !editing && (
         <div className="banner">
-          <p className="row-main">
-            {fresh.length === 1
-              ? `A new duck is nearby: ${fresh[0].name}`
-              : `${fresh.length} new ducks are nearby`}
-          </p>
+          <div className="banner-head">
+            {/* Its own colour if this phone knew it before, forgotten since. */}
+            {fresh.length === 1 && <DuckMark colour={duckColour(fresh[0])} />}
+            <p className="row-main">
+              {fresh.length === 1
+                ? `A new duck is nearby: ${fresh[0].name}`
+                : `${fresh.length} new ducks are nearby`}
+            </p>
+          </div>
           <button onClick={() => onSetUp(fresh.length === 1 ? fresh[0] : undefined)}>
             Set it up
           </button>
