@@ -116,6 +116,8 @@ export function installMock() {
     };
   }
 
+  let telemetry = true;
+
   mockIPC((cmd, args) => {
     const a = (args ?? {}) as Record<string, unknown>;
     switch (cmd) {
@@ -158,6 +160,11 @@ export function installMock() {
         return { account: null };
       case 'robot_volume':
         return { volume: 70, applies: true };
+      case 'telemetry_status':
+        return { enabled: telemetry, active: telemetry };
+      case 'set_telemetry':
+        telemetry = Boolean(a.enabled);
+        return { enabled: telemetry, active: telemetry };
       case 'os_apply':
         // A pretend install: downloading, then installing, then on the new build.
         update = { phase: 'downloading', progress: 0 };

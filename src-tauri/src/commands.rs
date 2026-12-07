@@ -16,7 +16,8 @@ use duck_ipc_proto::{
     PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
     SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
-    SoundTag, SystemInfoResult, VolumeParams, VolumeResult, MAX_LOG_LINES,
+    SoundTag, SystemInfoResult, TelemetryResult, TelemetrySetParams, VolumeParams, VolumeResult,
+    MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -599,6 +600,27 @@ pub async fn set_volume(volume: u8, session: State<'_, Session>) -> Result<Volum
     typed(
         session
             .call(&Call::RobotSetVolume(VolumeParams { volume }))
+            .await?,
+    )
+}
+
+/// Whether the duck shares anonymous usage data. A robot older than API v47
+/// answers METHOD_NOT_FOUND, and the settings screen reads that as "no row".
+#[tauri::command]
+pub async fn telemetry_status(session: State<'_, Session>) -> Result<TelemetryResult, String> {
+    typed(session.call(&Call::TelemetryStatus).await?)
+}
+
+/// The owner's switch: applies at once and survives reboots and updates. Off
+/// also deletes the robot's id and whatever it had not sent yet.
+#[tauri::command]
+pub async fn set_telemetry(
+    enabled: bool,
+    session: State<'_, Session>,
+) -> Result<TelemetryResult, String> {
+    typed(
+        session
+            .call(&Call::TelemetrySet(TelemetrySetParams { enabled }))
             .await?,
     )
 }

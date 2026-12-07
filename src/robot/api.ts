@@ -241,6 +241,20 @@ export const robotVolume = () => invoke<Volume>('robot_volume');
 /** Set it — heard at once, and kept. Resolves to the level as stored. */
 export const setVolume = (volume: number) => invoke<Volume>('set_volume', { volume });
 
+export type Telemetry = {
+  /** The owner's choice, as stored. */
+  enabled: boolean;
+  /** Whether anything is actually sent: false when the robot's environment
+   *  forces it off whatever the choice. */
+  active: boolean;
+};
+
+/** Whether the duck shares anonymous usage data. Rejects before API v47. */
+export const telemetryStatus = () => invoke<Telemetry>('telemetry_status');
+
+/** Turn it on or off, at once and for good. Off deletes the robot's id. */
+export const setTelemetry = (enabled: boolean) => invoke<Telemetry>('set_telemetry', { enabled });
+
 /** Restarts the robot. The link goes with it; the session reconnects when it
  *  comes back, the same as through an update. */
 export const systemReboot = () => invoke<unknown>('system_reboot');

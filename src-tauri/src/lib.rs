@@ -113,6 +113,8 @@ pub fn run() {
             commands::set_name,
             commands::robot_volume,
             commands::set_volume,
+            commands::telemetry_status,
+            commands::set_telemetry,
             commands::system_reboot,
             commands::robot_policies,
             commands::robot_vetbook,
