@@ -29,13 +29,19 @@ test('a colour is kept by serial, whatever the address', () => {
   items.clear();
   setDuckColour({ serial: 'S1', address: 'AA' }, 'sky');
   assert.equal(duckColour({ serial: 'S1', address: 'BB' }), 'sky');
-  assert.equal(duckColour({ serial: 'S2', address: 'AA' }), null);
+  assert.equal(duckColour({ serial: 'S2', address: 'CC' }), null);
 });
 
 test('a duck with no serial is kept by address', () => {
   items.clear();
   setDuckColour({ serial: null, address: 'AA' }, 'graphite');
   assert.equal(duckColour({ address: 'AA' }), 'graphite');
+});
+
+test('a duck heard nearby, with only its address, is found', () => {
+  items.clear();
+  setDuckColour({ serial: 'S1', address: 'AA' }, 'sky');
+  assert.equal(duckColour({ address: 'AA' }), 'sky');
 });
 
 test('a colour said before the serial was known is still found', () => {

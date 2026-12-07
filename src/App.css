@@ -1037,6 +1037,18 @@ button.link.danger-text {
   font-size: 16px;
 }
 
+/* The one new duck's head beside its line (`Ducks.tsx`). */
+.banner-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.banner-head .row-main {
+  margin: 0;
+}
+
 .banner button:not([class]) {
   background: var(--ink);
   color: var(--paper);

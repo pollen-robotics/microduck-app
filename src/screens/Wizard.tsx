@@ -290,7 +290,7 @@ function Find({
         <h1>Check it is yours</h1>
         <p className="sub">So only somebody with the duck in hand can set it up.</p>
         <div className="duck-card static">
-          <DuckMark />
+          <DuckMark colour={duckColour(asking)} />
           <span className="duck-card-text">
             <span className="row-main">{asking.name}</span>
           </span>
@@ -360,7 +360,7 @@ function Find({
                     disabled={connecting !== null}
                     onClick={() => (scanned ? void connect(seen, scanned) : setAsking(seen))}
                   >
-                    <DuckMark />
+                    <DuckMark colour={duckColour(seen)} />
                     <span className="duck-card-text">
                       <span className="row-main">{seen.name}</span>
                       <span className="row-sub">

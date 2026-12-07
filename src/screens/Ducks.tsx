@@ -229,11 +229,15 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
 
       {fresh.length > 0 && !editing && (
         <div className="banner">
-          <p className="row-main">
-            {fresh.length === 1
-              ? `A new duck is nearby: ${fresh[0].name}`
-              : `${fresh.length} new ducks are nearby`}
-          </p>
+          <div className="banner-head">
+            {/* Its own colour if this phone knew it before, forgotten since. */}
+            {fresh.length === 1 && <DuckMark colour={duckColour(fresh[0])} />}
+            <p className="row-main">
+              {fresh.length === 1
+                ? `A new duck is nearby: ${fresh[0].name}`
+                : `${fresh.length} new ducks are nearby`}
+            </p>
+          </div>
           <button onClick={() => onSetUp(fresh.length === 1 ? fresh[0] : undefined)}>
             Set it up
           </button>

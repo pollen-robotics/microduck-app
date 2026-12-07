@@ -3,9 +3,10 @@
  *
  * **Kept on this phone, not on the robot.** It only picks which head the app
  * draws, and the robot has no colour sensor to tell it otherwise. Browser
- * storage, keyed by the serial (the durable handle) or, where there is none,
- * the Bluetooth address. A duck never asked, or a phone whose data was
- * cleared, gets the original orange sticker.
+ * storage, under the serial (the durable handle) and the Bluetooth address
+ * both: a duck heard nearby but not yet known (forgotten, say, and back to be
+ * set up again) has only its address to be looked up by. A duck never asked,
+ * or a phone whose data was cleared, gets the original orange sticker.
  */
 
 export const COLOURS = ['cream', 'sky', 'lavender', 'graphite'] as const;
@@ -47,6 +48,7 @@ export function setDuckColour(duck: DuckKey, colour: DuckColour): void {
   try {
     const all = read();
     all[keyOf(duck)] = colour;
+    all[duck.address] = colour;
     localStorage.setItem(KEY, JSON.stringify(all));
   } catch {
     // Not kept: the duck is drawn with the default head, which is still a duck.
