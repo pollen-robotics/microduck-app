@@ -160,8 +160,8 @@ jobs:
   # **Answers the export-compliance question, so a build does not sit in
   # TestFlight as "Missing Compliance" until somebody clicks through it.** The
   # app ships its own cryptography, so the plist cannot say "none" (see
-  # `Info.ios.plist`); instead this attaches the encryption declaration already
-  # approved for the app to the build that was just uploaded.
+  # `Info.ios.plist`). Instead this gives the build that was just uploaded the
+  # answer otherwise clicked by hand: standard algorithms, no documents.
   #
   # A separate job on Linux because most of it is waiting for App Store Connect
   # to finish processing, and that wait costs ten times as much on macOS.
@@ -175,7 +175,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Attach the encryption declaration to the build
+      - name: Answer export compliance for the build
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}

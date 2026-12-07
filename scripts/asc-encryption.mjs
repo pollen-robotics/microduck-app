@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 //
-// Answer TestFlight's export-compliance question for one uploaded build, by
-// reusing the encryption declaration already approved for this app.
+// Answer TestFlight's export-compliance question for one uploaded build, with
+// the same answer that is otherwise given by hand every time.
 //
 // **Why this exists.** The app bundles its own cryptography (`duck-auth`:
 // Noise, ChaChaPoly), so `ITSAppUsesNonExemptEncryption = NO` would be a false
@@ -10,7 +10,8 @@
 // questionnaire again by hand, and the plist's other way out
 // (`ITSEncryptionExportComplianceCode`) only exists when Apple asked for and
 // reviewed documents. The questionnaire's answer does not change between
-// builds, so this attaches the one already on file to each new build instead.
+// builds ("standard encryption algorithms", no documents), so this sets it on
+// each new build instead.
 //
 // Needs the same App Store Connect key the upload uses:
 //
@@ -25,8 +26,10 @@
 // app version, so build 23 of 0.7.0 is `0.7.0.23` — a bare `23` matches
 // nothing and the lookup waits out its deadline on "not visible yet".
 //
-// `ASC_ENCRYPTION_DECLARATION_ID` picks a declaration explicitly; otherwise
-// the most recent approved one for the app is used.
+// If an approved encryption declaration exists, it is attached as well:
+// `ASC_ENCRYPTION_DECLARATION_ID` names one explicitly, otherwise the most
+// recent approved one for the app is used. Today there is none, and none is
+// needed.
 
 import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -106,6 +109,16 @@ if (build.attributes.usesNonExemptEncryption != null) {
   process.exit(0);
 }
 
+// **The usual case has no declaration at all.** The answer given by hand is
+// "standard encryption algorithms", with no export documents uploaded. App
+// Store Connect treats that as exempt: it records
+// `usesNonExemptEncryption=false` on the build (seen on 0.9.4, build 29,
+// answered by hand) and creates no appEncryptionDeclaration, because a
+// declaration only exists once documents have been reviewed. So the lookup
+// below finding nothing is normal, not an error: the build gets the value the
+// questionnaire records. A declaration is attached only if one exists, either
+// named explicitly or the most recent approved one, and only that case is
+// non-exempt.
 let declarationId = process.env.ASC_ENCRYPTION_DECLARATION_ID;
 if (!declarationId) {
   const decls = await asc("GET", `/appEncryptionDeclarations?filter[app]=${app.id}&limit=200`);
@@ -115,20 +128,28 @@ if (!declarationId) {
   const approved = decls.data
     .filter((d) => d.attributes.appEncryptionDeclarationState === "APPROVED")
     .sort((a, b) => (b.attributes.createdDate ?? "").localeCompare(a.attributes.createdDate ?? ""));
-  if (!approved.length) {
-    throw new Error(
-      `no approved encryption declaration for this app (${decls.data.length} found, listed above) — ` +
-        "answer the questionnaire once in App Store Connect, or set ASC_ENCRYPTION_DECLARATION_ID",
-    );
-  }
-  declarationId = approved[0].id;
+  declarationId = approved[0]?.id;
 }
-console.log(`declaration ${declarationId}`);
 
-await asc("PATCH", `/builds/${build.id}/relationships/appEncryptionDeclaration`, {
-  data: { type: "appEncryptionDeclarations", id: declarationId },
-});
+if (declarationId) {
+  console.log(`declaration ${declarationId}`);
+  await asc("PATCH", `/builds/${build.id}/relationships/appEncryptionDeclaration`, {
+    data: { type: "appEncryptionDeclarations", id: declarationId },
+  });
+} else {
+  console.log("no approved declaration: answering as the questionnaire does, standard algorithms and no documents");
+}
 await asc("PATCH", `/builds/${build.id}`, {
-  data: { type: "builds", id: build.id, attributes: { usesNonExemptEncryption: true } },
+  data: { type: "builds", id: build.id, attributes: { usesNonExemptEncryption: Boolean(declarationId) } },
 });
-console.log(`build ${buildNumber} attached to declaration ${declarationId}`);
+
+// Check that the build has actually left "Missing Compliance". If App Store
+// Connect wants more than the answer above, fail loudly here so it shows
+// in CI, rather than going green while the build still waits for a hand.
+const detail = await asc("GET", `/builds/${build.id}/buildBetaDetail`);
+const internal = detail.data.attributes.internalBuildState;
+console.log(`build ${buildNumber}: internal TestFlight state ${internal}`);
+if (internal === "MISSING_EXPORT_COMPLIANCE") {
+  throw new Error(`build ${buildNumber} is still missing export compliance after answering`);
+}
+console.log(`build ${buildNumber}: export compliance answered`);
