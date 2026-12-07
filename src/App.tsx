@@ -7,11 +7,12 @@
  * opened without that tap — opening on its own is right for somebody with one
  * duck and wrong for anybody with two.
  *
- * **Except coming back to a robot the app was killed on.** iOS ends a
- * backgrounded app when it wants the memory; the person returning to it from
- * the app switcher is resuming, not choosing, so it reopens the page they left
- * (`robot/place.ts`). The session's serial check still refuses a different
- * duck at that address.
+ * **Except coming back, soon after, to a robot the app was killed on.** iOS
+ * ends a backgrounded app when it wants the memory; the person returning to it
+ * within minutes is resuming, not choosing, so it reopens the page they left
+ * (`robot/place.ts`). Later than that, My ducks as usual. A duck that refuses
+ * its stored code, or turns out to be a different duck at that address, sends
+ * the person back to My ducks, where the code is asked for on its card.
  *
  * The link banner is the visible half of `mobile-app.md` §4 — the session
  * reconnects and re-authenticates without being asked, and what a screen owes
@@ -19,7 +20,7 @@
  * something rather than hung.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Ducks from './screens/Ducks';
 import Drive from './screens/Drive';
 import Fallback from './screens/Fallback';
@@ -42,13 +43,14 @@ import Wizard from './screens/Wizard';
 import {
   knownRobots,
   onLinkState,
+  isPinError,
   openKnown,
   systemInfo,
   type Advertised,
   type LinkState,
 } from './robot/api';
 import { usePhotoWatch, type PhotoWatch } from './robot/photos';
-import { forgetPlace, keepPlace, lastPlace } from './robot/place';
+import { forgetPlace, keepPlace, lastPlace, stampPlace } from './robot/place';
 import { MOCK, MOCK_PAGE, MOCK_REACH } from './devmock';
 import './App.css';
 
@@ -78,6 +80,17 @@ const BACK_WORDS: Partial<Record<Page, string>> = {
   health: 'health',
   cards: 'NFC cards',
 };
+
+/** Back from the background, how many times to try reaching the duck before
+ *  leaving it to the page's own calls, and how long to wait between tries.
+ *  Each try is already a full connect, rescan included (`session.rs`). */
+const RECONNECT_TRIES = 3;
+const RECONNECT_WAIT_MS = 5_000;
+
+/** An answer that no retry will change: the stored code is refused, or the
+ *  duck at that address is not this one. Both are settled on My ducks. */
+const notThisWay = (e: unknown) =>
+  isPinError(e) || String(e).startsWith('This is a different robot');
 
 /** Whichever robot the app is pointed at, however it got there. */
 type Chosen = { name: string; address: string };
@@ -119,6 +132,9 @@ export default function App() {
     };
   }, []);
 
+  /** Set by a resumed launch, so the reconnect below starts without waiting
+   *  for a return from the background. */
+  const resumed = useRef(false);
   useEffect(() => {
     if (MOCK) return;
     void knownRobots()
@@ -128,15 +144,17 @@ export default function App() {
         const was = lastPlace();
         const robot = was && known.find((r) => r.address === was.robot.address);
         if (!was || !robot) return setView({ at: 'ducks' });
-        // Binds without connecting; the page's own calls connect, and the
-        // pill says so meanwhile.
+        // Binds without connecting. The reconnect below makes the first call,
+        // and the pill says so meanwhile.
         try {
           await openKnown(robot.address, robot.serial);
         } catch {
           return setView({ at: 'ducks' });
         }
+        // An unknown name from an older or newer app falls through to Home.
         setPage(was.page as Page);
         setTrail(was.trail as Page[]);
+        resumed.current = true;
         setView({ at: 'robot', robot: { name: robot.name || was.robot.name, address: robot.address } });
       })
       .catch(() => setView({ at: 'setup', canLeave: false }));
@@ -149,17 +167,68 @@ export default function App() {
     else forgetPlace();
   }, [view, page, trail]);
 
+  // The resume window counts from going to the background, the last moment
+  // the app is sure to see before iOS kills it.
+  useEffect(() => {
+    if (MOCK) return;
+    const hidden = () => {
+      if (document.hidden) stampPlace();
+    };
+    document.addEventListener('visibilitychange', hidden);
+    return () => document.removeEventListener('visibilitychange', hidden);
+  }, []);
+
+  /** Setup only has a duck to reconnect to once it has reached one. The link
+   *  is down by the time the app is back, so remember that it was up. */
+  const [setupReached, setSetupReached] = useState(false);
+  useEffect(() => {
+    if (view.at !== 'setup') setSetupReached(false);
+    else if (link === 'up') setSetupReached(true);
+  }, [view.at, link]);
+
   // Back from the background, reconnect now rather than at the next call: iOS
-  // dropped the link, and a page that does not poll would sit on it.
-  const usingLink = view.at === 'robot' || (view.at === 'setup' && link === 'up');
+  // dropped the link, and a page that does not poll would sit on it. A try
+  // that fails is tried again a few times, since the radio can take a moment
+  // to come back. A duck that refuses its code, or is not this one, sends the
+  // person to My ducks, where its card asks for the code.
+  const robotAddress = view.at === 'robot' ? view.robot.address : null;
+  const usingLink = robotAddress !== null || (view.at === 'setup' && setupReached);
   useEffect(() => {
     if (MOCK || !usingLink) return;
-    const shown = () => {
-      if (!document.hidden) void systemInfo().catch(() => {});
+    let round = 0;
+    let wait: number | undefined;
+    const reach = async (mine: number, left: number) => {
+      if (mine !== round || document.hidden) return;
+      try {
+        await systemInfo();
+      } catch (e) {
+        if (mine !== round) return;
+        if (notThisWay(e)) {
+          if (robotAddress !== null)
+            setView((v) => (v.at === 'robot' && v.robot.address === robotAddress ? { at: 'ducks' } : v));
+          return;
+        }
+        if (left > 1) wait = window.setTimeout(() => void reach(mine, left - 1), RECONNECT_WAIT_MS);
+      }
     };
+    const start = () => {
+      window.clearTimeout(wait);
+      void reach(++round, RECONNECT_TRIES);
+    };
+    const shown = () => {
+      if (!document.hidden) start();
+    };
+    if (resumed.current) {
+      resumed.current = false;
+      start();
+    }
     document.addEventListener('visibilitychange', shown);
-    return () => document.removeEventListener('visibilitychange', shown);
-  }, [usingLink]);
+    return () => {
+      round = -1;
+      window.clearTimeout(wait);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, [usingLink, robotAddress]);
 
   // Renew the secure BLE lease while someone is using this duck, including during a
   // long update or a quiet wizard step. A hidden/closed app must stop retaining it.
