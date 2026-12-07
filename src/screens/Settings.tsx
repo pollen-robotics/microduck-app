@@ -34,8 +34,11 @@ import {
   accountStatus,
   netStatus,
   robotVolume,
+  setTelemetry,
   setVolume,
   systemInfo,
+  telemetryStatus,
+  type Telemetry,
   type Volume,
 } from '../robot/api';
 
@@ -56,6 +59,7 @@ export function SettingsMenu({
   const [named, setNamed] = useState<string | null>(null);
   const [owner, setOwner] = useState<string | null>(null);
   const [volume, setVolumeRead] = useState<Volume | null>(null);
+  const [telemetry, setTelemetryRead] = useState<Telemetry | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -83,6 +87,12 @@ export function SettingsMenu({
         // An older robot: no volume to set, so no row.
         setVolumeRead(null);
       }
+      try {
+        setTelemetryRead(await telemetryStatus());
+      } catch {
+        // Before API v47, or a failed read: no switch until Settings is reopened.
+        setTelemetryRead(null);
+      }
     })();
   }, []);
 
@@ -109,6 +119,7 @@ export function SettingsMenu({
         ))}
         {volume && <VolumeRow initial={volume} />}
         <SingRow />
+        {telemetry && <TelemetryRow initial={telemetry} />}
         <MenuRow what="Software" value="updates and versions" onClick={() => onGo('software')} />
         <MenuRow what="Gamepad" value="pair a pad" onClick={() => onGo('gamepad')} />
       </ul>
@@ -149,6 +160,43 @@ function SingRow() {
         </span>
         <span className="chev" aria-hidden>
           {on ? 'on' : 'off'}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** The robot's anonymous usage data (section XII of the privacy charter). Shows
+ *  what the robot stored, not what was tapped, so a failed call changes nothing. */
+function TelemetryRow({ initial }: { initial: Telemetry }) {
+  const [now, setNow] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      setNow(await setTelemetry(!now.enabled));
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li>
+      <button className="row" aria-pressed={now.enabled} disabled={busy} onClick={() => void toggle()}>
+        <span className="row-main">Share anonymous usage data</span>
+        <span className={error ? 'row-sub error' : 'row-sub'}>
+          {error ??
+            (now.enabled && !now.active
+              ? 'on, but this duck is set up to send nothing'
+              : `${now.enabled ? 'shared' : 'not shared'} · versions and what the duck does, never your name, place, wifi or camera`)}
+        </span>
+        <span className="chev" aria-hidden>
+          {now.enabled ? 'on' : 'off'}
         </span>
       </button>
     </li>
