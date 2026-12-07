@@ -11,12 +11,46 @@
  * taller (its beak hangs lower), and sized as the box it pushed everything
  * below it down by a few pixels on every quack. Now the open one is drawn at
  * the shut one's scale and hangs out of the box instead (`App.css`).
+ *
+ * **A duck whose colour was said in setup is drawn in it** (`robot/colours.ts`).
+ * Those heads come one per colour, beak already open, so they do not change
+ * on a quack; they are fitted inside the same box, so a list mixing colours
+ * lines up. Inside a robot's pages the colour comes from `CurrentColour`;
+ * a list of ducks passes each one's own.
  */
 
+import { createContext, useContext } from 'react';
 import closed from '../assets/duck-head.webp';
 import open from '../assets/duck-head-open.webp';
+import cream from '../assets/duck-head-cream.webp';
+import graphite from '../assets/duck-head-graphite.webp';
+import lavender from '../assets/duck-head-lavender.webp';
+import sky from '../assets/duck-head-sky.webp';
+import type { DuckColour } from '../robot/colours';
 
-export default function DuckMark({ big, quacking }: { big?: boolean; quacking?: boolean }) {
+export const HEADS: Record<DuckColour, string> = { cream, sky, lavender, graphite };
+
+/** The colour of the duck the app is open on, for every head drawn inside it. */
+export const CurrentColour = createContext<DuckColour | null>(null);
+
+export default function DuckMark({
+  big,
+  quacking,
+  colour,
+}: {
+  big?: boolean;
+  quacking?: boolean;
+  /** This duck's colour. Absent: the open duck's, from `CurrentColour`. */
+  colour?: DuckColour | null;
+}) {
+  const current = useContext(CurrentColour);
+  const shell = colour === undefined ? current : colour;
+  if (shell)
+    return (
+      <span className={`duck tinted${big ? ' big' : ''}`} aria-hidden>
+        <img src={HEADS[shell]} alt="" draggable={false} />
+      </span>
+    );
   return (
     <span className={`duck${big ? ' big' : ''}`} aria-hidden>
       <img

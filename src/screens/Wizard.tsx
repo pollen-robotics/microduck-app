@@ -45,12 +45,20 @@ import {
 import { settle } from '../robot/settle';
 import ErrorNote from './ErrorNote';
 import { NAME_MAX, NAME_RULE, cleanName, isGoodName } from '../robot/naming';
-import DuckMark from './DuckMark';
+import DuckMark, { HEADS } from './DuckMark';
+import {
+  COLOURS,
+  COLOUR_WORDS,
+  duckColour,
+  setDuckColour,
+  type DuckColour,
+  type DuckKey,
+} from '../robot/colours';
 
-type Step = 'find' | 'hello' | 'wifi' | 'name' | 'account' | 'done';
+type Step = 'find' | 'hello' | 'wifi' | 'name' | 'colour' | 'account' | 'done';
 
 /** The steps the dots count. `done` is where they lead, not one of them. */
-const STEPS: Step[] = ['find', 'hello', 'wifi', 'name', 'account'];
+const STEPS: Step[] = ['find', 'hello', 'wifi', 'name', 'colour', 'account'];
 
 type Props = {
   /** The robot to set up, when the user already picked one on My ducks. */
@@ -59,7 +67,7 @@ type Props = {
    *  a phone that knows no robot has only this screen. */
   onCancel?: () => void;
   /** Set up. The robot is connected and known. */
-  onDone: (robot: { name: string; address: string }) => void;
+  onDone: (robot: { name: string; address: string; serial: string | null }) => void;
 };
 
 export default function Wizard({ preselect, onCancel, onDone }: Props) {
@@ -140,15 +148,22 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
           current={robot.info.name}
           onDone={(name) => {
             setRobot({ ...robot, info: { ...robot.info, name } });
-            setStep('account');
+            setStep('colour');
           }}
+        />
+      )}
+      {step === 'colour' && robot && (
+        <ColourStep
+          duck={{ serial: robot.info.serial, address: robot.seen.address }}
+          name={robot.info.name}
+          onDone={() => setStep('account')}
         />
       )}
       {step === 'account' && <SignIn onDone={() => setStep('done')} />}
       {step === 'done' && robot && (
         <>
           <div className="hero">
-            <DuckMark big />
+            <DuckMark big colour={duckColour({ serial: robot.info.serial, address: robot.seen.address })} />
             <h1>{robot.info.name} is ready</h1>
             <p className="sub">
               Next time, it is one tap from My ducks whenever it is switched on nearby.
@@ -156,7 +171,13 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
           </div>
           <button
             className="primary"
-            onClick={() => onDone({ name: robot.info.name, address: robot.seen.address })}
+            onClick={() =>
+              onDone({
+                name: robot.info.name,
+                address: robot.seen.address,
+                serial: robot.info.serial,
+              })
+            }
           >
             Start playing
           </button>
@@ -752,7 +773,61 @@ export function NameStep({
   );
 }
 
-// ── 5. account ───────────────────────────────────────────────────────────────
+// ── 5. colour ────────────────────────────────────────────────────────────────
+
+/** Which shell it has, so the app draws the duck in its own colour. Kept on
+ *  this phone only (`robot/colours.ts`): nothing is sent to the robot. */
+export function ColourStep({
+  duck,
+  name,
+  onDone,
+  mode = 'wizard',
+}: {
+  duck: DuckKey;
+  name: string;
+  onDone: (colour: DuckColour) => void;
+  mode?: StepMode;
+}) {
+  const [picked, setPicked] = useState<DuckColour | null>(() => duckColour(duck));
+
+  return (
+    <>
+      <h1>What colour is it?</h1>
+      <p className="sub">
+        So {name || 'it'} looks like itself in the app.
+        {mode === 'wizard' && ' You can change it later, in its settings.'}
+      </p>
+      <ul className="colour-picks" role="radiogroup" aria-label="Its colour">
+        {COLOURS.map((colour) => (
+          <li key={colour}>
+            <button
+              role="radio"
+              aria-checked={picked === colour}
+              className={picked === colour ? 'pick picked' : 'pick'}
+              onClick={() => setPicked(colour)}
+            >
+              <img src={HEADS[colour]} alt="" draggable={false} />
+              <span>{COLOUR_WORDS[colour]}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button
+        className="primary"
+        disabled={!picked}
+        onClick={() => {
+          if (!picked) return;
+          setDuckColour(duck, picked);
+          onDone(picked);
+        }}
+      >
+        {mode === 'wizard' ? 'Continue' : 'Save'}
+      </button>
+    </>
+  );
+}
+
+// ── 6. account ───────────────────────────────────────────────────────────────
 
 function SignIn({ onDone }: { onDone: () => void }) {
   return (
