@@ -95,8 +95,8 @@ your duck over Bluetooth and wifi, and to the internet only for:
 - **Signing the duck in to Hugging Face**, which happens on Hugging Face's own
   page; the duck, not the app, receives the sign-in.
 
-Your ducks, their names and their setup codes stay on the phone (codes in the
-iOS Keychain or Android Keystore). The duck's own anonymous usage data is a
+Your ducks, their names and the PIN each one last accepted stay on the phone,
+in the app's own storage. The duck's own anonymous usage data is a
 setting of the duck's, which the app can turn off.
 
 The privacy policy is section XI of Pollen's
