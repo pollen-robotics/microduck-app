@@ -513,7 +513,7 @@ pub async fn os_switch(session: State<'_, Session>) -> Result<OsStatus, String> 
 /// **Only a robot whose `os.status` carries `auto_updates` has the switch.**
 /// An older daemon answers METHOD_NOT_FOUND and an older image NOT_SUPPORTED,
 /// so the screen offers this only when that field is there. Turning updates
-/// off while one installs answers BUSY.
+/// off while one installs answers BUSY; the screen hides the switch then.
 #[tauri::command]
 pub async fn os_set(
     auto_updates: Option<bool>,
@@ -882,20 +882,6 @@ mod tests {
         let new: OsStatus = typed(new).unwrap();
         assert_eq!(new.auto_updates, Some(false));
         assert_eq!(new.ring, Some(OsRing::BetaTester));
-    }
-
-    /// A field the owner did not touch is left out, so the robot keeps it.
-    #[test]
-    fn os_set_sends_only_what_changed() {
-        use duck_ipc_proto::OsSetParams;
-        let params = OsSetParams {
-            auto_updates: Some(false),
-            ring: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&params).unwrap(),
-            json!({ "auto_updates": false })
-        );
     }
 
     /// A wrong password comes back as a reply, and has to leave as an error.

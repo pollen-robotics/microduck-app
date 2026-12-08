@@ -75,7 +75,7 @@ function megabytes(bytes: number): string {
 
 /** A pending "are you sure", named by what it would do. Inline rather than a
  *  `confirm()` dialog, as on the other screens that reboot the robot. */
-type Ask = { kind: 'switch' } | { kind: 'build'; build: OsBuild } | null;
+type Ask = { kind: 'switch' } | { kind: 'restart' } | { kind: 'build'; build: OsBuild } | null;
 
 export default function Software() {
   const [status, setStatus] = useState<OsStatus | null>(null);
@@ -152,6 +152,7 @@ export default function Software() {
           quiet += 1;
           if (sawWork.current || quiet >= 10) {
             setFollowing(false);
+            startedHere.current = false;
             setChecked(false);
           }
         })
@@ -273,13 +274,29 @@ export default function Software() {
           <span className="stat-sub">
             Already installed: it starts the next time the duck restarts, or now.
           </span>
-          <button
-            className="primary"
-            onClick={() => void act('switching', osSwitch)}
-            disabled={locked}
-          >
-            {busy === 'switching' ? 'Restarting…' : `Restart into ${newer!.version}`}
-          </button>
+          {ask?.kind === 'restart' ? (
+            <div className="ask">
+              <p className="row-main">Restart into {newer!.version}?</p>
+              <p className="row-sub">
+                Nothing is downloaded: the duck restarts into what slot {other!.slot} already
+                holds, and is gone for a minute.
+              </p>
+              <button onClick={() => void act('switching', osSwitch)} disabled={locked}>
+                {busy === 'switching' ? 'Restarting…' : 'Restart'}
+              </button>
+              <button className="quiet" onClick={() => setAsk(null)}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              className="primary"
+              onClick={() => setAsk({ kind: 'restart' })}
+              disabled={locked}
+            >
+              Restart into {newer!.version}
+            </button>
+          )}
         </section>
       ) : newer ? (
         <section className="card-block accent">
@@ -424,8 +441,9 @@ export default function Software() {
 }
 
 /** The owner's say over the fleet's updates, on a duck whose image has it.
- *  Shows what the duck answered, not what was tapped, so a refused call (BUSY
- *  while an update installs) changes nothing on screen. */
+ *  Shows what the duck answered, not what was tapped, so a refused call
+ *  changes nothing on screen. Hidden while an update runs, so the BUSY the
+ *  duck would answer then does not come from here. */
 function AutoUpdates({
   status,
   onStatus,
@@ -455,7 +473,7 @@ function AutoUpdates({
   return (
     <>
       <h2>Automatic updates</h2>
-      <ul className="rows">
+      <ul className="rows menu">
         <li>
           <button
             className="row"
@@ -463,7 +481,7 @@ function AutoUpdates({
             disabled={busy || locked}
             onClick={() => void set({ autoUpdates: !auto })}
           >
-            <span className="row-main">Install updates from Pollen</span>
+            <span className="row-main">Enable automatic updates</span>
             <span className={error ? 'row-sub error' : 'row-sub'}>
               {error ??
                 (auto
@@ -484,7 +502,9 @@ function AutoUpdates({
             disabled={busy || locked}
             onClick={() => void set({ ring: ring === 'none' ? 'beta-tester' : 'none' })}
           >
-            <span className="row-main">Get updates early</span>
+            <span className="row-main">
+              Beta tester{ring === 'alpha-tester' && ' [alpha mode]'}
+            </span>
             <span className="row-sub">
               {ring === 'alpha-tester'
                 ? "alpha tester · one of Pollen's own ducks, first to get a new version"
