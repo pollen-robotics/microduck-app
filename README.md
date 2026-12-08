@@ -1,6 +1,6 @@
 # microduck-app
 
-The phone app for [Microduck](https://github.com/pollen-robotics/microduck),
+The phone app for **[Microduck](https://pollen-robotics.com/microduck)**,
 Pollen Robotics' tiny biped robot. It sets a new duck up — scan the code on its
 label, put it on wifi, name it, sign it in to Hugging Face — then shows whether
 it is well, keeps its software up to date, and lets you drive it from your
@@ -10,9 +10,12 @@ iOS and Android, built with [Tauri](https://tauri.app).
 
 ## Looking for something else?
 
+**To get a Microduck, or learn what it is, start at
+[pollen-robotics.com/microduck](https://pollen-robotics.com/microduck).**
+
 | If you want to… | go to |
 |---|---|
-| get a Microduck, or run and hack the robot itself | **[microduck](https://github.com/pollen-robotics/microduck)** — the daemons, the robot docs, and the design of this app's protocol |
+| run and hack the robot itself | **[microduck](https://github.com/pollen-robotics/microduck)** — the daemons, the robot docs, and the design of this app's protocol |
 | build or flash the robot's operating system | [microduck_yocto](https://github.com/pollen-robotics/microduck_yocto) |
 | train the walking policies | [microduck_rl](https://github.com/pollen-robotics/microduck_rl) |
 | race policies against each other | [microduck-arena](https://github.com/pollen-robotics/microduck-arena) and [microduck-challenges](https://github.com/pollen-robotics/microduck-challenges) |
@@ -81,26 +84,18 @@ and their expiry dates are in [`KEY_ROTATION.md`](KEY_ROTATION.md).
 
 ## Privacy
 
-The app has no analytics, no tracking and no account of its own. It talks to
-your duck over Bluetooth and wifi, and to the internet only for:
+The app has no account, no advertising, no analytics and no tracking. The only
+personal data it sends to Pollen Robotics is a help report, and only when you
+choose to send one from **Get help**.
 
-- **Get help**, and only when you press send: a report of the duck's state
-  and recent logs, with what you typed, goes to Pollen Robotics so the team
-  can help. It leaves out the Hugging Face username, the MAC addresses and
-  the IPv6 address; it keeps the wifi network's name and the duck's local
-  IPv4, since "it will not join the wifi" is what it is often for. What is
-  collected is assembled in [`src/robot/report.ts`](src/robot/report.ts).
-- **The Hugging Face Hub**, read anonymously, for the moves and policies a
-  duck can download.
-- **Signing the duck in to Hugging Face**, which happens on Hugging Face's own
-  page; the duck, not the app, receives the sign-in.
+What a report contains, what it never contains, who can read it, how long it
+is kept and how to have it deleted are in **section XI, "Mobile Apps", of
+Pollen Robotics'
+[personal data protection charter](https://pollen-robotics.com/personal-data-protection-charter/)**,
+which is this app's privacy policy. The report itself is assembled in
+[`src/robot/report.ts`](src/robot/report.ts), so the two can be checked
+against each other; a change to what it sends changes the charter too.
 
-Your ducks, their names and the PIN each one last accepted stay on the phone,
-in the app's own storage. The duck's own anonymous usage data is a
-setting of the duck's, which the app can turn off.
-
-The privacy policy is section XI of Pollen's
-[data protection charter](https://pollen-robotics.com/personal-data-protection-charter/).
 To report a security issue, see [`SECURITY.md`](SECURITY.md).
 
 ## License
