@@ -9,6 +9,15 @@
  * `not-seen`, `stale-bond`, `code`, `too-old`, `bluetooth`) is a duck this
  * phone cannot reach, for that reason: the link starts down, and Get help
  * says why (`robot/reach.ts`).
+ *
+ * **`?mock=welcome`** is the welcome screen (My ducks) with `&ducks=0`, `1`
+ * or `4` known ducks (`&fresh` adds a new one nearby). **`?mock=setup`** walks
+ * the whole setup against a pretend new duck, which shows up after a couple
+ * of sweeps and joins any network but "Neighbours" (wrong password). Scan
+ * the QR code reads the new duck's label; `&nocamera` is a device without a
+ * camera, which picks a photo of it instead. `&pack` / `&nopack`: whether it
+ * came with the accessory pack; `&roller`: on its rollers. `&colour=lavender&pattern=stars`
+ * dresses the pretend duck of `?mock` / `?mock=awake`.
  */
 
 import { mockIPC } from '@tauri-apps/api/mocks';
@@ -34,11 +43,54 @@ const UNREACHABLE: Record<string, string> = {
     'This robot speaks API v40, and this app needs v49 (robot 0.18.5) or newer. Update it with `duckctl os apply` and try again.',
 };
 
+/** The known ducks on the pretend welcome screen, one of each colour. */
+const SAMPLE_DUCKS = [
+  { name: 'Ducky-duck', serial: 'mock-1', colour: 'cream' },
+  { name: 'Splash', serial: 'mock-2', colour: 'sky' },
+  { name: 'Lilou', serial: 'mock-3', colour: 'lavender' },
+  { name: 'Shadow', serial: 'mock-4', colour: 'graphite' },
+];
+
+const NEW_DUCK = {
+  address: 'mock-new', name: 'duck-7f3a', rssi: -60, serves_us: true, bonded: false, ipv4: null, connected: false,
+};
+
 export function installMock() {
+  const welcomeDucks =
+    MOCK === 'welcome'
+      ? SAMPLE_DUCKS.slice(0, Number(params.get('ducks') ?? '0')).map((d) => ({
+          name: d.name, address: `addr-${d.serial}`, serial: d.serial, ipv4: null, last_used: 0,
+        }))
+      : [];
+  // Added to what is kept, not in place of it: the preview page runs several
+  // pretend ducks side by side on one storage.
+  const keep = (key: string, more: Record<string, string>) =>
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? '{}'), ...more }));
+  if (MOCK === 'welcome') {
+    // Their colours and stickers, as setup would have kept them.
+    keep('microduck.colours', Object.fromEntries(SAMPLE_DUCKS.map((d) => [d.serial, d.colour])));
+    keep('microduck.patterns', { 'mock-2': 'bolts', 'mock-3': 'stars' });
+  } else if (MOCK !== 'setup' && (params.has('colour') || params.has('pattern'))) {
+    keep('microduck.colours', { mock: params.get('colour') ?? 'cream' });
+    keep('microduck.patterns', { mock: params.get('pattern') ?? 'none' });
+  }
+  // `&pack`: it came with the accessory pack; `&nopack`: it did not.
+  if (params.has('pack') || params.has('nopack'))
+    localStorage.setItem(
+      'microduck.pack',
+      JSON.stringify({ ...JSON.parse(localStorage.getItem('microduck.pack') ?? '{}'), mock: params.has('pack') }),
+    );
+  let sweeps = 0;
+  let setupName = NEW_DUCK.name;
+  let setupWifi: string | null = null;
   let enabled = MOCK === 'awake';
   let upAt = 0;
   let sitting = false;
   let autonomous = false;
+  let laser = false;
+  let soccer = false;
+  /** `&roller`: on its rollers, as its card or the pad would have put it. */
+  let rolling = params.has('roller');
   let flashlight = false;
   const yes = { accepted: true, reason: null };
   const AVAILABLE = { version: '0.7.0', build: '20261118090000', size: 184_000_000 };
@@ -122,9 +174,30 @@ export function installMock() {
     const a = (args ?? {}) as Record<string, unknown>;
     switch (cmd) {
       case 'known_robots':
+        if (MOCK === 'welcome') return welcomeDucks;
+        if (MOCK === 'setup') return [];
         return [{ name: 'Ducky-Duck', address: 'mock', serial: null }];
       case 'look_around': {
         if (MOCK_REACH === 'bluetooth') throw 'Bluetooth is off. Turn it on to find your robot.';
+        if (MOCK === 'welcome')
+          return new Promise((done) =>
+            setTimeout(
+              () =>
+                done({
+                  // The last of four is switched off, to show a duck not found.
+                  known: welcomeDucks.map((robot, i) => ({
+                    robot,
+                    seen: i === 3 ? null : { ...NEW_DUCK, address: robot.address, name: robot.name, bonded: true },
+                  })),
+                  new: params.has('fresh') ? [NEW_DUCK] : [],
+                }),
+              900,
+            ),
+          );
+        if (MOCK === 'setup')
+          return new Promise((done) =>
+            setTimeout(() => done({ known: [], new: ++sweeps > 2 ? [NEW_DUCK] : [] }), 1200),
+          );
         const robot = { name: 'Ducky-Duck', address: 'mock', serial: null };
         const seen = {
           address: 'mock', name: 'Ducky-Duck', rssi: -71, serves_us: true, bonded: true, ipv4: null, connected: false,
@@ -150,11 +223,61 @@ export function installMock() {
         return { healthy: true, battery: { volts: 7.6, percent: 72 } };
       case 'robot_policies':
         // Getting up takes a while on a real duck: awake only 3 s after asked.
-        return { mode: 'walk', enabled: enabled && Date.now() >= upAt, slots: [], homed: true, sitting };
+        return { mode: rolling ? 'roller' : 'walk', enabled: enabled && Date.now() >= upAt, slots: [], homed: true, sitting };
+      case 'can_scan':
+        // A phone with a camera, unless `&nocamera`: then setup asks for a
+        // photo of the QR code instead.
+        return !params.has('nocamera');
+      // The camera: allowed, and it reads the new duck's label
+      // a moment after it opens.
+      case 'plugin:barcode-scanner|check_permissions':
+      case 'plugin:barcode-scanner|request_permissions':
+        return { camera: 'granted' };
+      case 'plugin:barcode-scanner|scan':
+        return new Promise((done) =>
+          setTimeout(() => done({ content: `md1:${NEW_DUCK.name}:${'ab'.repeat(32)}`, format: 'QR_CODE' }), 1500),
+        );
+      case 'plugin:barcode-scanner|cancel':
+        return null;
+      case 'select_robot':
+        return null;
+      case 'robot_chirp':
+        return null;
+      case 'set_name':
+        setupName = String(a.name);
+        return { name: setupName };
+      case 'net_scan':
+        return new Promise((done) =>
+          setTimeout(
+            () =>
+              done({
+                networks: [
+                  { ssid: 'Home-Wifi-5G', signal: 82, security: 'wpa_psk', saved: false },
+                  { ssid: 'Home-Wifi', signal: 64, security: 'wpa_psk', saved: false },
+                  { ssid: 'Neighbours', signal: 30, security: 'wpa_psk', saved: false },
+                  { ssid: 'Office', signal: 20, security: 'enterprise', saved: false },
+                ],
+              }),
+            1000,
+          ),
+        );
+      case 'net_connect':
+        return new Promise((done, fail) =>
+          setTimeout(() => {
+            if (a.ssid === 'Neighbours') return fail('The router refused the password.');
+            setupWifi = String(a.ssid);
+            done({});
+          }, 2500),
+        );
       case 'net_status':
+        if (MOCK === 'setup')
+          return setupWifi
+            ? { state: 'connected', ssid: setupWifi, signal: 80, ip4: '192.168.1.42', ip6: null, mac: null, iface: 'wlan0' }
+            : { state: 'disconnected', ssid: null, signal: null, ip4: null, ip6: null, mac: null, iface: 'wlan0' };
         return { state: 'connected', ssid: 'home', signal: 80, ip4: '127.0.0.1', ip6: null, mac: null, iface: 'wlan0' };
       case 'system_info':
         if (MOCK_REACH && UNREACHABLE[MOCK_REACH]) throw UNREACHABLE[MOCK_REACH];
+        if (MOCK === 'setup') return { name: setupName, serial: 'mock-new', uptime_seconds: 30 };
         return { name: 'Ducky-Duck', serial: null, uptime_seconds: 3600 };
       case 'account_status':
         return { account: null };
@@ -176,7 +299,13 @@ export function installMock() {
       case 'robot_greeting':
         return { api_version: 70, daemon_version: 'mock', revision: null };
       case 'robot_mode':
-        return { mode: 'walk', autonomous, flashlight };
+        return {
+          mode: rolling ? 'roller' : 'walk',
+          autonomous,
+          flashlight,
+          laser,
+          soccer: { active: soccer },
+        };
       case 'start_driving':
         enabled = true;
         upAt = Date.now() + 3000;
@@ -189,8 +318,22 @@ export function installMock() {
           else enabled = true;
         }
         return yes;
+      case 'robot_set_mode':
+        // `&nosetmode`: a `btd` that does not route it, as today's.
+        if (params.has('nosetmode'))
+          return { accepted: false, reason: 'robot.setMode is not available over Bluetooth' };
+        rolling = a.mode === 'roller';
+        return yes;
+      case 'robot_rest':
+        // Its bedtime: sits, eases into the rest pose, goes limp — 4 s here.
+        enabled = false;
+        sitting = true;
+        setTimeout(() => (sitting = false), 4_000);
+        return yes;
       case 'robot_play':
         if (a.mode === 'autonomous') autonomous = !!a.on;
+        if (a.mode === 'laser') laser = !!a.on;
+        if (a.mode === 'soccer_auto') soccer = !!a.on;
         if (a.mode === 'flashlight') flashlight = !flashlight;
         return { accepted: true, reason: null, over_ble: true };
       case 'robot_sound':

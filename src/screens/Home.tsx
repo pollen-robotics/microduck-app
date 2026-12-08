@@ -4,15 +4,15 @@
  * Asleep, it is the duck's head, its sounds and one big *Wake up*. Awake, the
  * same page grows the duck's eye: the live video with a stick over it, the
  * two modes (walk, and the duck on its own), the sounds and the light behind
- * small buttons, and *Put to sleep*. The head stays at the top either way, so
+ * small buttons, and *Go to sleep*. The head stays at the top either way, so
  * waking the duck changes what is under it rather than where you are.
  *
  * **What each control needs from the robot**:
  *
  * - *Say*: `robot.sound`, over Bluetooth, asleep or awake.
  * - *Wake up*: the sit latch if it is seated, else the enable (`Drive.tsx` has
- *   why that and not `robot.init`). *Put to sleep*: the duck on its own off,
- *   then the sit latch, so it ends seated and idle rather than standing stiff.
+ *   why that and not `robot.init`). *Go to sleep*: the duck on its own off,
+ *   then `robot.rest` — it sits, eases into its rest pose and goes limp.
  * - *Walk / Autonomous*: one game at a time (`games.ts`), switched over
  *   Bluetooth (`robot_play`) — or a hidden video session on an older `btd`
  *   (`quietlink.ts`). Walk is no game on.
@@ -40,6 +40,7 @@ import {
   robotPlay,
   onLinkState,
   robotDo,
+  robotRest,
   startDriving,
   type Health,
   type NetStatus,
@@ -55,6 +56,7 @@ import { overVideo } from '../robot/quietlink';
 import { settle } from '../robot/settle';
 import type { PhotoWatch } from '../robot/photos';
 import DuckMark from './DuckMark';
+import ModeTabs, { accentOf, homeModes, type ModeTab } from './ModeTabs';
 import Live from './Live';
 import ErrorNote from './ErrorNote';
 
@@ -118,6 +120,10 @@ function awakeOf(p: Policies | null): Awake {
   return 'awake';
 }
 
+/** The build whose update notice was put off with Later: hidden until the
+ *  app is next opened, and on every visit to home until then. */
+let laterBuild: string | null = null;
+
 export default function Home({
   address,
   name,
@@ -128,6 +134,7 @@ export default function Home({
   onSoftware,
   onJoinWifi,
   onCards,
+  pack,
 }: {
   address: string;
   name: string;
@@ -141,8 +148,15 @@ export default function Home({
   onJoinWifi: () => void;
   /** NFC cards (`Cards.tsx`). */
   onCards: () => void;
+  /** It came with the accessory pack: soccer and laser are offered too. */
+  pack: boolean;
 }) {
   const [health, setHealth] = useState<Health | null>(null);
+  const [later, setLaterState] = useState<string | null>(laterBuild);
+  const setLater = (build: string) => {
+    laterBuild = build;
+    setLaterState(build);
+  };
   const [policies, setPolicies] = useState<Policies | null>(null);
   const [net, setNet] = useState<NetStatus | null>(null);
   const [os, setOs] = useState<OsStatus | null>(null);
@@ -328,19 +342,25 @@ export default function Home({
     });
   }
 
-  function putToSleep() {
-    void run('sitting', async () => {
+  function goToSleep() {
+    void run('sleeping', async () => {
       if (current) {
         const replies = await send(switches(current, null));
         if (replies.some((r) => !r.accepted)) setSaid('It would not stop what it was doing.');
         else setBelief((b) => ({ ...b, game: null }));
       }
-      const reply = await robotDo('sit_toggle');
-      if (!reply.accepted) setSaid(reply.reason ?? 'It would not sit.');
-      await settle(robotPolicies, (p) => {
-        setPolicies(p);
-        return p.sitting === true;
-      });
+      // Its bedtime, as the pad's held Select: it sits, eases into the rest
+      // pose, then goes limp. A few seconds, so watch for it to be done.
+      const reply = await robotRest();
+      if (!reply.accepted) setSaid(reply.reason ?? 'It would not go to sleep.');
+      await settle(
+        robotPolicies,
+        (p) => {
+          setPolicies(p);
+          return !p.enabled && p.sitting !== true;
+        },
+        { tries: 30, gap: 500 },
+      );
       await readMode();
     });
   }
@@ -368,7 +388,7 @@ export default function Home({
           : { tone: 'quiet', word: 'Resting' };
 
   const gameBusy = GAMES.some((g) => busy.has(g)) || busy.has('walk');
-  const posture = busy.has('waking') || busy.has('sitting');
+  const posture = busy.has('waking') || busy.has('sleeping');
   /** Known to need the video fallback, and no wifi to have it on. */
   const stuck = playsOverVideo.has(address) && !!net && !onWifi;
   const up = awake === 'awake';
@@ -380,11 +400,13 @@ export default function Home({
     if ((was.current === 'asleep' || was.current === 'sitting') && awake === 'awake') setWoke(true);
     was.current = awake;
   }, [awake]);
-  const tabs: { key: 'walk' | 'autonomous'; label: string; accent: string; on: boolean }[] = [
-    { key: 'walk', label: 'Walk', accent: 'var(--yellow)', on: current === null },
-    { key: 'autonomous', label: 'Autonomous', accent: 'var(--orange)', on: current === 'autonomous' },
-  ];
-  const accent = tabs.find((t) => t.on)?.accent ?? 'var(--paper)';
+  const tabs: ModeTab[] = homeModes(pack).map((g) => ({
+    key: g,
+    on: current === g,
+    // Starting it, or stopping it (which runs as `walk`).
+    wait: busy.has(g) || (current === g && busy.has('walk')),
+  }));
+  const accent = accentOf(tabs);
   const canSnap = api !== null && api >= PHOTO_TAKE_SINCE;
 
   const sounds = (
@@ -426,59 +448,53 @@ export default function Home({
         </div>
       </header>
 
-      {/* **A duck that is not well says so before anything else**: a card
-          like the update's, under the head, the whole of it the way to the
-          health page. Degraded is the board, not the release — the words say
-          so, so nobody reaches for an update or a rollback to fix it. */}
+      {/* **A duck that is not well says so before anything else**: a notice
+          under the head — a bar on its side, a wash of its colour, a dot on
+          its icon — yellow when degraded, red when it needs attention, and a
+          button to the health page. Degraded is the board, not the release —
+          the words say so, so nobody reaches for an update or a rollback. */}
       {health && !health.healthy && (
-        <button
-          className={`health-card ${health.degraded ? 'warn' : 'bad'}`}
-          onClick={onHealth}
+        <Notice
+          tone={health.degraded ? 'warn' : 'bad'}
+          icon="alert"
+          title={health.degraded ? 'Running degraded' : 'Needs attention'}
+          go="See why"
+          onGo={onHealth}
         >
-          <span className="health-tag" aria-hidden>
-            {health.degraded ? 'Degraded' : 'Not well'}
-          </span>
-          <span className="update-text">
-            <span className="update-what">
-              {health.degraded ? 'Running degraded' : 'Needs attention'}
-            </span>
-            <span className="update-sub">
-              {health.reason ??
-                (health.degraded ? 'something on the board is off' : 'something is wrong')}
-              {health.degraded && ' · the board, not the software'}
-            </span>
-          </span>
-          <span className="update-go">See why ›</span>
-        </button>
+          {sentence(health.reason ?? (health.degraded ? 'something on the board is off' : 'something is wrong'))}
+          {health.degraded && ' The board, not the software.'}
+        </Notice>
       )}
 
-      {/* **A new version is the other thing that interrupts the page**: a card
-          of its own, under the head, the whole of it the way to the software
-          page that installs it. While it installs, the same card says how far. */}
-      {(update || updating) && (
-        <button className={`update-card${updating ? ' busy' : ''}`} onClick={onSoftware}>
-          <span className="update-tag" aria-hidden>
-            {updating ? 'Updating' : 'New'}
-          </span>
-          <span className="update-text">
-            <span className="update-what">
-              {updating ? UPDATE_WORDS[os!.phase] ?? 'Updating…' : 'Update ready'}
+      {/* **A new version is the other thing that interrupts the page**: the
+          same notice in pink, its button to the software page that installs
+          it. Later hides it until the app is next opened. While it installs,
+          it says how far instead. */}
+      {updating ? (
+        <Notice tone="new" icon="download" title={UPDATE_WORDS[os!.phase] ?? 'Updating…'}>
+          {os!.phase === 'downloading'
+            ? `${Math.round(os!.progress)}% · keep it on and nearby.`
+            : 'Keep it on and nearby.'}
+          {os!.phase === 'downloading' && (
+            <span className="update-bar" aria-hidden>
+              <span style={{ width: `${Math.max(2, Math.min(100, os!.progress))}%` }} />
             </span>
-            <span className="update-sub">
-              {updating
-                ? os!.phase === 'downloading'
-                  ? `${Math.round(os!.progress)}% · keep it on and nearby`
-                  : 'keep it on and nearby'
-                : `version ${update!.version} · ${Math.max(1, Math.round(update!.size / 1e6))} MB`}
-            </span>
-            {updating && os!.phase === 'downloading' && (
-              <span className="update-bar" aria-hidden>
-                <span style={{ width: `${Math.max(2, Math.min(100, os!.progress))}%` }} />
-              </span>
-            )}
-          </span>
-          {!updating && <span className="update-go">Update ›</span>}
-        </button>
+          )}
+        </Notice>
+      ) : (
+        update &&
+        later !== update.build && (
+          <Notice
+            tone="new"
+            icon="download"
+            title="Update ready"
+            go="Update now"
+            onGo={onSoftware}
+            onLater={() => setLater(update.build)}
+          >
+            Version {update.version} for {name}. Install it to keep it running at its best.
+          </Notice>
+        )
       )}
       {low && (
         <p className="home-low">
@@ -501,7 +517,13 @@ export default function Home({
               disabled={posture || awake === 'unknown'}
               onClick={wakeUp}
             >
-              {busy.has('waking') ? 'Getting up…' : awake === 'unknown' ? '…' : 'Wake up'}
+              {busy.has('waking')
+                ? 'Getting up…'
+                : busy.has('sleeping')
+                  ? 'Going to sleep…'
+                  : awake === 'unknown'
+                    ? '…'
+                    : 'Wake up'}
             </button>
           </div>
           <p className="home-hint">
@@ -511,21 +533,11 @@ export default function Home({
         </>
       ) : (
         <>
-          <div className="mode-tabs" role="group" aria-label="Mode">
-            {tabs.map((t) => (
-              <button
-                key={t.key}
-                className={`mode-tab${t.on ? ' on' : ''}`}
-                style={{ '--accent': t.accent } as React.CSSProperties}
-                aria-pressed={t.on}
-                disabled={gameBusy || stuck}
-                onClick={() => only(t.key === 'walk' ? null : 'autonomous')}
-              >
-                <span className="mode-square" aria-hidden />
-                {busy.has(t.key) ? '…' : t.label}
-              </button>
-            ))}
-          </div>
+          <ModeTabs
+            tabs={tabs}
+            disabled={gameBusy || stuck}
+            onPick={(t) => only(t.on ? null : (t.key as Game))}
+          />
 
           {onWifi ? (
             <>
@@ -613,11 +625,11 @@ export default function Home({
             </button>
           </div>
 
-          <button className="sleep" disabled={posture} onClick={putToSleep}>
+          <button className="sleep" disabled={posture} onClick={goToSleep}>
             <span className="zzz small" aria-hidden>
               Zzz
             </span>
-            {busy.has('sitting') ? 'Sitting down…' : 'Put to sleep'}
+            {busy.has('sleeping') ? 'Going to sleep…' : 'Go to sleep'}
           </button>
         </>
       )}
@@ -634,6 +646,63 @@ export default function Home({
     </div>
   );
 }
+
+/** A notice under the head: a bar on its side, a wash of its colour, an icon
+ *  with a dot, a big title, what it is about, and its button. */
+function Notice({
+  tone,
+  icon,
+  title,
+  go,
+  onGo,
+  onLater,
+  children,
+}: {
+  /** Pink for a new version, yellow for degraded, red for needs attention. */
+  tone: 'new' | 'warn' | 'bad';
+  icon: 'download' | 'alert';
+  title: string;
+  go?: string;
+  onGo?: () => void;
+  onLater?: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className={`notice ${tone}`} role="status">
+      <span className="notice-icon" aria-hidden>
+        <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="2.4">
+          {icon === 'download' ? (
+            <path d="M11 3v11M6 9.5l5 5 5-5M4 19h14" />
+          ) : (
+            <path d="M11 2.5 20.5 19h-19ZM11 8.5v5M11 15.5v1.5" />
+          )}
+        </svg>
+      </span>
+      <div className="notice-body">
+        <h2 className="notice-title">{title}</h2>
+        <p className="notice-text">{children}</p>
+        {(go || onLater) && (
+          <div className="notice-actions">
+            {go && (
+              <button className="notice-go" onClick={onGo}>
+                {go}
+              </button>
+            )}
+            {onLater && (
+              <button className="notice-later" onClick={onLater}>
+                Later
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** A reason as the duck words it (`servo power is off`), as a sentence. */
+const sentence = (s: string) =>
+  s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.');
 
 function BatteryIcon({ percent }: { percent: number }) {
   const fill = Math.max(0, Math.min(100, percent)) / 100;

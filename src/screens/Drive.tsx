@@ -17,10 +17,13 @@
  *   awaited: the deadman in `robotd` stops the duck when they stop arriving,
  *   so a lifted thumb, a dropped link and a closed app all stop it the same
  *   way. The head is only sent in Walk: the duck on its own aims it itself.
- * - **Walk / Autonomous** are the home screen's two modes, switched here over
- *   the datachannel (`teleop_mode`) and lit by what `robot.state` says, never
- *   by the tap. The sticks drive only in Walk — the duck on its own under a
- *   stick is two drivers on one pair of legs.
+ * - **The modes** (`ModeTabs.tsx`): Walking and Autonomous, and with the
+ *   accessory pack Soccer, Laser and Roller too. Switched here over the
+ *   datachannel (`teleop_mode`) and lit by what `robot.state` says, never by
+ *   the tap; starting one stops the other. The sticks drive only in Walking —
+ *   the duck on its own under a stick is two drivers on one pair of legs.
+ *   Roller (`robot.setMode`) asks first whether its rollers are on, and
+ *   leaving it whether they are off; no, and it stays in the mode it was in.
  * - **The banner** says what stands between the sticks and the duck walking
  *   (sitting, standing still, on its own), and is the button that fixes the
  *   first two.
@@ -47,6 +50,7 @@ import {
   robotMode,
   robotPlay,
   robotPolicies,
+  robotSetMode,
   robotSound,
   startDriving,
   stopLine,
@@ -56,7 +60,10 @@ import {
   type SoundTag,
 } from '../robot/api';
 import { useVideo } from '../robot/video';
+import { settle } from '../robot/settle';
+import { useBack } from '../robot/backButton';
 import Joystick, { type Vector } from './Joystick';
+import ModeTabs, { MODE_LOOK, accentOf, driveModes, type ModeTab } from './ModeTabs';
 
 const REPEAT_MS = 100;
 /** `padd`'s defaults, so the sticks ask for what the gamepad asks for. */
@@ -108,7 +115,14 @@ const GAMES_ON: {
   { mode: 'theremin', on: (s) => !!s.theremin, fromMode: (m) => !!m.theremin },
 ];
 
-export default function Drive({ onBack }: { onBack: () => void }) {
+export default function Drive({
+  onBack,
+  pack,
+}: {
+  onBack: () => void;
+  /** It came with the accessory pack: soccer, laser and roller are offered. */
+  pack: boolean;
+}) {
   const video = useRef<HTMLVideoElement | null>(null);
   /** Each stick's half of the twist. */
   const ahead = useRef(0);
@@ -134,6 +148,12 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const [upright, setUpright] = useState(() => window.matchMedia('(orientation: portrait)').matches);
   /** `robot.policies().enabled`, over Bluetooth: the policy is driving. */
   const [driving, setDriving] = useState<boolean | null>(null);
+  /** On its rollers (`robot.policies`' mode): switched by its card or the pad. */
+  const [rolling, setRolling] = useState(false);
+  /** Asking whether the rollers are on (`'on'`), or off before `off` starts. */
+  const [wheels, setWheels] = useState<'on' | { off: ModeTab } | null>(null);
+  // Android's back answers the rollers question with Not yet.
+  useBack(wheels ? () => setWheels(null) : null, 2);
   const [talking, setTalking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -185,6 +205,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
       const p = await robotPolicies();
       setSitting(p.sitting ?? null);
       setDriving(p.enabled);
+      setRolling(p.mode === 'roller');
     } catch {
       // The next read will do.
     }
@@ -293,9 +314,10 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     for (const mode of playing) toggle(mode, false);
   }
 
-  function goAutonomous() {
-    for (const mode of playing) if (mode !== 'autonomous') toggle(mode, false);
-    if (!autonomous) toggle('autonomous', true);
+  /** `mode` the only game on: the one that was on stops first. */
+  function play(mode: PlayMode) {
+    for (const was of playing) if (was !== mode) toggle(was, false);
+    if (!playing.includes(mode)) toggle(mode, true);
   }
 
   /** Up and walking, from seated or standing still. */
@@ -356,18 +378,54 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     }
   }
 
-  const tabs = [
-    { key: 'walk', label: 'Walk', accent: 'var(--yellow)', on: walkOn, act: walk, wait: false },
-    {
-      key: 'autonomous',
-      label: 'Autonomous',
-      accent: 'var(--orange)',
-      on: autonomous,
-      act: goAutonomous,
-      wait: asking.includes('autonomous'),
-    },
-  ];
-  const accent = tabs.find((t) => t.on)?.accent ?? 'var(--paper)';
+  const tabs: ModeTab[] = driveModes(pack).map((key) => ({
+    key,
+    on:
+      key === 'roller'
+        ? rolling
+        : key === 'walk'
+          ? walkOn && !rolling
+          : playing.includes(key as PlayMode),
+    wait: asking.includes(key as PlayMode),
+  }));
+  const accent = accentOf(tabs, MODE_LOOK.walk.accent);
+
+  function pick(t: ModeTab) {
+    setSaid(null);
+    // On or off the rollers is a question first: a duck rolling on its feet,
+    // or walking on its wheels, ends on the floor. No, and nothing changes —
+    // it stays in the mode it was in.
+    if (t.key === 'roller') return setWheels(rolling ? { off: { key: 'walk', on: false } } : 'on');
+    if (rolling) return setWheels({ off: t });
+    if (t.key === 'walk' || t.on) return walk();
+    play(t.key as PlayMode);
+  }
+
+  /** Change the drive mode, once the rollers are said to be on (or off). */
+  async function shift(to: 'walk' | 'roller', then?: ModeTab) {
+    setWheels(null);
+    setBusy(true);
+    try {
+      const reply = await robotSetMode(to);
+      // Refused, it stays in the mode it was in, game and all.
+      if (!reply.accepted) return setSaid(reply.reason ?? 'It would not change mode.');
+      if (to === 'roller') walk();
+      setRolling(to === 'roller');
+      await settle(
+        robotPolicies,
+        (p) => {
+          setRolling(p.mode === 'roller');
+          return p.mode === to;
+        },
+        { tries: 20, gap: 500 },
+      );
+      if (then && then.key !== 'walk') play(then.key as PlayMode);
+    } catch (e) {
+      setSaid(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   /** What stands between the sticks and the duck, and the tap that fixes it. */
   const banner: { text: string; fix?: () => void } | null = said
@@ -409,21 +467,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
         </div>
 
         <div className="land-mid">
-          <div className="mode-tabs" role="group" aria-label="Mode">
-            {tabs.map((t) => (
-              <button
-                key={t.key}
-                className={`mode-tab${t.on ? ' on' : ''}`}
-                style={{ '--accent': t.accent } as React.CSSProperties}
-                aria-pressed={t.on}
-                disabled={!switchable || asking.length > 0}
-                onClick={t.act}
-              >
-                <span className="mode-square" aria-hidden />
-                {t.wait ? '…' : t.label}
-              </button>
-            ))}
-          </div>
+          <ModeTabs tabs={tabs} disabled={!switchable || asking.length > 0} onPick={pick} />
           {banner &&
             (banner.fix ? (
               <button className="land-banner" disabled={busy} onClick={banner.fix}>
@@ -532,6 +576,39 @@ export default function Drive({ onBack }: { onBack: () => void }) {
         </div>
         <Joystick turned={upright} onChange={(v: Vector) => (look.current = v)} disabled={!steers} />
       </div>
+      {wheels && (
+        <div className="land-veil" onClick={() => setWheels(null)}>
+          <div className="land-ask" role="dialog" aria-modal onClick={(e) => e.stopPropagation()}>
+            {wheels === 'on' ? (
+              <>
+                <h2>Rollers on?</h2>
+                <p>Put its rollers on before it rolls: on its feet, the rolling would tip it over.</p>
+                <div className="land-ask-row">
+                  <button className="primary" onClick={() => void shift('roller')}>
+                    Yes, they're on
+                  </button>
+                  <button className="quiet" onClick={() => setWheels(null)}>
+                    Not yet
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2>Rollers off?</h2>
+                <p>Take its rollers off before it walks again: on wheels, its steps would slide.</p>
+                <div className="land-ask-row">
+                  <button className="primary" onClick={() => void shift('walk', wheels.off)}>
+                    Yes, they're off
+                  </button>
+                  <button className="quiet" onClick={() => setWheels(null)}>
+                    Not yet
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

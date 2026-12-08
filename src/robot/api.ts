@@ -782,6 +782,16 @@ export const robotInit = () => invoke<unknown>('robot_init');
  * over Bluetooth" — rather than failing obscurely. */
 export const rebootMotors = () => invoke<Intent>('robot_reboot_motors');
 
+/** **Put the duck to sleep** (`robot.rest`, v39): it sits, eases into its rest
+ *  pose, then goes limp, torque off. Accepted is the sequence started, not
+ *  done: `robot.policies` says when it is. */
+export const robotRest = () => invoke<Intent>('robot_rest');
+
+/** **Switch the drive mode** (`robot.setMode`): walking, or on its rollers.
+ *  It walks home, swaps policies and drives again. Ask about the rollers
+ *  first. Refused over Bluetooth by a `btd` that does not route it. */
+export const robotSetMode = (mode: 'walk' | 'roller') => invoke<Intent>('robot_set_mode', { mode });
+
 /** Start the policy driving, or stop it — the *second* half of what the pad's
  *  Start button does. Always a toggle: the robot owns the state and names the
  *  one it ended in, because a belief held here drifts the moment anything else

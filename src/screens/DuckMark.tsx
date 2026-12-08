@@ -17,6 +17,9 @@
  * on a quack; they are fitted inside the same box, so a list mixing colours
  * lines up. Inside a robot's pages the colour comes from `CurrentColour`;
  * a list of ducks passes each one's own.
+ *
+ * **A duck given a sticker pattern in setup wears it** (`robot/looks.ts`),
+ * drawn by `ShellHead`, from `CurrentPattern` inside its pages.
  */
 
 import { createContext, useContext } from 'react';
@@ -27,24 +30,40 @@ import graphite from '../assets/duck-head-graphite.webp';
 import lavender from '../assets/duck-head-lavender.webp';
 import sky from '../assets/duck-head-sky.webp';
 import type { DuckColour } from '../robot/colours';
+import type { Pattern } from '../robot/looks';
+import ShellHead from './ShellHead';
 
 export const HEADS: Record<DuckColour, string> = { cream, sky, lavender, graphite };
 
 /** The colour of the duck the app is open on, for every head drawn inside it. */
 export const CurrentColour = createContext<DuckColour | null>(null);
 
+/** The sticker pattern of the duck the app is open on. */
+export const CurrentPattern = createContext<Pattern>('none');
+
 export default function DuckMark({
   big,
   quacking,
   colour,
+  pattern,
 }: {
   big?: boolean;
   quacking?: boolean;
   /** This duck's colour. Absent: the open duck's, from `CurrentColour`. */
   colour?: DuckColour | null;
+  /** This duck's stickers. Absent: the open duck's, from `CurrentPattern`. */
+  pattern?: Pattern;
 }) {
   const current = useContext(CurrentColour);
+  const currentPattern = useContext(CurrentPattern);
   const shell = colour === undefined ? current : colour;
+  const stickers = pattern ?? (colour === undefined ? currentPattern : 'none');
+  if (shell && stickers !== 'none')
+    return (
+      <span className={`duck tinted patterned${big ? ' big' : ''}`} aria-hidden>
+        <ShellHead colour={shell} pattern={stickers} />
+      </span>
+    );
   if (shell)
     return (
       <span className={`duck tinted${big ? ' big' : ''}`} aria-hidden>

@@ -1,7 +1,7 @@
 /**
  * The duck's profile: reached by tapping its head on the home screen.
  *
- * The head, the name and its battery on top; then the two
+ * The head (tap it: name, colour, stickers), the name and its battery on top; then the two
  * things that are *about* this duck rather than for playing with it — its vet
  * book, the photos it took and its health — as long buttons, one under the
  * other; and Settings, where the machinery is (wifi, name, account, volume,
@@ -22,6 +22,7 @@ export default function Profile({
   onVetbook,
   onSettings,
   onHelp,
+  onLooks,
 }: {
   /** The name the app knows it by, until the duck says its own. */
   name: string;
@@ -33,6 +34,8 @@ export default function Profile({
   onSettings: () => void;
   /** Get help (`Help.tsx`): send a report of this duck. */
   onHelp: () => void;
+  /** Its name, colour and stickers (`Wizard.tsx`, `Customize`): the head opens it. */
+  onLooks: () => void;
 }) {
   const [named, setNamed] = useState<string | null>(null);
   const [battery, setBattery] = useState<number | null>(null);
@@ -58,7 +61,14 @@ export default function Profile({
   return (
     <div className="profile">
       <header className="profile-head">
-        <DuckMark big />
+        <button className="profile-avatar" onClick={onLooks} aria-label="Change its name and look">
+          <DuckMark big />
+          <span className="profile-edit" aria-hidden>
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M9.5 1.5 12.5 4.5 4.5 12.5H1.5V9.5Z" />
+            </svg>
+          </span>
+        </button>
         <div>
           <h1>{named ?? name}</h1>
           <p className="profile-facts">{facts || ' '}</p>

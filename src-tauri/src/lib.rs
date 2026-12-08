@@ -134,6 +134,8 @@ pub fn run() {
             commands::robot_do,
             commands::robot_init,
             commands::robot_reboot_motors,
+            commands::robot_rest,
+            commands::robot_set_mode,
             commands::robot_enable,
             commands::robot_greeting,
             commands::can_scan,

@@ -15,7 +15,7 @@ use duck_ipc_proto::{
     PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult, PoliciesResult,
     PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
-    SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
+    SetModeParams, SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
     SoundTag, SystemInfoResult, TelemetryResult, TelemetrySetParams, VolumeParams, VolumeResult,
     MAX_LOG_LINES,
 };
@@ -1212,6 +1212,35 @@ pub async fn robot_reboot_motors(session: State<'_, Session>) -> Result<IntentRe
             .call(&Call::RobotRebootMotors(RebootMotorsParams::default()))
             .await?,
     )
+}
+
+/// **Switch the drive mode**, `walk` or `roller` — `robot.setMode`, the pad's
+/// held D-pad up. The robot walks home, loads the other mode's policies and
+/// drives again.
+///
+/// The screen asks first whether the rollers are on: wheels go on in the room
+/// with the duck, and a walking policy on wheels, or a rolling one on feet, is
+/// a duck on the floor. **`btd` refuses it over Bluetooth until its `route.rs`
+/// lets it through**, and that refusal names itself, which the screen shows.
+#[tauri::command]
+pub async fn robot_set_mode(session: State<'_, Session>, mode: String) -> Result<IntentResult, String> {
+    typed(session.call(&Call::RobotSetMode(SetModeParams { mode })).await?)
+}
+
+/// **Put the duck to sleep** — `robot.rest`: the pad's held Select.
+///
+/// A driving duck sits with the sitstand policy, eases from the seat into the
+/// rest pose, then has torque cut and every servo rebooted; one that cannot sit
+/// is rebooted where it is. It ends limp, at rest, and standing it up again is
+/// the same Wake up as after a boot. `btd` carries it (`route.rs`): it is
+/// `relax`'s unannounced drop it avoids, not its outcome.
+///
+/// `accepted` is the sequence taken, not finished: it takes a few seconds, and
+/// `robot.policies` is what says it is done. A robot older than v39 refuses the
+/// method by name.
+#[tauri::command]
+pub async fn robot_rest(session: State<'_, Session>) -> Result<IntentResult, String> {
+    typed(session.call(&Call::RobotRest).await?)
 }
 
 /// Start the policy driving, or stop it.
