@@ -79,6 +79,30 @@ Running on an iPhone or an Android phone, building a release, signing and
 TestFlight are in [`docs/development.md`](docs/development.md); signing keys
 and their expiry dates are in [`KEY_ROTATION.md`](KEY_ROTATION.md).
 
+## Privacy
+
+The app has no analytics, no tracking and no account of its own. It talks to
+your duck over Bluetooth and wifi, and to the internet only for:
+
+- **Get help**, and only when you press send: a report of the duck's state
+  and recent logs, with what you typed, goes to Pollen Robotics so the team
+  can help. It leaves out the Hugging Face username, the MAC addresses and
+  the IPv6 address; it keeps the wifi network's name and the duck's local
+  IPv4, since "it will not join the wifi" is what it is often for. What is
+  collected is assembled in [`src/robot/report.ts`](src/robot/report.ts).
+- **The Hugging Face Hub**, read anonymously, for the moves and policies a
+  duck can download.
+- **Signing the duck in to Hugging Face**, which happens on Hugging Face's own
+  page; the duck, not the app, receives the sign-in.
+
+Your ducks, their names and their setup codes stay on the phone (codes in the
+iOS Keychain or Android Keystore). The duck's own anonymous usage data is a
+setting of the duck's, which the app can turn off.
+
+The privacy policy is section XI of Pollen's
+[data protection charter](https://pollen-robotics.com/personal-data-protection-charter/).
+To report a security issue, see [`SECURITY.md`](SECURITY.md).
+
 ## License
 
 [Apache 2.0](LICENSE), like the robot itself.
