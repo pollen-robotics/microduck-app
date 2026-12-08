@@ -1,6 +1,7 @@
 {
   "name": "microduck-app",
   "private": true,
+  "license": "Apache-2.0",
   "version": "0.9.4",
   "type": "module",
   "scripts": {

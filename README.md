@@ -78,3 +78,7 @@ npm test
 Running on an iPhone or an Android phone, building a release, signing and
 TestFlight are in [`docs/development.md`](docs/development.md); signing keys
 and their expiry dates are in [`KEY_ROTATION.md`](KEY_ROTATION.md).
+
+## License
+
+[Apache 2.0](LICENSE), like the robot itself.
