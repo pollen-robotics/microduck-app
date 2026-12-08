@@ -868,6 +868,9 @@ export const removeSkill = (name: string) => invoke<Intent>('remove_skill', { na
 export const moveLine = (vx: number, vy: number, vyaw: number) =>
   invoke<string>('teleop_move', { vx, vy, vyaw });
 
+/** The beak, 0 shut to 1 wide, as a line for the datachannel. */
+export const mouthLine = (open: number) => invoke<string>('teleop_mouth', { open });
+
 /** The twist a finger lifting off a control has to produce.
  *
  *  **Not an emergency stop**, and nothing should imply it is: the real backstop

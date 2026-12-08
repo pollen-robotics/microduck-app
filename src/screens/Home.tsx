@@ -4,7 +4,7 @@
  * Asleep, it is the duck's head, its sounds and one big *Wake up*. Awake, the
  * same page grows the duck's eye: the live video with a stick over it, the
  * two modes (walk, and the duck on its own), the sounds and the light behind
- * small buttons, and *Go to sleep*. The head stays at the top either way, so
+ * small buttons, *Stop/Start* (its policy) and *Go to sleep*. The head stays at the top either way, so
  * waking the duck changes what is under it rather than where you are.
  *
  * **What each control needs from the robot**:
@@ -42,6 +42,7 @@ import {
   robotDo,
   robotRest,
   startDriving,
+  stopDriving,
   type Health,
   type NetStatus,
   type ModeNow,
@@ -56,6 +57,8 @@ import { overVideo } from '../robot/quietlink';
 import { settle } from '../robot/settle';
 import type { PhotoWatch } from '../robot/photos';
 import DuckMark from './DuckMark';
+import { flapBeak } from '../robot/beak';
+import { useVideo } from '../robot/video';
 import ModeTabs, { accentOf, homeModes, type ModeTab } from './ModeTabs';
 import Live from './Live';
 import ErrorNote from './ErrorNote';
@@ -258,6 +261,8 @@ export default function Home({
   function say(tag: SoundTag) {
     void run(`say ${tag}`, async () => {
       setQuacking(true);
+      // The beak with it, over the video when it is up (`robot/beak.ts`).
+      void flapBeak(net?.ip4);
       try {
         await robotSound(tag);
       } finally {
@@ -342,6 +347,17 @@ export default function Home({
     });
   }
 
+  /** Stop the policy, the duck standing where it is; or start it again. The
+   *  pad's Start, as two plain calls rather than a toggle (`api.ts`). */
+  function startStop() {
+    const stop = !stopped;
+    void run('startstop', async () => {
+      const reply = stop ? await stopDriving() : await startDriving();
+      if (!reply.accepted) return setSaid(reply.reason ?? (stop ? 'It would not stop.' : 'It would not start.'));
+      setStoppedHere(stop);
+    });
+  }
+
   function goToSleep() {
     void run('sleeping', async () => {
       if (current) {
@@ -353,13 +369,16 @@ export default function Home({
       // pose, then goes limp. A few seconds, so watch for it to be done.
       const reply = await robotRest();
       if (!reply.accepted) setSaid(reply.reason ?? 'It would not go to sleep.');
+      // Done when the screen would say asleep: off its feet (`homed` false —
+      // the servo reboot leaves it limp) and out of the seat. Not `enabled`,
+      // which says a walking policy is loaded and stays true while it sleeps.
       await settle(
         robotPolicies,
         (p) => {
           setPolicies(p);
-          return !p.enabled && p.sitting !== true;
+          return awakeOf(p) === 'asleep';
         },
-        { tries: 30, gap: 500 },
+        { tries: 15, gap: 700 },
       );
       await readMode();
     });
@@ -392,6 +411,12 @@ export default function Home({
   /** Known to need the video fallback, and no wifi to have it on. */
   const stuck = playsOverVideo.has(address) && !!net && !onWifi;
   const up = awake === 'awake';
+  // **Is its policy driving, or stopped where it stands?** `robot.state`
+  // says (`held` is stopped), and only over the video — Bluetooth has no
+  // answer to it — so without the eye up, it is what this phone last asked.
+  const { state: eye } = useVideo(up && onWifi ? net!.ip4! : null);
+  const [stoppedHere, setStoppedHere] = useState(false);
+  const stopped = eye ? eye.policy === 'held' : stoppedHere;
   // **Waking opens the eye.** Only a duck seen asleep and then awake blinks
   // its camera open: one already up when the page opens just shows it.
   const was = useRef(awake);
@@ -625,12 +650,24 @@ export default function Home({
             </button>
           </div>
 
-          <button className="sleep" disabled={posture} onClick={goToSleep}>
-            <span className="zzz small" aria-hidden>
-              Zzz
-            </span>
-            {busy.has('sleeping') ? 'Going to sleep…' : 'Go to sleep'}
-          </button>
+          {/* Its policy, stopped and started where it stands; and its bed. */}
+          <div className="sleep-row">
+            <button
+              className={`sleep startstop${stopped ? ' stopped' : ''}`}
+              aria-pressed={stopped}
+              disabled={posture || busy.has('startstop')}
+              onClick={startStop}
+            >
+              <span className={stopped ? 'start-mark' : 'stop-mark'} aria-hidden />
+              {busy.has('startstop') ? '…' : stopped ? 'Start' : 'Stop'}
+            </button>
+            <button className="sleep" disabled={posture} onClick={goToSleep}>
+              <span className="zzz small" aria-hidden>
+                Zzz
+              </span>
+              {busy.has('sleeping') ? 'Going to sleep…' : 'Go to sleep'}
+            </button>
+          </div>
         </>
       )}
 

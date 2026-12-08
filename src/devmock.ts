@@ -88,6 +88,8 @@ export function installMock() {
   let sitting = false;
   let autonomous = false;
   let laser = false;
+  /** After `robot.rest`: limp until it is started again. */
+  let resting = false;
   let soccer = false;
   /** `&roller`: on its rollers, as its card or the pad would have put it. */
   let rolling = params.has('roller');
@@ -223,7 +225,13 @@ export function installMock() {
         return { healthy: true, battery: { volts: 7.6, percent: 72 } };
       case 'robot_policies':
         // Getting up takes a while on a real duck: awake only 3 s after asked.
-        return { mode: rolling ? 'roller' : 'walk', enabled: enabled && Date.now() >= upAt, slots: [], homed: true, sitting };
+        return {
+          mode: rolling ? 'roller' : 'walk',
+          enabled: enabled && Date.now() >= upAt,
+          slots: [],
+          homed: !resting,
+          sitting,
+        };
       case 'can_scan':
         // A phone with a camera, unless `&nocamera`: then setup asks for a
         // photo of the QR code instead.
@@ -307,6 +315,7 @@ export function installMock() {
           soccer: { active: soccer },
         };
       case 'start_driving':
+        resting = false;
         enabled = true;
         upAt = Date.now() + 3000;
         sitting = false;
@@ -324,10 +333,15 @@ export function installMock() {
           return { accepted: false, reason: 'robot.setMode is not available over Bluetooth' };
         rolling = a.mode === 'roller';
         return yes;
+      case 'stop_driving':
+        // Stopped where it stands: still homed, the policy held.
+        return yes;
       case 'robot_rest':
         // Its bedtime: sits, eases into the rest pose, goes limp — 4 s here.
-        enabled = false;
+        // As the robot: `enabled` stays (a policy is loaded); the seat, then
+        // the servo reboot, which leaves it limp — `homed` false.
         sitting = true;
+        resting = true;
         setTimeout(() => (sitting = false), 4_000);
         return yes;
       case 'robot_play':

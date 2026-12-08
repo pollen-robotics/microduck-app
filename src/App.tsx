@@ -50,7 +50,6 @@ import {
   isPinError,
   openKnown,
   systemInfo,
-  type Advertised,
   type LinkState,
 } from './robot/api';
 import { usePhotoWatch, type PhotoWatch } from './robot/photos';
@@ -105,7 +104,7 @@ type Chosen = { name: string; address: string; serial?: string | null };
 type View =
   | { at: 'starting' }
   | { at: 'ducks' }
-  | { at: 'setup'; preselect?: Advertised }
+  | { at: 'setup' }
   /** Get help from My ducks, about a duck that would not open, or none. */
   | { at: 'help'; address: string | null }
   | { at: 'robot'; robot: Chosen };
@@ -289,7 +288,7 @@ export default function App() {
       <main>
         <Ducks
           onOpened={opened}
-          onSetUp={(preselect) => setView({ at: 'setup', preselect })}
+          onSetUp={() => setView({ at: 'setup' })}
           onHelp={(robot) => setView({ at: 'help', address: robot?.address ?? null })}
         />
       </main>
@@ -318,7 +317,6 @@ export default function App() {
     return (
       <main>
         <Wizard
-          preselect={view.preselect}
           onCancel={() => setView({ at: 'ducks' })}
           onDone={opened}
         />

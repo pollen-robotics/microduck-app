@@ -149,6 +149,7 @@ pub fn run() {
             nfc::nfc_write,
             nfc::nfc_read,
             teleop::teleop_move,
+            teleop::teleop_mouth,
             teleop::teleop_stop,
             teleop::teleop_head,
             teleop::teleop_look,

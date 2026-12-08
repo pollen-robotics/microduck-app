@@ -2780,6 +2780,7 @@ button.mode-tab:disabled:not(.on) {
   align-items: center;
   gap: 8px;
   line-height: 1;
+  z-index: 3;
   /* Tilted together, so the retry reads as part of the same sticker. */
   transform: rotate(-2deg);
   transform-origin: left center;
@@ -2882,6 +2883,39 @@ button.sleep {
 
 button.sleep:disabled {
   color: var(--dim);
+}
+
+/* Stop/Start beside Go to sleep: a third of the row, the bed the rest. */
+.sleep-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+}
+
+.sleep-row button.sleep {
+  width: 100%;
+  min-width: 0;
+  padding: 16px 10px;
+  font-size: 22px;
+  white-space: nowrap;
+}
+
+/* Stop and Start in the grey of Go to sleep: a quiet control, its mark
+   (square, triangle) saying which. */
+.stop-mark,
+.start-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.stop-mark {
+  background: var(--fg);
+}
+
+.start-mark {
+  background: var(--fg);
+  clip-path: polygon(8% 0, 100% 50%, 8% 100%);
 }
 
 /* Photos and NFC cards, side by side at the foot. */
@@ -3656,6 +3690,13 @@ button.notice-later {
   bottom: 0;
   border-top: 3px solid var(--paper);
   animation-name: lid-bottom;
+}
+
+/* Shut, waiting for the first frame: the line across the middle, still.
+   Under the tags, so Connecting still shows. */
+.eyelid.shut {
+  z-index: 2;
+  animation: none;
 }
 
 @keyframes lid-top {

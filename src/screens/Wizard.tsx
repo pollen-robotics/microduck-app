@@ -58,18 +58,16 @@ import {
 } from '../robot/looks';
 import powerSide from '../assets/setup/power-side.webp';
 import qrBack from '../assets/setup/qr-back.webp';
+import gamepad from '../assets/setup/gamepad.webp';
 import './setup.css';
 import { useBack } from '../robot/backButton';
 
-type Step = 'power' | 'find' | 'found' | 'wifi' | 'custom' | 'account' | 'kit' | 'done';
+type Step = 'power' | 'pad' | 'find' | 'found' | 'wifi' | 'custom' | 'account' | 'kit' | 'done';
 
 /** The steps the dots count. `done` is where they lead, not one of them. */
-const ORDER: Step[] = ['power', 'find', 'found', 'wifi', 'custom', 'account', 'kit'];
+const ORDER: Step[] = ['power', 'pad', 'find', 'found', 'wifi', 'custom', 'account', 'kit'];
 
 type Props = {
-  /** A new duck seen nearby on My ducks: it is on already, so setup starts
-   *  at scanning it. */
-  preselect?: Advertised;
   /** Leave without finishing: back to My ducks. */
   onCancel?: () => void;
   /** Set up. The robot is connected and known. */
@@ -83,9 +81,10 @@ type Found = { seen: Advertised; info: SystemInfo };
 const HEAD_W = 220;
 const BOX_H = 268;
 
-export default function Wizard({ preselect, onCancel, onDone }: Props) {
-  // A duck picked on My ducks is already on: straight to finding it.
-  const [step, setStep] = useState<Step>(preselect ? 'find' : 'power');
+export default function Wizard({ onCancel, onDone }: Props) {
+  // Always from the start, a duck seen on My ducks too: turning it on is
+  // where the quack is heard, and the scan after it is what finds it.
+  const [step, setStep] = useState<Step>('power');
   const [robot, setRobot] = useState<Found | null>(null);
   /** What "make it yours" chose, for the last screen's picture. */
   const [looks, setLooks] = useState<{ colour: DuckColour; pattern: Pattern } | null>(null);
@@ -97,7 +96,7 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
     if (step === 'power') return onCancel?.();
     if (step === 'find' || step === 'found') {
       setRobot(null);
-      setStep(step === 'find' ? 'power' : 'find');
+      setStep(step === 'find' ? 'pad' : 'find');
       return;
     }
     setStep(ORDER[at - 1]);
@@ -130,7 +129,8 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
         )}
       </div>
 
-      {step === 'power' && <Power onYes={() => setStep('find')} />}
+      {step === 'power' && <Power onYes={() => setStep('pad')} />}
+      {step === 'pad' && <Pad onOff={() => setStep('find')} />}
       {step === 'find' && (
         <Find
           onFound={(seen, info) => {
@@ -326,6 +326,56 @@ function Power({ onYes }: { onYes: () => void }) {
       <div className="privacy-foot">
         <PrivacyLink />
       </div>
+    </>
+  );
+}
+
+// ── 1b. its gamepad off ──────────────────────────────────────────────────────
+
+/**
+ * **The gamepad off before the phone looks for the duck**, if it is on. Held
+ * HOME turns it off, as the quick-start flyer says (its step 4). The drawing
+ * is the flyer's, with its small buttons moved to where the real gamepad has
+ * them: HOME under +, on the right.
+ *
+ * The picture shows it: a finger on HOME, a bar filling while it is held,
+ * then the gamepad going dark.
+ */
+function Pad({ onOff }: { onOff: () => void }) {
+  return (
+    <>
+      <div className="md-hero md-pad">
+        <img
+          className="pad"
+          src={gamepad}
+          alt="The gamepad, with its HOME button under the plus button, left of the coloured buttons"
+          draggable={false}
+        />
+        <span className="md-hold" aria-hidden>
+          <span className="ring" />
+          <span className="ring pink" />
+          <span className="tag">
+            <svg width="7" height="12" viewBox="0 0 7 12" style={{ position: 'absolute', left: -7, top: 6 }}>
+              <path d="M7 0v12L0 6z" fill="#FFD23F" />
+            </svg>
+            HOLD HOME
+            <span className="bar">
+              <span />
+            </span>
+          </span>
+        </span>
+        <span className="md-off" aria-hidden>
+          OFF
+        </span>
+      </div>
+      <Words
+        title="Turn off its gamepad"
+        sub="If the gamepad is on, hold its HOME button until its lights go out. Already off, or no gamepad: go on."
+      />
+      <div className="md-grow" />
+      <button className="md-go" onClick={onOff}>
+        It's off
+      </button>
     </>
   );
 }

@@ -25,7 +25,7 @@
 
 use duck_ipc_proto::{
     AutonomyParams, Call, FlashlightColor, FlashlightParams, HeadParams, Id, LaserTrackParams,
-    LookParams, MoveParams, Request, SoccerParams, SubscribeParams, ThereminParams,
+    LookParams, MouthParams, MoveParams, Request, SoccerParams, SubscribeParams, ThereminParams,
 };
 
 /// Serialise a notification, or say why it could not be.
@@ -64,6 +64,18 @@ pub fn teleop_move(vx: f64, vy: f64, vyaw: f64) -> Result<String, String> {
 #[tauri::command]
 pub fn teleop_stop() -> Result<String, String> {
     notify(&Call::RobotMove(MoveParams::default()))
+}
+
+/// How far the beak is open, 0 shut to 1 wide: what the pad's triggers send.
+///
+/// **The robot does not move its beak for a sound**: `robot.sound` only plays
+/// it, and the pad opens the mouth beside it. So a quack from the app sends
+/// this too, open and then shut. Over the datachannel only — `btd` keeps it
+/// off Bluetooth with the rest of teleop (`route.rs`). A continuous intent
+/// with no deadman: whoever opens it shuts it.
+#[tauri::command]
+pub fn teleop_mouth(open: f64) -> Result<String, String> {
+    notify(&Call::RobotMouth(MouthParams { open }))
 }
 
 /// Where the head points, in joint angles.
@@ -241,6 +253,14 @@ mod tests {
     /// **No id**, which is what makes it a notification: no reply is coming and
     /// none is waited for. A twist that expected an answer would queue 50
     /// pending promises a second, none of which would ever resolve.
+    #[test]
+    fn the_beak_is_robot_mouth_and_asks_for_no_reply() {
+        let sent: serde_json::Value = serde_json::from_str(&teleop_mouth(0.9).unwrap()).unwrap();
+        assert_eq!(sent["method"], "robot.mouth");
+        assert_eq!(sent["params"]["open"], 0.9);
+        assert!(sent.get("id").is_none());
+    }
+
     #[test]
     fn a_continuous_intent_carries_no_id() {
         let sent: serde_json::Value =

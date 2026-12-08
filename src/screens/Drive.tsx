@@ -20,8 +20,11 @@
  * - **The modes** (`ModeTabs.tsx`): Walking and Autonomous, and with the
  *   accessory pack Soccer, Laser and Roller too. Switched here over the
  *   datachannel (`teleop_mode`) and lit by what `robot.state` says, never by
- *   the tap; starting one stops the other. The sticks drive only in Walking —
- *   the duck on its own under a stick is two drivers on one pair of legs.
+ *   the tap; starting one stops the other. **The sticks work in every
+ *   mode**, to take the duck back: in laser and soccer a stick off centre
+ *   wins and the game has the legs again once it is let go (`robotd`); the
+ *   duck on its own yields only to the gamepad (`autod`), so touching a stick
+ *   switches it off.
  *   Roller (`robot.setMode`) asks first whether its rollers are on, and
  *   leaving it whether they are off; no, and it stays in the mode it was in.
  * - **The banner** says what stands between the sticks and the duck walking
@@ -61,6 +64,7 @@ import {
 } from '../robot/api';
 import { useVideo } from '../robot/video';
 import { settle } from '../robot/settle';
+import { flapBeak } from '../robot/beak';
 import { useBack } from '../robot/backButton';
 import Joystick, { type Vector } from './Joystick';
 import ModeTabs, { MODE_LOOK, accentOf, driveModes, type ModeTab } from './ModeTabs';
@@ -131,6 +135,11 @@ export default function Drive({
   const look = useRef({ x: 0, y: 0 });
   /** Whether the sticks drive right now, for the timer that sends them. */
   const steering = useRef(false);
+  /** A game is on: the sticks take over from it rather than stream. */
+  const gaming = useRef(false);
+  /** The duck on its own is on: a touched stick switches it off. */
+  const onItsOwn = useRef(false);
+  const takeOver = useRef(() => {});
 
   const [address, setAddress] = useState<string | null>(null);
   // The video connection the home screen already has open, if it does: the
@@ -231,13 +240,29 @@ export default function Drive({
       look.current = { x: 0, y: 0 };
       return;
     }
+    // Ticks left to keep sending the centred sticks after a game's takeover,
+    // so the release is heard; then quiet, and the game has the duck back.
+    let releasing = 0;
     const timer = setInterval(() => {
       const vx = ahead.current * (ahead.current >= 0 ? MAX_LINEAR : MAX_LINEAR_BACKWARD);
       const vyaw = -turn.current * MAX_ANGULAR;
+      const { x, y } = look.current;
+      const touched = vx !== 0 || vyaw !== 0 || x !== 0 || y !== 0;
+      // **Taking over a game.** Laser and soccer let a stick off centre win
+      // and take the legs back when it is let go (`robotd`), so in a game the
+      // sticks are sent only while touched — a stream of centred ones would
+      // be a driver standing still in its way. The duck on its own yields to
+      // the gamepad only, so touching a stick switches it off: you have it.
+      if (gaming.current) {
+        if (touched) {
+          releasing = 3;
+          if (onItsOwn.current) takeOver.current();
+        } else if (releasing > 0) releasing -= 1;
+        else return;
+      }
       void moveLine(vx, 0, vyaw).then(send);
       if (steering.current) {
         // Right is a right turn and up is up — both negated, as the pad does.
-        const { x, y } = look.current;
         const pitch = -shapeHead(y) * HEAD_MAX;
         const yaw = -shapeHead(x) * HEAD_MAX;
         void headLine(0, pitch, yaw, 0).then(send);
@@ -300,7 +325,9 @@ export default function Drive({
   const live = phase === 'connected';
   const held = !!state && state.policy === 'held';
   const walking = live && !!state && !held && sitting !== true;
-  const steers = walking && walkOn;
+  // The sticks work in every mode: in a game they take over (see the send
+  // loop), which is how somebody gets the duck back if something goes wrong.
+  const steers = walking;
   /** The modes and the light can be switched: over the video when it is up,
    *  else over Bluetooth on a robot whose `btd` takes them (v67). Unknown
    *  version: let it try, the answer will say. */
@@ -309,6 +336,13 @@ export default function Drive({
    *  video's state when there is one, else by what Bluetooth says. */
   const upForSkills = live && state ? walking : driving === true && sitting !== true;
   steering.current = steers;
+  gaming.current = !walkOn;
+  onItsOwn.current = autonomous && !asking.includes('autonomous');
+  takeOver.current = () => {
+    onItsOwn.current = false;
+    toggle('autonomous', false);
+    setSaid('You have it: on its own is off.');
+  };
 
   function walk() {
     for (const mode of playing) toggle(mode, false);
@@ -437,7 +471,7 @@ export default function Drive({
       : state?.safety.fallen
         ? { text: 'Fallen over · tap to get up', fix: () => void getUp() }
         : autonomous
-          ? { text: 'On its own · sticks off' }
+          ? { text: 'On its own · a stick takes over' }
           : sitting === true
             ? { text: busy ? 'Getting up…' : 'Sitting · tap to stand up', fix: () => void getUp() }
             : held
@@ -510,6 +544,7 @@ export default function Drive({
                       }
                       onClick={() => {
                         void robotSound(s.tag);
+                        void flapBeak(address);
                         setTalking(false);
                       }}
                     >
