@@ -233,9 +233,17 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
                   <button
                     className={`md-tile ${state}`}
                     style={{ '--accent': SHELLS[colour].accent } as CSSProperties}
-                    aria-label={state === 'away' ? `${name}: not found. Get help` : `Open ${name}`}
-                    disabled={editing || state === 'looking' || state === 'connecting' || opening !== null}
-                    onClick={() => (here ? void open(sighting) : onHelp(sighting.robot))}
+                    aria-label={state === 'away' ? `${name}: not found` : `Open ${name}`}
+                    // A duck not found is not a way into the report page:
+                    // that is Help's, below.
+                    disabled={
+                      editing ||
+                      state === 'looking' ||
+                      state === 'connecting' ||
+                      state === 'away' ||
+                      opening !== null
+                    }
+                    onClick={() => here && void open(sighting)}
                   >
                     <span className="where">
                       {state === 'connecting' && 'connecting…'}

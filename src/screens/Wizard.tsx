@@ -61,6 +61,7 @@ import qrBack from '../assets/setup/qr-back.webp';
 import gamepad from '../assets/setup/gamepad.webp';
 import './setup.css';
 import { useBack } from '../robot/backButton';
+import { MOCK_STEP } from '../devmock';
 
 type Step = 'power' | 'pad' | 'find' | 'found' | 'wifi' | 'custom' | 'account' | 'kit' | 'done';
 
@@ -84,7 +85,9 @@ const BOX_H = 268;
 export default function Wizard({ onCancel, onDone }: Props) {
   // Always from the start, a duck seen on My ducks too: turning it on is
   // where the quack is heard, and the scan after it is what finds it.
-  const [step, setStep] = useState<Step>('power');
+  const [step, setStep] = useState<Step>(() =>
+    MOCK_STEP === 'pad' || MOCK_STEP === 'find' ? MOCK_STEP : 'power',
+  );
   const [robot, setRobot] = useState<Found | null>(null);
   /** What "make it yours" chose, for the last screen's picture. */
   const [looks, setLooks] = useState<{ colour: DuckColour; pattern: Pattern } | null>(null);
@@ -715,6 +718,7 @@ function Hello({
 
 function Wifi({ onDone }: { onDone: () => void }) {
   const w = useWifi();
+  const [scanning, setScanning] = useState(false);
 
   return (
     <>
@@ -820,6 +824,9 @@ function Wifi({ onDone }: { onDone: () => void }) {
         </>
       ) : (
         <>
+          <button className="md-go" onClick={() => setScanning(true)} disabled={!!w.busy}>
+            Scan a Wi-Fi QR code
+          </button>
           {w.networks && (
             <button className="md-text wide" onClick={() => void w.sweep()} disabled={!!w.busy}>
               Look again
@@ -829,6 +836,16 @@ function Wifi({ onDone }: { onDone: () => void }) {
             Skip for now
           </button>
         </>
+      )}
+      {scanning && (
+        <Scanner
+          kind="wifi"
+          onCode={(text) => {
+            setScanning(false);
+            w.joinFromQr(text);
+          }}
+          onClose={() => setScanning(false)}
+        />
       )}
     </>
   );

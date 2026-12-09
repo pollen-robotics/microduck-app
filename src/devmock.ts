@@ -31,6 +31,12 @@ const params = new URLSearchParams(location.search);
 export const MOCK = import.meta.env.DEV && params.has('mock') ? params.get('mock') || 'asleep' : null;
 /** `&page=settings` and the like: the page the pretend duck opens on. */
 export const MOCK_PAGE = MOCK !== null ? params.get('page') : null;
+/** `&step=`: open a page part way through — setup at `power`, `pad` or
+ *  `find`; Drive with the rollers popup (`roller`) or its swap clip (`swap`). */
+export const MOCK_STEP = MOCK !== null ? params.get('step') : null;
+/** `&cards`: the duck's accessory cards are set up already. Read by each page
+ *  rather than kept, so frames side by side can each show their own. */
+export const MOCK_CARDS = MOCK !== null && params.has('cards');
 const MOCK_UPDATE = MOCK !== null ? params.get('update') : null;
 const MOCK_HEALTH = MOCK !== null ? params.get('health') : null;
 /** `&reach=held` and the like: why the pretend duck cannot be reached. */

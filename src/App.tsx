@@ -26,7 +26,7 @@ import Drive from './screens/Drive';
 import Fallback from './screens/Fallback';
 import Software from './screens/Software';
 import Gallery from './screens/Gallery';
-import { CardsHome, CardsRead, CardsSetup, CardsWrite } from './screens/Cards';
+import { CardsGuide, CardsHome, CardsRead, CardsSetup, CardsWrite } from './screens/Cards';
 import Gamepad from './screens/Gamepad';
 import {
   SettingsMenu,
@@ -41,7 +41,7 @@ import Help from './screens/Help';
 import Status from './screens/Status';
 import Wizard, { Customize } from './screens/Wizard';
 import { CurrentColour, CurrentPattern } from './screens/DuckMark';
-import { duckHasPack, duckPattern } from './robot/looks';
+import { duckCardsReady, duckHasPack, duckPattern, setDuckCardsReady } from './robot/looks';
 import { listenForBack, useBack } from './robot/backButton';
 import { duckColour } from './robot/colours';
 import {
@@ -55,7 +55,7 @@ import {
 } from './robot/api';
 import { usePhotoWatch, type PhotoWatch } from './robot/photos';
 import { forgetPlace, keepPlace, lastPlace, stampPlace } from './robot/place';
-import { MOCK, MOCK_PAGE, MOCK_REACH } from './devmock';
+import { MOCK, MOCK_CARDS, MOCK_PAGE, MOCK_REACH } from './devmock';
 import './App.css';
 
 /** **A robot opens on its home screen: things to make it do.** How it is
@@ -77,7 +77,7 @@ type Page =
   | CardsPage;
 
 /** NFC cards (`Cards.tsx`): its menu, and the three pages reached from it. */
-type CardsPage = 'cards' | 'cards-read' | 'cards-write' | 'cards-setup';
+type CardsPage = 'cards' | 'cards-read' | 'cards-write' | 'cards-setup' | 'cards-guide';
 
 /** What a back button says it goes back to. */
 const BACK_WORDS: Partial<Record<Page, string>> = {
@@ -489,19 +489,30 @@ export default function App() {
         </main>
       );
 
-    if (page === 'cards' || page === 'cards-read' || page === 'cards-write' || page === 'cards-setup')
+    if (
+      page === 'cards' ||
+      page === 'cards-read' ||
+      page === 'cards-write' ||
+      page === 'cards-setup' ||
+      page === 'cards-guide'
+    )
       return (
         <main>
           {top}
           <Fallback onBack={back}>
             {page === 'cards' ? (
-              <CardsHome onOpen={(view) => go(`cards-${view}` as const)} />
+              <CardsHome
+                onOpen={(view) => go(`cards-${view}` as const)}
+                ready={MOCK !== null ? MOCK_CARDS : duckCardsReady(robot)}
+              />
             ) : page === 'cards-read' ? (
               <CardsRead />
             ) : page === 'cards-write' ? (
               <CardsWrite />
+            ) : page === 'cards-guide' ? (
+              <CardsGuide onSetup={() => go('cards-setup')} />
             ) : (
-              <CardsSetup onDone={back} />
+              <CardsSetup onDone={back} onReady={() => setDuckCardsReady(robot)} />
             )}
           </Fallback>
           {arrival}

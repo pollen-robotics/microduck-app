@@ -3832,6 +3832,13 @@ button.land-key.word {
   font-size: 14px;
 }
 
+/* Crouch, the roller's one word key: longer than Sit or Pick, so a pill. */
+.drive-land button.land-key.word.wide {
+  width: auto;
+  padding: 0 14px;
+  border-radius: 23px;
+}
+
 .drive-land button.land-key.on {
   background: var(--yellow);
   color: var(--ink);
@@ -4208,10 +4215,15 @@ button.profile-avatar .duck.big {
   display: grid;
   place-items: center;
   background: rgba(8, 8, 12, 0.72);
+  /* Sized from the Drive screen, not the phone's: held upright, the screen
+     is turned, and vw/vh would be the wrong way round. */
+  container-type: size;
 }
 
 .land-ask {
-  width: min(420px, 80vw);
+  width: min(420px, 80cqw);
+  max-height: 92cqh;
+  overflow: auto;
   padding: 20px 22px;
   border: 3px solid #4b8bff;
   background: var(--surface);
@@ -4232,6 +4244,66 @@ button.profile-avatar .duck.big {
   line-height: 1.4;
 }
 
+/* The swap close-up: the clip in a white circle beside the words. */
+.land-ask.how {
+  width: min(640px, 94cqw);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 20px;
+}
+.land-ask .swap-clip {
+  position: relative;
+  width: min(230px, 62cqh, 36cqw);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 3px #4b8bff;
+}
+.land-ask .swap-clip video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  /* Each clip's framing (bigger, its ankle moved to the circle's middle) is
+     set on the element: it differs from clip to clip. */
+}
+.land-ask .swap-clac {
+  position: absolute;
+  right: 14%;
+  top: 16%;
+  padding: 3px 8px;
+  border: 2px solid #111;
+  background: #ffd23f;
+  color: #111;
+  font: 400 20px/1 var(--display);
+  transform: rotate(-8deg);
+  animation: swap-pop 0.25s ease-out;
+}
+.land-ask .swap-again {
+  position: absolute;
+  left: 50%;
+  bottom: 10%;
+  transform: translateX(-50%);
+  color: #4b8bff;
+  font: 600 13px/1 var(--body, inherit);
+}
+@keyframes swap-pop { from { transform: rotate(-8deg) scale(0.3) } to { transform: rotate(-8deg) scale(1) } }
+.land-ask .swap-side h2 { font-size: 26px; }
+.land-ask .swap-side p { margin-bottom: 14px; font-size: 13px; }
+.land-ask .swap-side p.swap-warn {
+  margin: -6px 0 14px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--yellow);
+  background: color-mix(in srgb, var(--yellow) 13%, transparent);
+  color: var(--yellow);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .land-ask-row {
   display: flex;
   align-items: center;
@@ -4240,4 +4312,91 @@ button.profile-avatar .duck.big {
 
 .land-ask-row button.primary {
   width: auto;
+}
+
+/* The accessory cards already set up: a small row on top, to how they are
+   played, instead of the big setup card. */
+.cards-home button.cards-mine {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  padding: 16px 18px;
+  border: 2px solid var(--paper);
+  background: var(--surface);
+  color: var(--paper);
+  text-align: left;
+}
+.cards-mine-fan {
+  display: flex;
+  flex: none;
+}
+.cards-mine-fan img {
+  width: 44px;
+  border: 1px solid var(--ink);
+  transform: rotate(-8deg);
+}
+.cards-mine-fan img + img {
+  margin-left: -20px;
+  transform: rotate(0deg);
+}
+.cards-mine-fan img + img + img {
+  transform: rotate(8deg);
+}
+.cards-mine-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.cards-mine-title {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 24px;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+.cards-mine-sub {
+  color: var(--dim);
+  font-size: 14px;
+}
+.cards-mine-go {
+  font-size: 30px;
+  color: var(--dim);
+}
+
+/* How to use the accessory cards. */
+.cards-guide-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cards-guide-list li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.cards-guide-list img {
+  width: 40px;
+  flex: none;
+}
+.cards-guide-list li > span {
+  display: flex;
+  flex-direction: column;
+}
+.cards-guide-name {
+  font-weight: 700;
+}
+.cards-guide-does {
+  color: var(--dim);
+  font-size: 13px;
+}
+.cards-guide-tip {
+  margin-top: 18px;
+}
+.cards-guide .cards-guide-again {
+  display: block;
+  margin: 24px auto 0;
 }

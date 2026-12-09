@@ -51,6 +51,7 @@ export const setupCodeOf = (text: string) => SETUP_CODE.exec(text)?.[1] ?? null;
  *  what it advertises until somebody renames it. */
 export const setupCodeRobot = (code: string) => SETUP_CODE.exec(code)?.[2] ?? null;
 
+
 /** This build can read a setup-code QR with the camera: phones only. */
 export const canScan = () => invoke<boolean>('can_scan');
 

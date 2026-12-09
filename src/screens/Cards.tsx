@@ -103,7 +103,7 @@ function Fan({ done }: { done?: boolean[] }) {
   );
 }
 
-export type CardsView = 'home' | 'read' | 'write' | 'setup';
+export type CardsView = 'home' | 'read' | 'write' | 'setup' | 'guide';
 
 // ── home ─────────────────────────────────────────────────────────────────────
 
@@ -113,24 +113,51 @@ export type CardsView = 'home' | 'read' | 'write' | 'setup';
  * — it is what somebody who just opened the pack came for. Read and Write are
  * the tools behind it, side by side under it.
  */
-export function CardsHome({ onOpen }: { onOpen: (view: Exclude<CardsView, 'home'>) => void }) {
+export function CardsHome({
+  onOpen,
+  ready = false,
+}: {
+  onOpen: (view: Exclude<CardsView, 'home'>) => void;
+  /** The accessory cards are already set up: their setup is then not the
+   *  page's big card but a small button on top, to how they are played. */
+  ready?: boolean;
+}) {
   return (
     <div className="software cards cards-home">
       <h1>NFC cards</h1>
       <p className="sub">Your duck reads and writes cards with its head and beak.</p>
 
-      <section className="cards-hero">
-        <span className="cards-hero-tag">Accessory pack</span>
-        <Fan />
-        <h2 className="cards-hero-title">Set up your cards</h2>
-        <p className="cards-hero-sub">
-          Stick the stickers, flash each card with the right information, and all{' '}
-          {ACCESSORY.length} are ready to play.
-        </p>
-        <button className="primary" onClick={() => onOpen('setup')}>
-          Start
+      {ready && (
+        <button className="cards-mine" onClick={() => onOpen('guide')}>
+          <span className="cards-mine-fan" aria-hidden>
+            {ACCESSORY.slice(0, 3).map((c) => (
+              <img key={c.text} src={c.image} alt="" />
+            ))}
+          </span>
+          <span className="cards-mine-text">
+            <span className="cards-mine-title">Accessory cards</span>
+            <span className="cards-mine-sub">How to use them</span>
+          </span>
+          <span className="cards-mine-go" aria-hidden>
+            ›
+          </span>
         </button>
-      </section>
+      )}
+
+      {!ready && (
+        <section className="cards-hero">
+          <span className="cards-hero-tag">Accessory pack</span>
+          <Fan />
+          <h2 className="cards-hero-title">Set up your cards</h2>
+          <p className="cards-hero-sub">
+            Stick the stickers, flash each card with the right information, and all{' '}
+            {ACCESSORY.length} are ready to play.
+          </p>
+          <button className="primary" onClick={() => onOpen('setup')}>
+            Start
+          </button>
+        </section>
+      )}
 
       <div className="cards-tools">
         <button className="cards-tool read" onClick={() => onOpen('read')}>
@@ -147,6 +174,40 @@ export function CardsHome({ onOpen }: { onOpen: (view: Exclude<CardsView, 'home'
         Works with NTAG213, NTAG215 and NTAG216 stickers and cards, and ISO 15693 (NFC
         Type 5) tags.
       </p>
+    </div>
+  );
+}
+
+// ── how to use them ──────────────────────────────────────────────────────────
+
+/** The accessory cards once set up: what each one does, and how: one touch
+ *  on the head. Setting them up again is at the bottom, for a card rewritten
+ *  or lost. */
+export function CardsGuide({ onSetup }: { onSetup: () => void }) {
+  return (
+    <div className="software cards cards-guide">
+      <h1>Accessory cards</h1>
+      <p className="sub">
+        Put a card on the duck’s head to switch its control mode.
+      </p>
+      <ul className="cards-guide-list">
+        {ACCESSORY.map((c) => (
+          <li key={c.text}>
+            <img src={c.image} alt="" />
+            <span>
+              <span className="cards-guide-name">{c.name}</span>
+              <span className="cards-guide-does">{c.does}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="sub cards-guide-tip">
+        Put its rollers on before the Roller skating card, and its feet back on before any
+        other.
+      </p>
+      <button className="quiet cards-guide-again" onClick={onSetup}>
+        Set them up again
+      </button>
     </div>
   );
 }
@@ -505,7 +566,14 @@ type Step =
  * card already set up here is asked to be lifted off; any other is written at
  * once — it is still on the head — then read back.
  */
-export function CardsSetup({ onDone }: { onDone: () => void }) {
+export function CardsSetup({
+  onDone,
+  onReady,
+}: {
+  onDone: () => void;
+  /** All the accessory cards are set up: kept, so the menu shows it. */
+  onReady?: () => void;
+}) {
   const held = useHold();
   /** `-1` is the sticker page; `ACCESSORY.length` the end. */
   const [index, setIndex] = useState(-1);
@@ -594,6 +662,12 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
   // On the sticker page, a card touched is read and nothing more: held off
   // by the duck, or, on one too old to hold them, by a read always waiting.
   const guardError = useReading(index < 0 && !held, () => {});
+
+  // All of them done: said once, so the menu stops making a big thing of it.
+  const allDone = !card && index >= 0;
+  useEffect(() => {
+    if (allDone) onReady?.();
+  }, [allDone]);
 
   // Each card page starts listening as it opens.
   useEffect(() => {
