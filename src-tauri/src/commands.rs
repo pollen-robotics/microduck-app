@@ -11,9 +11,9 @@
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, Call, ConnectResult, DoParams, EnableParams,
     HealthResult, IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams,
-    NetForgetParams, NetScanResult, NetStatusResult, OsApplyParams, OsStatus, OsSwitchParams,
-    PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult, PoliciesResult,
-    PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
+    NetForgetParams, NetScanResult, NetStatusResult, OsApplyParams, OsRing, OsSetParams, OsStatus,
+    OsSwitchParams, PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult,
+    PoliciesResult, PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
     SetModeParams, SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
     SoundTag, SystemInfoResult, TelemetryResult, TelemetrySetParams, VolumeParams, VolumeResult,
@@ -506,6 +506,27 @@ pub async fn os_switch(session: State<'_, Session>) -> Result<OsStatus, String> 
     )
 }
 
+/// The owner's say over automatic updates: whether the robot installs what
+/// Pollen's fleet server sends it, and which early ring it joins. A field left
+/// `None` keeps its value.
+///
+/// **Only a robot whose `os.status` carries `auto_updates` has the switch.**
+/// An older daemon answers METHOD_NOT_FOUND and an older image NOT_SUPPORTED,
+/// so the screen offers this only when that field is there. Turning updates
+/// off while one installs answers BUSY; the screen hides the switch then.
+#[tauri::command]
+pub async fn os_set(
+    auto_updates: Option<bool>,
+    ring: Option<OsRing>,
+    session: State<'_, Session>,
+) -> Result<OsStatus, String> {
+    typed(
+        session
+            .call(&Call::OsSet(OsSetParams { auto_updates, ring }))
+            .await?,
+    )
+}
+
 // ── gamepads ────────────────────────────────────────────────────────────────
 //
 // A pad is paired to the **robot**, not to the phone: `padd` on the board reads
@@ -841,6 +862,26 @@ mod tests {
         let message = result_of(envelope).unwrap_err();
         assert!(message.starts_with("The duck is busy"), "{message}");
         assert!(message.ends_with("an update is running"), "{message}");
+    }
+
+    /// A 1.4.2 duck's `os.status` has no switch, and reads as "no switch", not
+    /// as off; a 1.5.0 duck's reads back what the owner set.
+    #[test]
+    fn os_status_tells_a_duck_with_the_switch_from_one_without() {
+        use duck_ipc_proto::{OsRing, OsStatus};
+        let old = json!({ "jsonrpc": "2.0", "id": 1, "result": {
+            "machine": "microduck-face-board-v1", "phase": "idle", "progress": 0, "builds": [],
+        }});
+        let old: OsStatus = typed(old).unwrap();
+        assert_eq!((old.auto_updates, old.ring), (None, None));
+
+        let new = json!({ "jsonrpc": "2.0", "id": 1, "result": {
+            "machine": "microduck-face-board-v1", "phase": "idle", "progress": 0, "builds": [],
+            "auto_updates": false, "ring": "beta-tester",
+        }});
+        let new: OsStatus = typed(new).unwrap();
+        assert_eq!(new.auto_updates, Some(false));
+        assert_eq!(new.ring, Some(OsRing::BetaTester));
     }
 
     /// A wrong password comes back as a reply, and has to leave as an error.

@@ -94,6 +94,7 @@ pub fn run() {
             commands::os_check,
             commands::os_apply,
             commands::os_switch,
+            commands::os_set,
             commands::pad_status,
             commands::pad_pair,
             commands::pad_forget,

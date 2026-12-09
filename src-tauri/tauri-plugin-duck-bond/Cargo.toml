@@ -3,6 +3,7 @@ name = "tauri-plugin-duck-bond"
 version = "0.1.0"
 edition = "2021"
 links = "tauri-plugin-duck-bond"
+build = "build.rs"
 
 [dependencies]
 tauri = "2"

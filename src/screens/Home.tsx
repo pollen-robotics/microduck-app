@@ -393,6 +393,8 @@ export default function Home({
   const low = !!battery && battery.percent <= 20;
   const update = os?.available && os.available.build !== os.installed_build ? os.available : null;
   const updating = !!os && ['downloading', 'installing', 'rebooting'].includes(os.phase);
+  /** Installed already (by the fleet, from 1.5.0): only a restart away. */
+  const staged = !!update && !!os?.other?.good && os.other.build === update.build;
 
   const verdict: { tone: 'ok' | 'warn' | 'bad' | 'quiet'; word: string } = !health
     ? { tone: 'quiet', word: 'Saying hello…' }
@@ -512,12 +514,14 @@ export default function Home({
           <Notice
             tone="new"
             icon="download"
-            title="Update ready"
-            go="Update now"
+            title={staged ? 'Ready to restart' : 'Update ready'}
+            go={staged ? 'Restart' : 'Update now'}
             onGo={onSoftware}
             onLater={() => setLater(update.build)}
           >
-            Version {update.version} for {name}. Install it to keep it running at its best.
+            {staged
+              ? `Version ${update.version} is downloaded. It starts at ${name}'s next restart.`
+              : `Version ${update.version} for ${name}. Install it to keep it running at its best.`}
           </Notice>
         )
       )}

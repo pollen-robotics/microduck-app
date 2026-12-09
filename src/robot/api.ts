@@ -461,13 +461,30 @@ export type OsStatus = {
   message: string | null;
   /** How the last update ended, written on the boot after it. */
   last_result: string | null;
+  /** Whether the duck installs Pollen's updates by itself. **Absent on an
+   *  image without the switch (1.4.2 and older), which means "no switch", not
+   *  off**: such a duck only ever updates when asked. */
+  auto_updates?: boolean | null;
+  /** The early ring of Pollen's rollouts the duck joined. Absent like `auto_updates`. */
+  ring?: OsRing | null;
 };
+
+/** `duck_ipc_proto::OsRing`. */
+export type OsRing = 'none' | 'beta-tester' | 'alpha-tester';
+
+/** Whether this duck's image installs Pollen's updates by itself, and so has
+ *  the switch. */
+export const hasAutoUpdates = (s: OsStatus): boolean => typeof s.auto_updates === 'boolean';
 
 export const osStatus = () => invoke<OsStatus>('os_status');
 export const osCheck = () => invoke<OsStatus>('os_check');
 /** The channel's newest, or the named build — older ones included. */
 export const osApply = (build?: string) => invoke<OsStatus>('os_apply', { build: build ?? null });
 export const osSwitch = () => invoke<OsStatus>('os_switch');
+/** The owner's switch. A field left out keeps its value. Only for a duck
+ *  [`hasAutoUpdates`] says has it: an older one refuses the call. */
+export const osSet = (p: { autoUpdates?: boolean; ring?: OsRing }) =>
+  invoke<OsStatus>('os_set', { autoUpdates: p.autoUpdates ?? null, ring: p.ring ?? null });
 
 /** A gamepad the robot is bonded to — `proto::Pad`. */
 export type Pad = {

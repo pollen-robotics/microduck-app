@@ -15,10 +15,26 @@
  * for as long as the robot takes to boot, so a read that fails while
  * following an update means "not back yet", never "broken". The session
  * reconnects on the next call, and `last_result` says how it ended.
+ *
+ * **From 1.5.0 the duck also updates itself**, from Pollen's fleet server: it
+ * installs in the background and never reboots, so the new version starts at
+ * the next restart. Its `os.status` then carries `auto_updates` and `ring`, and
+ * this screen shows the owner's switch. A 1.4.2 duck has neither field, never
+ * updates by itself, and gets the screen as it was.
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { osApply, osCheck, osStatus, osSwitch, type OsBuild, type OsStatus } from '../robot/api';
+import {
+  hasAutoUpdates,
+  osApply,
+  osCheck,
+  osSet,
+  osStatus,
+  osSwitch,
+  type OsBuild,
+  type OsRing,
+  type OsStatus,
+} from '../robot/api';
 import ErrorNote from './ErrorNote';
 
 /** Phases, in words rather than in the script's vocabulary. */
@@ -59,7 +75,7 @@ function megabytes(bytes: number): string {
 
 /** A pending "are you sure", named by what it would do. Inline rather than a
  *  `confirm()` dialog, as on the other screens that reboot the robot. */
-type Ask = { kind: 'switch' } | { kind: 'build'; build: OsBuild } | null;
+type Ask = { kind: 'switch' } | { kind: 'restart' } | { kind: 'build'; build: OsBuild } | null;
 
 export default function Software() {
   const [status, setStatus] = useState<OsStatus | null>(null);
@@ -76,6 +92,10 @@ export default function Software() {
    *  that is not idle, or the link going away, which is the reboot. Until then
    *  an idle read is the moment before the work, not the end of it. */
   const sawWork = useRef(false);
+  /** Whether this screen started the update it follows. One it did not start,
+   *  on a duck that updates itself, is most likely the fleet's, which does not
+   *  reboot at the end. */
+  const startedHere = useRef(false);
 
   /** An update under way: what to follow through the reboot. **Not
    *  `checking`** — a check is a question, answered in a second, and treating
@@ -132,6 +152,7 @@ export default function Software() {
           quiet += 1;
           if (sawWork.current || quiet >= 10) {
             setFollowing(false);
+            startedHere.current = false;
             setChecked(false);
           }
         })
@@ -153,6 +174,7 @@ export default function Software() {
     setAsk(null);
     try {
       const now = await call();
+      startedHere.current = true;
       sawWork.current = now.phase !== 'idle';
       setStatus(now);
       setFollowing(true);
@@ -193,6 +215,11 @@ export default function Software() {
       ? status.available
       : null;
   const other = status.other;
+  /** The newer build is already in the other slot and can boot: put there by
+   *  the fleet, or by an install whose reboot never came. A restart is all it
+   *  takes, and needs no network — `os.switch`, not `os.apply`. */
+  const staged = !!newer && !!other?.good && other.build === newer.build;
+  const automatic = hasAutoUpdates(status) && !startedHere.current;
   // `good` alone, as the robot's own 8090 page decides it. A slot written by
   // flashing a card has no build id (`""`) and is still bootable once it has
   // started healthy — which is the usual state of the slot the robot was
@@ -234,10 +261,42 @@ export default function Software() {
           )}
           {status.message && <span className="stat-sub">{status.message}</span>}
           <span className="stat-sub">
-            The duck reboots at the end and the connection drops until it is back — a
-            minute or two. If the new version does not start, it goes back to this one by
-            itself.
+            {automatic
+              ? 'An automatic update installs in the background, and the duck can be used meanwhile. It starts the next time the duck restarts.'
+              : 'The duck reboots at the end and the connection drops until it is back — a minute or two.'}{' '}
+            If the new version does not start, it goes back to this one by itself.
           </span>
+        </section>
+      ) : staged ? (
+        <section className="card-block accent">
+          <span className="stat-label">Ready to start</span>
+          <span className="big-version">{newer!.version}</span>
+          <span className="stat-sub">
+            Already installed: it starts the next time the duck restarts, or now.
+          </span>
+          {ask?.kind === 'restart' ? (
+            <div className="ask">
+              <p className="row-main">Restart into {newer!.version}?</p>
+              <p className="row-sub">
+                Nothing is downloaded: the duck restarts into what slot {other!.slot} already
+                holds, and is gone for a minute.
+              </p>
+              <button onClick={() => void act('switching', osSwitch)} disabled={locked}>
+                {busy === 'switching' ? 'Restarting…' : 'Restart'}
+              </button>
+              <button className="quiet" onClick={() => setAsk(null)}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              className="primary"
+              onClick={() => setAsk({ kind: 'restart' })}
+              disabled={locked}
+            >
+              Restart into {newer!.version}
+            </button>
+          )}
         </section>
       ) : newer ? (
         <section className="card-block accent">
@@ -274,6 +333,10 @@ export default function Software() {
       )}
 
       {error && <ErrorNote text={error} />}
+
+      {!running && hasAutoUpdates(status) && (
+        <AutoUpdates status={status} onStatus={setStatus} locked={locked} />
+      )}
 
       {!running && (
         <>
@@ -374,5 +437,87 @@ export default function Software() {
         </>
       )}
     </div>
+  );
+}
+
+/** The owner's say over the fleet's updates, on a duck whose image has it.
+ *  Shows what the duck answered, not what was tapped, so a refused call
+ *  changes nothing on screen. Hidden while an update runs, so the BUSY the
+ *  duck would answer then does not come from here. */
+function AutoUpdates({
+  status,
+  onStatus,
+  locked,
+}: {
+  status: OsStatus;
+  onStatus: (s: OsStatus) => void;
+  locked: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const auto = status.auto_updates !== false;
+  const ring: OsRing = status.ring ?? 'none';
+
+  const set = async (p: { autoUpdates?: boolean; ring?: OsRing }) => {
+    setBusy(true);
+    try {
+      onStatus(await osSet(p));
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>Automatic updates</h2>
+      <ul className="rows menu">
+        <li>
+          <button
+            className="row"
+            aria-pressed={auto}
+            disabled={busy || locked}
+            onClick={() => void set({ autoUpdates: !auto })}
+          >
+            <span className="row-main">Enable automatic updates</span>
+            <span className={error ? 'row-sub error' : 'row-sub'}>
+              {error ??
+                (auto
+                  ? 'in the background · a new version starts the next time the duck restarts'
+                  : 'off · the duck keeps this version until you install one here')}
+            </span>
+            <span className="chev" aria-hidden>
+              {auto ? 'on' : 'off'}
+            </span>
+          </button>
+        </li>
+        <li>
+          {/* Alpha is Pollen's own ducks, set by Pollen: shown, and left by the
+              same tap, but not offered. */}
+          <button
+            className="row"
+            aria-pressed={ring !== 'none'}
+            disabled={busy || locked}
+            onClick={() => void set({ ring: ring === 'none' ? 'beta-tester' : 'none' })}
+          >
+            <span className="row-main">
+              Beta tester{ring === 'alpha-tester' && ' [alpha mode]'}
+            </span>
+            <span className="row-sub">
+              {ring === 'alpha-tester'
+                ? "alpha tester · one of Pollen's own ducks, first to get a new version"
+                : ring === 'beta-tester'
+                  ? 'beta tester · a new version comes before everyone else, and may be rougher'
+                  : 'off · a new version comes once it has been tried on other ducks'}
+            </span>
+            <span className="chev" aria-hidden>
+              {ring === 'none' ? 'off' : 'on'}
+            </span>
+          </button>
+        </li>
+      </ul>
+    </>
   );
 }

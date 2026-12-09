@@ -3,7 +3,11 @@
  * only, and only with `?mock` in the URL (`?mock=awake` to start awake): every
  * `invoke` is answered here instead of by the Rust side, so the home screen can
  * be seen asleep and awake without a robot, Bluetooth or Tauri. `&update=ready`
- * offers a new version; `&update=downloading` is one on its way in.
+ * offers a new version; `&update=downloading` is one on its way in;
+ * `&update=hawkbit` is a 1.5.0 duck with the auto-update switch and the fleet's
+ * update installed, waiting for a restart; `&update=staged` is a 1.4.2 duck
+ * with the new version in the other slot, from an install whose reboot never
+ * came.
  * `&health=degraded` and `&health=bad` are a duck that is not well. There is no
  * video — the eye shows its frame and "No video". `&reach=held` (or
  * `not-seen`, `stale-bond`, `code`, `too-old`, `bluetooth`) is a duck this
@@ -155,20 +159,34 @@ export function installMock() {
       update = { phase: 'idle', progress: 0 };
       installed = AVAILABLE.build;
     }
+    /** The new version already in slot B, healthy, until the duck boots it. */
+    const staged =
+      (MOCK_UPDATE === 'hawkbit' || MOCK_UPDATE === 'staged') && installed !== AVAILABLE.build
+        ? { slot: 'B', build: AVAILABLE.build, good: true, installed: null }
+        : null;
     return {
       machine: 'microduck',
       channel: 'stable',
       slot: 'A',
       installed_build: installed,
       available: MOCK_UPDATE ? AVAILABLE : null,
-      other: null,
+      other: staged,
       builds: [],
       phase: update.phase,
       progress: update.progress,
       message: null,
       last_result: null,
+      // `?update=hawkbit`: a 1.5.0 duck, with the switch. Any other value is a
+      // 1.4.2 duck: no such fields.
+      ...(MOCK_UPDATE === 'hawkbit' && {
+        auto_updates: autoUpdates,
+        ring,
+      }),
     };
   }
+
+  let autoUpdates = true;
+  let ring = 'none';
 
   let telemetry = true;
 
@@ -302,7 +320,14 @@ export function installMock() {
         return osNow();
       case 'os_status':
       case 'os_check':
+        return osNow();
       case 'os_switch':
+        if (MOCK_UPDATE === 'hawkbit' || MOCK_UPDATE === 'staged') update = { phase: 'rebooting', progress: 100 };
+        return osNow();
+      case 'os_set':
+        if (MOCK_UPDATE !== 'hawkbit') throw 'METHOD_NOT_FOUND: no such method';
+        if (typeof a.autoUpdates === 'boolean') autoUpdates = a.autoUpdates;
+        if (typeof a.ring === 'string') ring = a.ring;
         return osNow();
       case 'robot_greeting':
         return { api_version: 70, daemon_version: 'mock', revision: null };
