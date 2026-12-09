@@ -10,8 +10,12 @@
  * leave on and watch.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useVideo } from '../robot/video';
+
+/** The blink is 1.2 s; past this the lids are taken away whether or not it
+ *  ever finished. */
+const LIDS_MS = 1600;
 
 export default function Live({
   ip,
@@ -23,7 +27,8 @@ export default function Live({
   /** The frame's colour: the mode that is on. */
   accent: string;
   /** Just woken: the picture appears the way an eye opens, lids parting from
-   *  the line the sleeping screen drew across the middle, with a blink. */
+   *  the line the sleeping screen drew across the middle, with a blink. Once:
+   *  the lids are gone after it, however the animation went. */
   opening?: boolean;
 }) {
   const video = useRef<HTMLVideoElement | null>(null);
@@ -32,6 +37,22 @@ export default function Live({
   useEffect(() => {
     if (video.current && video.current.srcObject !== stream) video.current.srcObject = stream;
   }, [stream]);
+
+  // **The lids go away on their own, not only by being animated away.** On a
+  // phone, an eye opened while the stream was arriving kept them shut: two
+  // dark halves and the line, covering the picture and its tag, until the
+  // page was opened again. The animation had stalled on its first frame, and
+  // only sometimes: a race, never caught in the act — the suspect is WebKit
+  // rebuilding the video's layer under it as the stream attaches. So the
+  // animation is decoration: when it ends, or when it should long have, the
+  // lids are unmounted and the picture is all that is left.
+  const [shut, setShut] = useState(!!opening);
+  useEffect(() => {
+    if (!opening) return;
+    setShut(true);
+    const timer = window.setTimeout(() => setShut(false), LIDS_MS);
+    return () => window.clearTimeout(timer);
+  }, [opening]);
 
   const live = phase === 'connected';
   const mount = info ? ((info.rotate % 360) + 360) % 360 : 0;
@@ -65,10 +86,10 @@ export default function Live({
           )}
         </span>
         {state?.safety.fallen && <span className="eye-fallen">Fallen over</span>}
-        {opening && (
+        {opening && shut && (
           <>
             <span className="eyelid top" aria-hidden />
-            <span className="eyelid bottom" aria-hidden />
+            <span className="eyelid bottom" aria-hidden onAnimationEnd={() => setShut(false)} />
           </>
         )}
       </div>

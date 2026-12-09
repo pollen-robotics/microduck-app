@@ -3,6 +3,7 @@ name = "microduck-app"
 version = "0.9.4"
 description = "The microduck phone app — the robot over BLE, from a phone"
 authors = ["Pollen Robotics"]
+license = "Apache-2.0"
 edition = "2021"
 
 [lib]
