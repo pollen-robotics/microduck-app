@@ -25,6 +25,9 @@ export type Advertised = {
   /** The address the advertisement carries, or `null` from a robot with no
    *  network. Every robot this app supports broadcasts the field. */
   ipv4: string | null;
+  /** The name on its label — the id in its setup code — when its extended
+   *  advertisement carried one. Differs from `name` once it has been renamed. */
+  first_name: string | null;
   /** This computer is connected to it right now. */
   connected: boolean;
 };

@@ -331,6 +331,7 @@ mod tests {
             serves_us: true,
             bonded: false,
             ipv4: ipv4.map(str::to_owned),
+            first_name: None,
             connected: false,
         }
     }

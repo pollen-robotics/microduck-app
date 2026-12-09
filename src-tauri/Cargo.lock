@@ -1080,8 +1080,8 @@ dependencies = [
 
 [[package]]
 name = "duck-ble"
-version = "0.18.9"
-source = "git+https://github.com/pollen-robotics/microduck?rev=6ca1d79#6ca1d79697b4029a2dd218b86d13dca79050676a"
+version = "0.23.1"
+source = "git+https://github.com/pollen-robotics/microduck?rev=9e69a85c#9e69a85c12218a249387d8807a9f9dbd5580490c"
 dependencies = [
  "uuid",
 ]
@@ -4318,7 +4318,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
