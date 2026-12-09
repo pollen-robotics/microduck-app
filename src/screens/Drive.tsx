@@ -25,8 +25,9 @@
  *   wins and the game has the legs again once it is let go (`robotd`); the
  *   duck on its own yields only to the gamepad (`autod`), so touching a stick
  *   switches it off.
- *   Roller (`robot.setMode`) asks first whether its rollers are on, and
- *   leaving it whether they are off; no, and it stays in the mode it was in.
+ *   Roller (`robot.setMode`) first says to put the rollers on (or, leaving
+ *   it, to take them off), the policy stopped while that popup is open;
+ *   Cancel, and it drives on in the mode it was in.
  * - **The banner** says what stands between the sticks and the duck walking
  *   (sitting, standing still, on its own), and is the button that fixes the
  *   first two.
@@ -56,6 +57,7 @@ import {
   robotSetMode,
   robotSound,
   startDriving,
+  stopDriving,
   stopLine,
   type ModeNow,
   type PlayMode,
@@ -161,8 +163,9 @@ export default function Drive({
   const [rolling, setRolling] = useState(false);
   /** Asking whether the rollers are on (`'on'`), or off before `off` starts. */
   const [wheels, setWheels] = useState<'on' | { off: ModeTab } | null>(null);
+
   // Android's back answers the rollers question with Not yet.
-  useBack(wheels ? () => setWheels(null) : null, 2);
+  useBack(wheels ? () => cancelWheels() : null, 2);
   const [talking, setTalking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -426,23 +429,39 @@ export default function Drive({
 
   function pick(t: ModeTab) {
     setSaid(null);
-    // On or off the rollers is a question first: a duck rolling on its feet,
-    // or walking on its wheels, ends on the floor. No, and nothing changes —
-    // it stays in the mode it was in.
-    if (t.key === 'roller') return setWheels(rolling ? { off: { key: 'walk', on: false } } : 'on');
-    if (rolling) return setWheels({ off: t });
+    // On or off the rollers: the duck stops where it stands while it is done
+    // — a policy driving under hands fitting wheels is a duck that kicks —
+    // and the popup says what to do. Cancel, and it walks on in the mode it
+    // was in.
+    if (t.key === 'roller') return askWheels(rolling ? { off: { key: 'walk', on: false } } : 'on');
+    if (rolling) return askWheels({ off: t });
     if (t.key === 'walk' || t.on) return walk();
     play(t.key as PlayMode);
   }
 
-  /** Change the drive mode, once the rollers are said to be on (or off). */
+  /** Open the rollers popup, the policy stopped while it is open. */
+  function askWheels(what: 'on' | { off: ModeTab }) {
+    setWheels(what);
+    void stopDriving().catch(() => {});
+  }
+
+  /** Close it without changing anything: the policy driving again. */
+  function cancelWheels() {
+    setWheels(null);
+    void startDriving().catch(() => {});
+  }
+
+  /** Change the drive mode, the rollers put on (or taken off). */
   async function shift(to: 'walk' | 'roller', then?: ModeTab) {
     setWheels(null);
     setBusy(true);
     try {
       const reply = await robotSetMode(to);
-      // Refused, it stays in the mode it was in, game and all.
-      if (!reply.accepted) return setSaid(reply.reason ?? 'It would not change mode.');
+      if (!reply.accepted) {
+        // Refused, it stays in the mode it was in, game and all — and drives again.
+        setSaid(reply.reason ?? 'It would not change mode.');
+        return;
+      }
       if (to === 'roller') walk();
       setRolling(to === 'roller');
       await settle(
@@ -457,6 +476,8 @@ export default function Drive({
     } catch (e) {
       setSaid(String(e));
     } finally {
+      // Stopped for the popup: driving again, in whichever mode it is now.
+      await startDriving().catch(() => {});
       setBusy(false);
     }
   }
@@ -612,31 +633,31 @@ export default function Drive({
         <Joystick turned={upright} onChange={(v: Vector) => (look.current = v)} disabled={!steers} />
       </div>
       {wheels && (
-        <div className="land-veil" onClick={() => setWheels(null)}>
+        <div className="land-veil" onClick={cancelWheels}>
           <div className="land-ask" role="dialog" aria-modal onClick={(e) => e.stopPropagation()}>
             {wheels === 'on' ? (
               <>
-                <h2>Rollers on?</h2>
-                <p>Put its rollers on before it rolls: on its feet, the rolling would tip it over.</p>
+                <h2>Put its rollers on</h2>
+                <p>It stands still while you do. Once they are on, it rolls.</p>
                 <div className="land-ask-row">
                   <button className="primary" onClick={() => void shift('roller')}>
-                    Yes, they're on
+                    They're on
                   </button>
-                  <button className="quiet" onClick={() => setWheels(null)}>
-                    Not yet
+                  <button className="quiet" onClick={cancelWheels}>
+                    Cancel
                   </button>
                 </div>
               </>
             ) : (
               <>
-                <h2>Rollers off?</h2>
-                <p>Take its rollers off before it walks again: on wheels, its steps would slide.</p>
+                <h2>Take its rollers off</h2>
+                <p>It stands still while you do. Once they are off, it walks.</p>
                 <div className="land-ask-row">
                   <button className="primary" onClick={() => void shift('walk', wheels.off)}>
-                    Yes, they're off
+                    They're off
                   </button>
-                  <button className="quiet" onClick={() => setWheels(null)}>
-                    Not yet
+                  <button className="quiet" onClick={cancelWheels}>
+                    Cancel
                   </button>
                 </div>
               </>

@@ -410,6 +410,9 @@ export const nfcWrite = (text: string, timeoutS: number) =>
   invoke<NfcWriteResult>('nfc_write', { text, timeoutS });
 /** What the next card touched to the duck's head holds. Waits for it. */
 export const nfcRead = (timeoutS: number) => invoke<NfcReadResult>('nfc_read', { timeoutS });
+/** Cards touched to the head read but acted on by nothing, for `ttlS` (or
+ *  ended, `on` false). False: a robot too old to hold them (before v75). */
+export const nfcHold = (on: boolean, ttlS?: number) => invoke<boolean>('nfc_hold', { on, ttlS });
 
 // ── the OS ───────────────────────────────────────────────────────────────────
 
@@ -830,6 +833,10 @@ export const startDriving = () => invoke<Intent>('start_driving');
  * policy finished would set the robot driving again. The robot goes back to its
  * home pose, so this ends a skill mid-run rather than waiting out its length. */
 export const stopDriving = () => invoke<Intent>('stop_driving');
+
+/** Android's status and navigation bars hidden (`on`) or shown: the app's
+ *  full screen. Does nothing on other platforms. */
+export const setImmersive = (on: boolean) => invoke<void>('immersive', { on });
 
 export const robotPolicies = () => invoke<Policies>('robot_policies');
 export const policyCheck = () => invoke<PolicyCheck>('policy_check');

@@ -365,6 +365,15 @@ export default function Home({
         if (replies.some((r) => !r.accepted)) setSaid('It would not stop what it was doing.');
         else setBelief((b) => ({ ...b, game: null }));
       }
+      // Stopped (Stop), the policy is not there to sit it down and the rest
+      // goes wrong: started again first, just for bedtime.
+      if (stopped) {
+        const started = await startDriving();
+        if (started.accepted) {
+          setStoppedHere(false);
+          await new Promise((r) => setTimeout(r, 600));
+        }
+      }
       // Its bedtime, as the pad's held Select: it sits, eases into the rest
       // pose, then goes limp. A few seconds, so watch for it to be done.
       const reply = await robotRest();

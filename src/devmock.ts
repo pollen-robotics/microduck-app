@@ -352,6 +352,9 @@ export function installMock() {
           else enabled = true;
         }
         return yes;
+      case 'nfc_hold':
+        // `&nohold`: a duck from before `nfc.hold` (v75).
+        return !params.has('nohold');
       case 'robot_set_mode':
         // `&nosetmode`: a `btd` that does not route it, as today's.
         if (params.has('nosetmode'))

@@ -96,6 +96,19 @@ pub async fn photo_fetch(
 
 /// Whether this phone saves and shares a photo natively ([`photo_save`], [`photo_share`]). Android's
 /// WebView has neither `navigator.share` nor a long-press "save image", so there it is the plugin.
+/// The app's full screen on Android: the system bars hidden (`on`) or shown again. Nothing
+/// elsewhere: a desktop window and iOS keep theirs.
+#[tauri::command]
+pub async fn immersive(on: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return tauri_plugin_duck_bond::immersive(on).await;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = on;
+        Ok(())
+    }
+}
+
 #[tauri::command]
 pub fn photo_native() -> bool {
     cfg!(target_os = "android")

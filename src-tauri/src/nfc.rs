@@ -13,7 +13,9 @@
 //! A refusal — no card in time, a MIFARE Classic, a locked card — is an answer, with
 //! `written: false` and the duck's reason; only the machinery failing comes back as `Err`.
 
-use duck_ipc_proto::{Call, NfcReadParams, NfcReadResult, NfcWriteParams, NfcWriteResult};
+use duck_ipc_proto::{
+    Call, IntentResult, NfcHoldParams, NfcReadParams, NfcReadResult, NfcWriteParams, NfcWriteResult,
+};
 use tauri::State;
 
 use crate::session::Session;
@@ -43,4 +45,30 @@ pub async fn nfc_read(
             .call(&Call::NfcRead(NfcReadParams { timeout_s }))
             .await?,
     )
+}
+
+/// **Hold the duck's cards off** (`nfc.hold`, v75): while held, a card touched to its head is read
+/// but starts nothing — no mode, no pairing, no photo — so setting up a stack of cards does not
+/// switch the mode with each one. `nfc.read` and `nfc.write` work as ever. The hold ends on its
+/// own after `ttl_s` (the duck caps it at a minute), so the screen says `on` again while it is
+/// open, and `off` when it closes.
+///
+/// `true` when the duck holds them. `false` when it cannot: a robot older than v75 answers with an
+/// error (an older `nfcd` METHOD_NOT_FOUND, an older `btd` PERMISSION_DENIED), and the screen
+/// then guards as before, with a read always waiting. Only the link failing is `Err`.
+#[tauri::command]
+pub async fn nfc_hold(
+    on: bool,
+    ttl_s: Option<u32>,
+    session: State<'_, Session>,
+) -> Result<bool, String> {
+    let reply = session
+        .call(&Call::NfcHold(NfcHoldParams { on, ttl_s }))
+        .await?;
+    if reply.get("error").is_some() {
+        tracing::info!(?reply, "no nfc.hold on this robot; the screen guards with reads");
+        return Ok(false);
+    }
+    let held: IntentResult = crate::commands::typed_result(reply)?;
+    Ok(held.accepted)
 }

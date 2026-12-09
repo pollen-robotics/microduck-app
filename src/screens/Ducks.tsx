@@ -356,7 +356,8 @@ const MAX_DUCKS = 4;
 function Hello({ short, run, onReplay }: { short: boolean; run: boolean; onReplay: () => void }) {
   return (
     <div className={`md-stage${short ? ' short' : ''}`} onClick={onReplay}>
-      <span className="md-stage-rays" aria-hidden />
+      {/* Keyed on the replay, so the rays turn again with the duck. */}
+      <span key={String(run)} className="md-stage-rays" aria-hidden />
       <span className="md-stage-dots" aria-hidden />
       {run && (
         <div

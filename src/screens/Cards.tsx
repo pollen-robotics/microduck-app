@@ -19,7 +19,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { nfcRead, nfcWrite, type NfcReadResult } from '../robot/api';
+import { nfcHold, nfcRead, nfcWrite, type NfcReadResult } from '../robot/api';
 import ErrorNote from './ErrorNote';
 
 /** How long the duck waits for a card. Short, because it cannot be cancelled. */
@@ -191,6 +191,47 @@ function Listening({
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** How long each hold asks for, and how often it is asked again: the duck
+ *  ends it on its own once the screen stops asking. */
+const HOLD_S = 30;
+const HOLD_EVERY_MS = 10_000;
+
+/**
+ * **The duck's cards held off while a card page is open** (`nfc.hold`): a
+ * card touched to its head is read, but switches no mode, starts no pairing
+ * and takes no photo — between two reads, between two cards, after a wait
+ * ran out. Said again every 10 s, ended when the page closes.
+ *
+ * True once the duck holds them; false on a robot from before the hold
+ * (v75) or a call that failed, and the page then guards the old way, with a
+ * read always waiting (`useReading`) — gaps and all.
+ */
+function useHold(): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let supported = true;
+    const ask = async () => {
+      if (!supported) return;
+      try {
+        const yes = await nfcHold(true, HOLD_S);
+        if (!yes) supported = false;
+        if (alive) setHeld(yes);
+      } catch {
+        if (alive) setHeld(false);
+      }
+    };
+    void ask();
+    const every = setInterval(() => void ask(), HOLD_EVERY_MS);
+    return () => {
+      alive = false;
+      clearInterval(every);
+      if (supported) void nfcHold(false).catch(() => {});
+    };
+  }, []);
+  return held;
+}
+
 /**
  * Keeps a read asked of the duck while `on`, again and again: a card touched
  * then is read — handed to `onRead` — and never acted on.
@@ -259,6 +300,7 @@ function cardIn(result: NfcReadResult): Card | undefined {
  * knows. The duck reads it without acting on it.
  */
 export function CardsRead() {
+  useHold();
   const [result, setResult] = useState<NfcReadResult | null>(null);
   const error = useReading(true, setResult);
 
@@ -310,6 +352,7 @@ export function CardsRead() {
  * still shown.
  */
 export function CardsWrite() {
+  useHold();
   const [busy, setBusy] = useState<{ label: string; text: string; until: number } | null>(null);
   const [letGo, setLetGo] = useState(false);
   /** For the answer: a wait let go of that runs out is no news. */
@@ -463,6 +506,7 @@ type Step =
  * once — it is still on the head — then read back.
  */
 export function CardsSetup({ onDone }: { onDone: () => void }) {
+  const held = useHold();
   /** `-1` is the sticker page; `ACCESSORY.length` the end. */
   const [index, setIndex] = useState(-1);
   const [done, setDone] = useState<boolean[]>(() => ACCESSORY.map(() => false));
@@ -547,8 +591,9 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
     }
   }
 
-  // On the sticker page, a card touched is read and nothing more.
-  const guardError = useReading(index < 0, () => {});
+  // On the sticker page, a card touched is read and nothing more: held off
+  // by the duck, or, on one too old to hold them, by a read always waiting.
+  const guardError = useReading(index < 0 && !held, () => {});
 
   // Each card page starts listening as it opens.
   useEffect(() => {

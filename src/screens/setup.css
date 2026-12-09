@@ -741,7 +741,9 @@
   background-image: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 210, 63, 0.16) 0deg 6deg, transparent 6deg 15deg);
   mask-image: radial-gradient(circle at 50% 50%, #000 18%, transparent 62%);
   -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 18%, transparent 62%);
-  animation: hw-rays 60s linear infinite;
+  /* Turns while the duck says hello, then holds still: a WebView redraws every
+     frame while anything moves, and a phone runs hot on a loop that never ends. */
+  animation: hw-rays 6.4s ease-out both;
   pointer-events: none;
 }
 .md-stage-dots {
@@ -822,7 +824,7 @@
 }
 .md-scene .hello .o {
   display: inline-block;
-  animation: hw-o 0.7s ease-in-out infinite;
+  animation: hw-o 0.7s ease-in-out 4;
 }
 .md-fade {
   margin-top: 14px;
@@ -1080,7 +1082,7 @@
 @keyframes hw-shadow { 0% { transform: translateX(250px) scaleX(.8) } 30%, 63% { transform: translateX(0) scaleX(.8) } 70%, 100% { transform: translateX(0) scaleX(1.15) } }
 @keyframes hw-bubble { 0%, 76% { opacity: 0; transform: scale(0) } 82% { opacity: 1; transform: scale(1.15) } 86%, 100% { opacity: 1; transform: scale(1) } }
 @keyframes hw-o { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-7px) } }
-@keyframes hw-rays { to { transform: rotate(360deg) } }
+@keyframes hw-rays { to { transform: rotate(40deg) } }
 @keyframes hw-fade { 0%, 80% { opacity: 0; transform: translateY(12px) } 100% { opacity: 1; transform: translateY(0) } }
 
 @media (prefers-reduced-motion: reduce) {

@@ -49,6 +49,7 @@ import {
   onLinkState,
   isPinError,
   openKnown,
+  setImmersive,
   systemInfo,
   type LinkState,
 } from './robot/api';
@@ -139,6 +140,18 @@ export default function App() {
   // only from My ducks (`robot/backButton.ts`). The setup's own steps, and
   // what is open over a page, go first.
   useEffect(listenForBack, []);
+  // **Full screen, everywhere**: Android's status and navigation bars hidden,
+  // a swipe from the edge bringing them back for a moment. The app is drawn
+  // edge to edge, so on a phone with the three-button bar it sat over the
+  // bottom of every page. Again on coming back, in case Android showed them.
+  useEffect(() => {
+    const hide = () => {
+      if (document.visibilityState === 'visible') void setImmersive(true).catch(() => {});
+    };
+    hide();
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
   useBack(
     view.at === 'robot'
       ? page === 'home'

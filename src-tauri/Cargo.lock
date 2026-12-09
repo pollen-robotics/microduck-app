@@ -1089,7 +1089,7 @@ dependencies = [
 [[package]]
 name = "duck-ipc-proto"
 version = "0.24.1"
-source = "git+https://github.com/pollen-robotics/microduck#446663130b50546f39ee62727afca09386724c36"
+source = "git+https://github.com/pollen-robotics/microduck#c0a8be17fd5ddb4ff89d854525bba2ee428938ed"
 dependencies = [
  "libc",
  "semver",
