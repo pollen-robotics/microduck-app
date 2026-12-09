@@ -5,6 +5,7 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
+    "core:app:allow-exit",
     "blec:default",
     "opener:default",
     "auth-session:default"

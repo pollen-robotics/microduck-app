@@ -7,6 +7,9 @@ import android.content.ContentValues
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.io.File
 import java.io.IOException
 import android.bluetooth.BluetoothDevice
@@ -29,6 +32,9 @@ import app.tauri.plugin.Plugin
 
 @InvokeArg
 class BondArgs { var address: String = "" }
+
+@InvokeArg
+class ImmersiveArgs { var on: Boolean = false }
 
 /** A duck's photo the app has kept: the file, and the duck's name for it (its time taken). */
 @InvokeArg
@@ -86,6 +92,25 @@ class DuckBondPlugin(private val activity: Activity) : Plugin(activity) {
      * those is usually not prompted again — but the permission still has to be declared and
      * requested, or Android drops every connection to a local address without a word.
      */
+    /** The app in full screen, as a game: the status and navigation bars hidden, a swipe from the
+     *  edge showing them for a moment. Without it, phones with the three-button bar have it drawn
+     *  over the bottom of the pages, the app being edge to edge. */
+    @Command
+    fun immersive(invoke: Invoke) {
+        val args = invoke.parseArgs(ImmersiveArgs::class.java)
+        activity.runOnUiThread {
+            val window = activity.window
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            if (args.on) {
+                bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                bars.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                bars.show(WindowInsetsCompat.Type.systemBars())
+            }
+            invoke.resolve()
+        }
+    }
+
     @Command
     fun ensureLocalNetwork(invoke: Invoke) {
         if (Build.VERSION.SDK_INT < LOCAL_NETWORK_SDK ||

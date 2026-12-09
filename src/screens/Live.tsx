@@ -14,8 +14,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useVideo } from '../robot/video';
 
 /** The blink is 1.2 s; past this the lids are taken away whether or not it
- *  ever finished. */
+ *  ever finished (a stalled animation must not hide the picture: PR #48). */
 const LIDS_MS = 1600;
+
+/** The streams whose eye has already opened on home: coming back from Drive
+ *  to the same picture does not blink again. A new connection — the first
+ *  one, or after the duck slept — is a new stream, and opens its eye. */
+const opened = new WeakSet<MediaStream>();
 
 export default function Live({
   ip,
@@ -26,9 +31,7 @@ export default function Live({
   ip: string;
   /** The frame's colour: the mode that is on. */
   accent: string;
-  /** Just woken: the picture appears the way an eye opens, lids parting from
-   *  the line the sleeping screen drew across the middle, with a blink. Once:
-   *  the lids are gone after it, however the animation went. */
+  /** Just woken: the eye opens even on a picture it has opened before. */
   opening?: boolean;
 }) {
   const video = useRef<HTMLVideoElement | null>(null);
@@ -38,27 +41,44 @@ export default function Live({
     if (video.current && video.current.srcObject !== stream) video.current.srcObject = stream;
   }, [stream]);
 
-  // **The lids go away on their own, not only by being animated away.** On a
-  // phone, an eye opened while the stream was arriving kept them shut: two
-  // dark halves and the line, covering the picture and its tag, until the
-  // page was opened again. The animation had stalled on its first frame, and
-  // only sometimes: a race, never caught in the act — the suspect is WebKit
-  // rebuilding the video's layer under it as the stream attaches. So the
-  // animation is decoration: when it ends, or when it should long have, the
-  // lids are unmounted and the picture is all that is left.
-  const [shut, setShut] = useState(!!opening);
+  // **The eye opens when the picture arrives**, the way an eye opens: lids
+  // parting from the line across the middle, with a blink. Shut until the
+  // first frame plays — over the black of connecting, not after it — then
+  // the blink, then gone: on the first connection as after waking it.
+  const [lids, setLids] = useState<'none' | 'shut' | 'opening'>(() =>
+    opening || !stream || !opened.has(stream) ? 'shut' : 'none',
+  );
+  const down = phase === 'failed' || phase === 'closed' || phase === 'idle';
   useEffect(() => {
-    if (!opening) return;
-    setShut(true);
-    const timer = window.setTimeout(() => setShut(false), LIDS_MS);
-    return () => window.clearTimeout(timer);
+    if (opening) setLids('shut');
   }, [opening]);
+  useEffect(() => {
+    // No picture coming: no lids over the retry.
+    if (down) setLids((was) => (was === 'shut' ? 'none' : was));
+  }, [down]);
+  useEffect(() => {
+    if (lids !== 'opening') return;
+    const timer = window.setTimeout(() => setLids('none'), LIDS_MS);
+    return () => window.clearTimeout(timer);
+  }, [lids]);
+  // And if the first frame is never announced, the lids open anyway soon after
+  // the connection is up: shut lids must never be what hides the picture.
+  const connected = phase === 'connected';
+  useEffect(() => {
+    if (!connected || lids !== 'shut') return;
+    const timer = window.setTimeout(playing, 2500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected, lids, stream]);
+  function playing() {
+    if (stream) opened.add(stream);
+    setLids((was) => (was === 'shut' ? 'opening' : was));
+  }
 
   const live = phase === 'connected';
   const mount = info ? ((info.rotate % 360) + 360) % 360 : 0;
   const quarter = mount === 90 || mount === 270;
   const [w, h] = info ? (quarter ? [info.height, info.width] : [info.width, info.height]) : [16, 9];
-  const down = phase === 'failed' || phase === 'closed' || phase === 'idle';
 
   return (
     <div className="eye" style={{ '--accent': accent } as React.CSSProperties}>
@@ -70,6 +90,7 @@ export default function Live({
           playsInline
           muted
           controls={false}
+          onPlaying={playing}
         />
         <span className="eye-tags">
           <span className={`eye-tag${live ? ' live' : ''}`}>
@@ -86,10 +107,14 @@ export default function Live({
           )}
         </span>
         {state?.safety.fallen && <span className="eye-fallen">Fallen over</span>}
-        {opening && shut && (
+        {lids !== 'none' && (
           <>
-            <span className="eyelid top" aria-hidden />
-            <span className="eyelid bottom" aria-hidden onAnimationEnd={() => setShut(false)} />
+            <span className={`eyelid top ${lids}`} aria-hidden />
+            <span
+              className={`eyelid bottom ${lids}`}
+              aria-hidden
+              onAnimationEnd={() => setLids('none')}
+            />
           </>
         )}
       </div>

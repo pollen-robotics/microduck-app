@@ -72,3 +72,17 @@ pub async fn share_photo(path: &str, name: &str) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())
 }
+
+/// Hide the status and navigation bars (`on`), or show them again: the app's full screen.
+#[cfg(target_os = "android")]
+pub async fn immersive(on: bool) -> Result<(), String> {
+    #[derive(serde::Serialize)]
+    struct Args {
+        on: bool,
+    }
+    let handle = HANDLE.get().ok_or("the window plugin is unavailable")?;
+    handle
+        .run_mobile_plugin_async::<()>("immersive", Args { on })
+        .await
+        .map_err(|e| e.to_string())
+}

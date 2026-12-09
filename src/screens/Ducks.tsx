@@ -22,7 +22,7 @@
  * the bottom for the rest (`Help.tsx` tries once, then says why).
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import PinForm from './PinForm';
 import {
   accessError,
@@ -39,8 +39,13 @@ import {
   type Sighting,
 } from '../robot/api';
 import ErrorNote from './ErrorNote';
-import DuckMark from './DuckMark';
 import { duckColour } from '../robot/colours';
+import ShellHead, { SHELLS } from './ShellHead';
+import { duckPattern } from '../robot/looks';
+import walk from '../assets/setup/walk.webp';
+import sit from '../assets/setup/sit.webp';
+import './setup.css';
+import { useBack } from '../robot/backButton';
 
 type Props = {
   /** A known robot has answered with its serial; open it. */
@@ -78,6 +83,21 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
   /** The card asking for a PIN: a robot remembered without one, or whose
    *  remembered one was refused — somebody ran `set-pin` on it. */
   const [asking, setAsking] = useState<{ key: string; error: string | null } | null>(null);
+  // Android's back closes what is open — a question, an error, Edit — before
+  // it closes the app.
+  useBack(
+    forgetting || asking || failed || editing
+      ? () => {
+          setForgetting(null);
+          setAsking(null);
+          setFailed(null);
+          setEditing(false);
+        }
+      : null,
+    2,
+  );
+  /** The hello animation is playing; off for a moment to replay it. */
+  const [run, setRun] = useState(true);
 
   async function look() {
     setLooking(true);
@@ -133,7 +153,6 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
     setNearby((was) =>
       was ? { ...was, known: was.known.filter((s) => keyOf(s.robot) !== keyOf(robot)) } : was,
     );
-    if (left.length === 0) onSetUp();
   }
 
   /** Every known robot, with what the last sweep heard of it — or, for one
@@ -147,114 +166,228 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
   });
   const fresh = nearby?.new ?? [];
 
-  return (
+  const hasDuck = known.length > 0;
+  const full = known.length >= MAX_DUCKS;
+  /** A duck nobody has set up is nearby: the set-up button offers that one. */
+  const offer = fresh.length === 1 ? fresh[0] : undefined;
+  const failedOn = failed && cards.find((c) => keyOf(c.sighting.robot) === failed.key);
+  const askingOn = asking && cards.find((c) => keyOf(c.sighting.robot) === asking.key);
+  const forgettingOn = forgetting && cards.find((c) => keyOf(c.sighting.robot) === forgetting);
+
+  const addLabel = offer ? (
     <>
-      <div className="title-row">
-        <h1>My ducks</h1>
-        <button className="link" onClick={() => setEditing(!editing)}>
-          {editing ? 'Done' : 'Edit'}
+      Set up
+      <br />
+      {offer.name}
+    </>
+  ) : fresh.length > 1 ? (
+    <>
+      Set up a new duck
+      <br />({fresh.length} nearby)
+    </>
+  ) : (
+    <>
+      Set up a new
+      <br />
+      Microduck
+    </>
+  );
+
+  return (
+    <div className="md-screen">
+      <div className="md-top">
+        <span className="md-wordmark">MICRODUCK</span>
+        <button className="md-text" onClick={replay} aria-label="Play the hello animation again">
+          <svg aria-hidden width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
         </button>
       </div>
-      <p className="sub">{looking ? 'Looking around…' : 'Tap a duck to connect.'}</p>
 
-      {error && <ErrorNote text={error} />}
+      <Hello short={full} run={run} onReplay={replay} />
 
-      <ul className="duck-cards">
-        {cards.map(({ sighting, swept }) => {
-          const key = keyOf(sighting.robot);
-          const here = sighting.seen !== null;
-          const state = opening === key ? 'connecting' : here ? 'here' : swept ? 'away' : 'looking';
-          return (
-            <li key={key}>
-              {forgetting === key ? (
-                <div className="duck-card ask">
-                  <p className="row-main">Forget {sighting.robot.name}?</p>
-                  <p className="row-sub">
-                    The duck itself is not changed. Set it up again to get it back.
-                  </p>
-                  <button className="danger" onClick={() => void forget(sighting.robot)}>
-                    Forget it
-                  </button>
-                  <button className="quiet" onClick={() => setForgetting(null)}>
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <div className={`duck-card ${state}`}>
-                  <button
-                    className="duck-card-main"
-                    disabled={editing || !here || opening !== null}
-                    onClick={() => void open(sighting)}
-                  >
-                    <DuckMark colour={duckColour(sighting.robot)} />
-                    <span className="duck-card-text">
-                      <span className="row-main">{sighting.robot.name || 'a duck'}</span>
-                      <span className="row-sub">
-                        <span className={`dot ${state}`} />
-                        {state === 'connecting' && 'connecting…'}
-                        {state === 'here' &&
-                          (sighting.seen?.ipv4 ? 'nearby · on wifi' : 'nearby · no wifi')}
-                        {state === 'away' && 'not found — off, or out of range'}
-                        {state === 'looking' && 'looking…'}
-                      </span>
-                    </span>
-                    {state === 'here' && !editing && <span className="chev">›</span>}
-                  </button>
-                  {editing && (
-                    <button className="link danger-text" onClick={() => setForgetting(key)}>
-                      Forget
-                    </button>
-                  )}
-                  {failed?.key === key && <ErrorNote text={failed.why} />}
-                  {(failed?.key === key || state === 'away') && !editing && (
-                    <button className="link" onClick={() => onHelp(sighting.robot)}>
-                      Get help
-                    </button>
-                  )}
-                  {asking?.key === key && !editing && (
-                    <PinForm
-                      name={sighting.robot.name || 'this duck'}
-                      error={asking.error}
-                      busy={opening === key}
-                      onSubmit={(pin) => void open(sighting, pin)}
-                      onCancel={() => setAsking(null)}
-                    />
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-
-      {fresh.length > 0 && !editing && (
-        <div className="banner">
-          <div className="banner-head">
-            {/* Its own colour if this phone knew it before, forgotten since. */}
-            {fresh.length === 1 && <DuckMark colour={duckColour(fresh[0])} />}
-            <p className="row-main">
-              {fresh.length === 1
-                ? `A new duck is nearby: ${fresh[0].name}`
-                : `${fresh.length} new ducks are nearby`}
-            </p>
-          </div>
-          <button onClick={() => onSetUp(fresh.length === 1 ? fresh[0] : undefined)}>
-            Set it up
-          </button>
+      {!hasDuck && (
+        <div className="md-fade">
+          <h1>Meet your duck.</h1>
+          <p className="sub" style={{ marginTop: 10, fontSize: 15, lineHeight: 1.55 }}>
+            Let's switch it on, find it and put it on your Wi‑Fi. Then it's all yours.
+          </p>
         </div>
       )}
 
-      <div className="actions">
-        <button className="quiet" onClick={() => void look()} disabled={looking}>
-          {looking ? 'Looking…' : 'Look again'}
-        </button>
-        <button className="quiet" onClick={() => onSetUp()}>
-          ＋ Set up a new duck
-        </button>
-        <button className="quiet" onClick={() => onHelp(known.length === 1 ? known[0] : null)}>
-          Get help
-        </button>
+      <div className="md-welcome-foot">
+        {error && <ErrorNote text={error} />}
+
+        {hasDuck && (
+          <ul className="md-grid">
+            {cards.map(({ sighting, swept }) => {
+              const key = keyOf(sighting.robot);
+              const here = sighting.seen !== null;
+              const state =
+                opening === key ? 'connecting' : here ? 'here' : swept ? 'away' : 'looking';
+              const colour = duckColour(sighting.robot) ?? 'cream';
+              const name = sighting.robot.name || 'a duck';
+              return (
+                <li key={key}>
+                  <button
+                    className={`md-tile ${state}`}
+                    style={{ '--accent': SHELLS[colour].accent } as CSSProperties}
+                    aria-label={state === 'away' ? `${name}: not found. Get help` : `Open ${name}`}
+                    disabled={editing || state === 'looking' || state === 'connecting' || opening !== null}
+                    onClick={() => (here ? void open(sighting) : onHelp(sighting.robot))}
+                  >
+                    <span className="where">
+                      {state === 'connecting' && 'connecting…'}
+                      {state === 'here' && (sighting.seen?.ipv4 ? 'nearby · wifi' : 'nearby')}
+                      {state === 'away' && 'not found'}
+                      {state === 'looking' && 'looking…'}
+                    </span>
+                    <span className="head">
+                      <ShellHead colour={colour} pattern={duckPattern(sighting.robot)} />
+                    </span>
+                    <span className="name">{name}</span>
+                  </button>
+                  {editing && (
+                    <button
+                      className="forget"
+                      aria-label={`Forget ${name}`}
+                      onClick={() => setForgetting(key)}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+            {!full && !editing && (
+              <li>
+                <button className={`md-add${fresh.length ? ' fresh' : ''}`} onClick={() => onSetUp(offer)}>
+                  <span className="plus" aria-hidden>
+                    +
+                  </span>
+                  <span>{addLabel}</span>
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
+
+        {forgettingOn && (
+          <div className="md-ask">
+            <p className="row-main">Forget {forgettingOn.sighting.robot.name}?</p>
+            <p className="sub">The duck itself is not changed. Set it up again to get it back.</p>
+            <button className="danger" onClick={() => void forget(forgettingOn.sighting.robot)}>
+              Forget it
+            </button>
+            <button className="quiet" onClick={() => setForgetting(null)}>
+              Cancel
+            </button>
+          </div>
+        )}
+
+        {askingOn && !editing && (
+          <div className="md-ask">
+            <PinForm
+              name={askingOn.sighting.robot.name || 'this duck'}
+              error={asking.error}
+              busy={opening === asking.key}
+              onSubmit={(pin) => void open(askingOn.sighting, pin)}
+              onCancel={() => setAsking(null)}
+            />
+          </div>
+        )}
+
+        {failedOn && failed && !editing && (
+          <div className="md-ask">
+            <ErrorNote text={failed.why} />
+            <button className="quiet" onClick={() => onHelp(failedOn.sighting.robot)}>
+              Get help
+            </button>
+          </div>
+        )}
+
+        {hasDuck && full && !editing && (
+          <button className="md-add md-addbar" onClick={() => onSetUp(offer)}>
+            <span className="plus" aria-hidden>
+              +{' '}
+            </span>
+            Set up a new Microduck
+          </button>
+        )}
+
+        {hasDuck ? (
+          <div className="md-welcome-links">
+            <button className="md-text" onClick={() => void look()} disabled={looking || editing}>
+              {looking ? 'Looking…' : 'Look again'}
+            </button>
+            <button className="md-text" onClick={() => setEditing(!editing)}>
+              {editing ? 'Done' : 'Edit'}
+            </button>
+            <button
+              className="md-text"
+              disabled={editing}
+              onClick={() => onHelp(known.length === 1 ? known[0] : null)}
+            >
+              Help
+            </button>
+          </div>
+        ) : (
+          <button className="md-go" onClick={() => onSetUp(offer)}>
+            Set up a new Microduck
+          </button>
+        )}
       </div>
-    </>
+    </div>
+  );
+
+  function replay() {
+    setRun(false);
+    window.setTimeout(() => setRun(true), 40);
+  }
+}
+
+/** A phone holds this many ducks on the welcome grid before the set-up button
+ *  moves under it. */
+const MAX_DUCKS = 4;
+
+/** The duck walks in, looks left and right, sits down and says hello. Tap to
+ *  see it again. */
+function Hello({ short, run, onReplay }: { short: boolean; run: boolean; onReplay: () => void }) {
+  return (
+    <div className={`md-stage${short ? ' short' : ''}`} onClick={onReplay}>
+      {/* Keyed on the replay, so the rays turn again with the duck. */}
+      <span key={String(run)} className="md-stage-rays" aria-hidden />
+      <span className="md-stage-dots" aria-hidden />
+      {run && (
+        <div
+          className="md-scene"
+          role="img"
+          aria-label="Microduck walks in, looks left and right, sits down and says hello"
+        >
+          <span className="shadow" aria-hidden />
+          <div className="walker">
+            <div>
+              <img src={walk} alt="" draggable={false} />
+            </div>
+          </div>
+          <img className="sitter" src={sit} alt="" draggable={false} />
+          <div className="hello">
+            <span className="md-bubble">
+              <span>HELL</span>
+              {[0, 1, 2, 3].map((i) => (
+                <span key={i} className="o" style={{ animationDelay: `${(5.6 + i * 0.12).toFixed(2)}s` }}>
+                  O
+                </span>
+              ))}
+              <span>!</span>
+              <svg width="24" height="20" viewBox="0 0 24 20" style={{ left: 170, bottom: -19 }}>
+                <path d="M0 0h24L18 20z" fill="#FAF8F2" />
+              </svg>
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

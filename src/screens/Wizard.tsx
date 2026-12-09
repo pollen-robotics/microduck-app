@@ -1,11 +1,12 @@
 /**
- * Setting up a new duck, one question per screen.
+ * Setting up a new duck, one question per screen, as the design draws it:
+ * **turn it on, flash its QR code, check it quacked, put it on wifi, make it
+ * yours, sign it in, say whether the pack came with it — ready.**
  *
- * **Find it, check it is yours, put it on wifi, name it, optionally sign it
- * in.** Each step reads the robot before asking anything of it, so a robot
- * that is already on a network is told so rather than asked again — which is
- * also what makes running this on a half-set-up robot safe, and what makes
- * every step after the first skippable without a special case.
+ * Each step reads the robot before asking anything of it, so a robot that is
+ * already on a network is told so rather than asked again — which is also
+ * what makes running this on a half-set-up robot safe, and what makes every
+ * step after finding it skippable without a special case.
  *
  * **All of it is Bluetooth**, because a robot out of a box has no network to
  * be reached over: `app-path-design.md` §2.2, and the reason this app is a
@@ -16,36 +17,29 @@
  * which is true, and setting it up again picks up where it left off.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import Account from './Account';
-import PinForm from './PinForm';
 import PrivacyLink from './PrivacyLink';
-import Scanner from './Scanner';
+import Scanner, { decodeImage } from './Scanner';
+import ErrorNote from './ErrorNote';
+import ShellHead, { GEO, PATTERN_SWATCH, SHELLS } from './ShellHead';
+import { JoinProgress, bars, useWifi } from './Steps';
 import {
-  accessError,
   canScan,
   forgetRobot,
   isPinError,
-  PIN_NEEDED,
   lookAround,
-  netConnect,
-  netScan,
-  netStatus,
   robotChirp,
   selectRobot,
   setName,
+  setupCodeOf,
   setupCodeRobot,
   systemInfo,
   type Advertised,
-  type Joining,
-  type NetStatus,
-  type Network,
   type SystemInfo,
 } from '../robot/api';
-import { settle } from '../robot/settle';
-import ErrorNote from './ErrorNote';
+import { withDetail } from '../robot/say';
 import { NAME_MAX, NAME_RULE, cleanName, isGoodName } from '../robot/naming';
-import DuckMark, { HEADS } from './DuckMark';
 import {
   COLOURS,
   COLOUR_WORDS,
@@ -54,77 +48,101 @@ import {
   type DuckColour,
   type DuckKey,
 } from '../robot/colours';
+import {
+  PATTERNS,
+  PATTERN_WORDS,
+  duckPattern,
+  setDuckHasPack,
+  setDuckPattern,
+  type Pattern,
+} from '../robot/looks';
+import powerSide from '../assets/setup/power-side.webp';
+import qrBack from '../assets/setup/qr-back.webp';
+import gamepad from '../assets/setup/gamepad.webp';
+import './setup.css';
+import { useBack } from '../robot/backButton';
 
-type Step = 'find' | 'hello' | 'wifi' | 'name' | 'colour' | 'account' | 'done';
+type Step = 'power' | 'pad' | 'find' | 'found' | 'wifi' | 'custom' | 'account' | 'kit' | 'done';
 
 /** The steps the dots count. `done` is where they lead, not one of them. */
-const STEPS: Step[] = ['find', 'hello', 'wifi', 'name', 'colour', 'account'];
+const ORDER: Step[] = ['power', 'pad', 'find', 'found', 'wifi', 'custom', 'account', 'kit'];
 
 type Props = {
-  /** The robot to set up, when the user already picked one on My ducks. */
-  preselect?: Advertised;
-  /** Leave without finishing. Absent when there is nowhere to go back to —
-   *  a phone that knows no robot has only this screen. */
+  /** Leave without finishing: back to My ducks. */
   onCancel?: () => void;
   /** Set up. The robot is connected and known. */
   onDone: (robot: { name: string; address: string; serial: string | null }) => void;
 };
 
-export default function Wizard({ preselect, onCancel, onDone }: Props) {
-  const [step, setStep] = useState<Step>('find');
-  /** Used once: coming back to the first step means choosing again. */
-  const [pre, setPre] = useState(preselect);
-  const [robot, setRobot] = useState<{ seen: Advertised; info: SystemInfo } | null>(null);
+type Found = { seen: Advertised; info: SystemInfo };
 
-  const at = STEPS.indexOf(step);
+/** The head drawn on the hero: 220 wide, centred in the 268-high picture box
+ *  every step shares, so titles sit at the same height on each. */
+const HEAD_W = 220;
+const BOX_H = 268;
+
+export default function Wizard({ onCancel, onDone }: Props) {
+  // Always from the start, a duck seen on My ducks too: turning it on is
+  // where the quack is heard, and the scan after it is what finds it.
+  const [step, setStep] = useState<Step>('power');
+  const [robot, setRobot] = useState<Found | null>(null);
+  /** What "make it yours" chose, for the last screen's picture. */
+  const [looks, setLooks] = useState<{ colour: DuckColour; pattern: Pattern } | null>(null);
+
+  const at = ORDER.indexOf(step);
+  const key: DuckKey | null = robot ? { serial: robot.info.serial, address: robot.seen.address } : null;
 
   function back() {
-    if (step === 'find' || step === 'hello') {
-      setStep('find');
+    if (step === 'power') return onCancel?.();
+    if (step === 'find' || step === 'found') {
       setRobot(null);
-      setPre(undefined);
-      if (step === 'find') onCancel?.();
-    } else {
-      setStep(STEPS[at - 1]);
+      setStep(step === 'find' ? 'pad' : 'find');
+      return;
     }
+    setStep(ORDER[at - 1]);
   }
 
+  const canBack = step !== 'done' && (step !== 'power' || !!onCancel);
+  // Android's back is the Back above; on the last screen it does nothing,
+  // where My ducks would skip Start playing.
+  useBack(canBack ? back : () => {}, 1);
+
   return (
-    <div className={step === 'find' ? 'wizard with-foot' : 'wizard'}>
-      <div className="wizard-top">
-        {(step !== 'find' || onCancel) && step !== 'done' ? (
-          <button className="quiet back" onClick={back}>
-            ← {step === 'find' ? 'my ducks' : 'back'}
+    <div className="md-screen">
+      <div className="md-top">
+        {canBack ? (
+          <button className="md-text back" onClick={back}>
+            <svg aria-hidden width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M13 5H2M5 1 1 5l4 4" />
+            </svg>
+            {step === 'power' ? 'My ducks' : 'Back'}
           </button>
         ) : (
           <span />
         )}
-        {step !== 'done' && (
-          <ol className="dots" aria-label={`step ${at + 1} of ${STEPS.length}`}>
-            {STEPS.map((s, i) => (
-              <li key={s} className={i < at ? 'past' : i === at ? 'now' : ''} />
+        {at >= 0 && (
+          <ol className="md-dots" aria-label={`Step ${at + 1} of ${ORDER.length}`}>
+            {ORDER.map((s, i) => (
+              <li key={s} className={(i <= at ? 'on' : '') + (i === at ? ' now' : '')} />
             ))}
           </ol>
         )}
       </div>
 
+      {step === 'power' && <Power onYes={() => setStep('pad')} />}
+      {step === 'pad' && <Pad onOff={() => setStep('find')} />}
       {step === 'find' && (
         <Find
-          preselect={pre}
           onFound={(seen, info) => {
             setRobot({ seen, info });
-            setStep('hello');
+            setStep('found');
           }}
         />
       )}
-      {step === 'find' && (
-        <div className="privacy-foot">
-          <PrivacyLink />
-        </div>
-      )}
-      {step === 'hello' && robot && (
+      {step === 'found' && robot && key && (
         <Hello
-          name={robot.info.name}
+          robot={robot}
+          colour={duckColour(key) ?? duckColour(robot.seen) ?? 'cream'}
           onYes={() => setStep('wifi')}
           onNo={async () => {
             // It said who it was, so it was remembered. It is not this
@@ -137,87 +155,258 @@ export default function Wizard({ preselect, onCancel, onDone }: Props) {
               last_used: 0,
             });
             setRobot(null);
-            setPre(undefined);
             setStep('find');
           }}
         />
       )}
-      {step === 'wifi' && <WifiStep onDone={() => setStep('name')} />}
-      {step === 'name' && robot && (
-        <NameStep
+      {step === 'wifi' && <Wifi onDone={() => setStep('custom')} />}
+      {step === 'custom' && robot && key && (
+        <Customize
+          duck={key}
           current={robot.info.name}
-          onDone={(name) => {
+          onDone={(name, chosen) => {
             setRobot({ ...robot, info: { ...robot.info, name } });
-            setStep('colour');
+            setLooks(chosen);
+            setStep('account');
           }}
         />
       )}
-      {step === 'colour' && robot && (
-        <ColourStep
-          duck={{ serial: robot.info.serial, address: robot.seen.address }}
-          name={robot.info.name}
-          onDone={() => setStep('account')}
+      {step === 'account' && (
+        <>
+          <Words
+            plain
+            title="Sign it in"
+            sub="With a 🤗 Hugging Face account, you can reach your duck from anywhere and share it. This is optional, and you can do it later from its settings."
+          />
+          <div className="md-account">
+            <Account onDone={() => setStep('kit')} />
+          </div>
+        </>
+      )}
+      {step === 'kit' && key && (
+        <Kit
+          onAnswer={(has) => {
+            setDuckHasPack(key, has);
+            setStep('done');
+          }}
         />
       )}
-      {step === 'account' && <SignIn onDone={() => setStep('done')} />}
-      {step === 'done' && robot && (
-        <>
-          <div className="hero">
-            <DuckMark big colour={duckColour({ serial: robot.info.serial, address: robot.seen.address })} />
-            <h1>{robot.info.name} is ready</h1>
-            <p className="sub">
-              Next time, it is one tap from My ducks whenever it is switched on nearby.
-            </p>
-          </div>
-          <button
-            className="primary"
-            onClick={() =>
-              onDone({
-                name: robot.info.name,
-                address: robot.seen.address,
-                serial: robot.info.serial,
-              })
-            }
-          >
-            Start playing
-          </button>
-        </>
+      {step === 'done' && robot && key && (
+        <Ready
+          name={robot.info.name}
+          colour={looks?.colour ?? duckColour(key) ?? 'cream'}
+          pattern={looks?.pattern ?? duckPattern(key)}
+          onStart={() =>
+            onDone({ name: robot.info.name, address: robot.seen.address, serial: robot.info.serial })
+          }
+        />
       )}
     </div>
   );
 }
 
-// ── 1. find it ───────────────────────────────────────────────────────────────
+// ── shared bits ──────────────────────────────────────────────────────────────
+
+function Words({
+  title,
+  sub,
+  kicker,
+  plain,
+}: {
+  title: string;
+  sub?: ReactNode;
+  kicker?: string;
+  /** No picture above: a gap instead, and left-aligned. */
+  plain?: boolean;
+}) {
+  return (
+    <div className={`md-words ${plain ? 'plain' : 'center'}`}>
+      {kicker && <div className="md-kicker">{kicker}</div>}
+      <h1>{title}</h1>
+      {sub && <p>{sub}</p>}
+    </div>
+  );
+}
+
+/** A head in the picture box, with the rays behind it. */
+function HeroHead({
+  colour,
+  pattern,
+  zoom,
+  children,
+}: {
+  colour: DuckColour;
+  pattern?: Pattern;
+  zoom?: boolean;
+  children?: ReactNode;
+}) {
+  const h = Math.round(HEAD_W * GEO[SHELLS[colour].geo].ratio);
+  return (
+    <div className="md-hero">
+      <span className="md-rays" aria-hidden />
+      <ShellHead
+        colour={colour}
+        pattern={pattern}
+        width={HEAD_W}
+        className={zoom ? 'zoom' : undefined}
+        style={{ top: Math.round((BOX_H - h) / 2) + 6, marginLeft: -HEAD_W / 2 }}
+      />
+      {children}
+    </div>
+  );
+}
+
+function Bubble({ children, tail }: { children: ReactNode; tail: ReactNode }) {
+  return (
+    <span className="md-bubble">
+      {children}
+      {tail}
+    </span>
+  );
+}
+
+// ── 1. turn it on ────────────────────────────────────────────────────────────
+
+/** The three green LEDs on the side of the head, lit once it is on. */
+const LEDS = [
+  { left: 125.9, top: 75.1, delay: 0.24 },
+  { left: 127.6, top: 80.4, delay: 0.12 },
+  { left: 129.4, top: 85.5, delay: 0 },
+];
+
+function Power({ onYes }: { onYes: () => void }) {
+  return (
+    <>
+      <div className="md-hero md-power">
+        <img
+          className="side"
+          src={powerSide}
+          alt="Microduck seen from the side, with the yellow power button on its back"
+          draggable={false}
+        />
+        {LEDS.map((l) => (
+          <span
+            key={l.top}
+            className="md-led"
+            aria-hidden
+            style={{ left: l.left, top: l.top, animationDelay: `${l.delay}s` }}
+          />
+        ))}
+        <span className="md-press" aria-hidden>
+          <span className="btn" />
+          <span className="ring" />
+          <span className="ring pink" />
+          <span className="tag">
+            <svg width="7" height="12" viewBox="0 0 7 12" style={{ position: 'absolute', left: -7, top: 6 }}>
+              <path d="M7 0v12L0 6z" fill="#FFD23F" />
+            </svg>
+            PRESS
+          </span>
+        </span>
+        <span aria-hidden>
+          <Bubble
+            tail={
+              <svg width="22" height="16" viewBox="0 0 22 16" style={{ left: 84, top: -15 }}>
+                <path d="M2 16h20L18 0z" fill="#FAF8F2" />
+              </svg>
+            }
+          >
+            QUACK!
+          </Bubble>
+        </span>
+      </div>
+      <Words
+        title="Turn on your duck"
+        sub="Press the yellow button on its back, then wait for Microduck to quack."
+      />
+      <div className="md-grow" />
+      <button className="md-go" onClick={onYes}>
+        Yes, it quacked
+      </button>
+      <div className="privacy-foot">
+        <PrivacyLink />
+      </div>
+    </>
+  );
+}
+
+// ── 1b. its gamepad off ──────────────────────────────────────────────────────
+
+/**
+ * **The gamepad off before the phone looks for the duck**, if it is on. Held
+ * HOME turns it off, as the quick-start flyer says (its step 4). The drawing
+ * is the flyer's, with its small buttons moved to where the real gamepad has
+ * them: HOME under +, on the right.
+ *
+ * The picture shows it: a finger on HOME, a bar filling while it is held,
+ * then the gamepad going dark.
+ */
+function Pad({ onOff }: { onOff: () => void }) {
+  return (
+    <>
+      <div className="md-hero md-pad">
+        <img
+          className="pad"
+          src={gamepad}
+          alt="The gamepad, with its HOME button under the plus button, left of the coloured buttons"
+          draggable={false}
+        />
+        <span className="md-hold" aria-hidden>
+          <span className="ring" />
+          <span className="ring pink" />
+          <span className="tag">
+            <svg width="7" height="12" viewBox="0 0 7 12" style={{ position: 'absolute', left: -7, top: 6 }}>
+              <path d="M7 0v12L0 6z" fill="#FFD23F" />
+            </svg>
+            HOLD HOME
+            <span className="bar">
+              <span />
+            </span>
+          </span>
+        </span>
+        <span className="md-off" aria-hidden>
+          OFF
+        </span>
+      </div>
+      <Words
+        title="Turn off its gamepad"
+        sub="If the gamepad is on, hold its HOME button until its lights go out. Already off, or no gamepad: go on."
+      />
+      <div className="md-grow" />
+      <button className="md-go" onClick={onOff}>
+        It's off
+      </button>
+    </>
+  );
+}
+
+// ── 2. find it ───────────────────────────────────────────────────────────────
 
 /** How long to keep sweeping on its own before asking for a tap. A robot's
  *  radio is up 10–20 s after power-on; 20 sweeps (~80 s) covers somebody who
  *  switched it on and opened the app straight away. */
 const AUTO_SWEEPS = 20;
 
-function Find({
-  preselect,
-  onFound,
-}: {
-  preselect?: Advertised;
-  onFound: (seen: Advertised, info: SystemInfo) => void;
-}) {
+/**
+ * **The QR code on its label is the only way in.** It names the robot — its
+ * first name, which it advertises until renamed — and proves it is yours, so
+ * the robot it names is opened as soon as it shows up, with nothing to type.
+ * A phone with a camera scans it (or picks a photo of it, from the scanner);
+ * a device without one is asked for the photo straight away.
+ *
+ * A robot renamed since its label was printed does not advertise the name on
+ * it: after a scan with no match, the ducks nearby are listed, and the one
+ * tapped is opened with the scanned code.
+ */
+function Find({ onFound }: { onFound: (seen: Advertised, info: SystemInfo) => void }) {
   const [fresh, setFresh] = useState<Advertised[] | null>(null);
   const [sweeps, setSweeps] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
-  /** The robot whose PIN is being asked for: one tapped here, or the one
-   *  chosen on My ducks. */
-  const [asking, setAsking] = useState<Advertised | null>(preselect ?? null);
-  const [pinError, setPinError] = useState<string | null>(null);
-  /** Sweeping on its own. Off while a robot chosen on My ducks is being
-   *  opened, and back on if that is cancelled or fails. */
-  const [auto, setAuto] = useState(!preselect);
-  /** A setup code read off a label. It names the robot — its first name, which
-   *  it advertises until renamed — so that one is opened without asking, and a
-   *  robot tapped in the list is opened with it instead of the form. */
   const [scanned, setScanned] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [scanAvailable, setScanAvailable] = useState(false);
+  const [scanAvailable, setScanAvailable] = useState<boolean | null>(null);
+  const photo = useRef<HTMLInputElement | null>(null);
   const target = scanned ? setupCodeRobot(scanned) : null;
   const match = target ? fresh?.find((seen) => seen.name === target) : undefined;
 
@@ -227,41 +416,56 @@ function Find({
       .catch(() => setScanAvailable(false));
   }, []);
 
-  async function connect(seen: Advertised, pin: string) {
+  async function connect(seen: Advertised, code: string) {
     setConnecting(seen.address);
     setError(null);
-    setPinError(null);
     try {
-      await selectRobot(seen.address, pin);
-      // The connect, the PIN and the robot saying who it is — which is also
-      // what makes it a known robot, PIN included.
+      await selectRobot(seen.address, code);
+      // The connect, the code and the robot saying who it is — which is also
+      // what makes it a known robot, code included.
       onFound(seen, await systemInfo());
     } catch (e) {
       setConnecting(null);
-      if (isPinError(e)) {
-        // Stay on the PIN: a typo is the likely story. The refusal says how
-        // many tries the robot has left on this connection. A scanned code that
-        // was refused lands here too, on the form, and is not tried again.
-        setScanned(null);
-        setAsking(seen);
-        setPinError(String(e) === PIN_NEEDED ? null : accessError(e));
-        return;
-      }
-      setError(String(e));
-      setAsking(null);
-      // Dropped, or the effect that opens the scanned robot would retry it at
-      // once, and forever, against a robot that just failed. Scan again.
+      // Either way the code is dropped: the effect that opens the scanned
+      // robot would otherwise retry it at once, and forever.
       setScanned(null);
-      setAuto(true);
+      setError(
+        isPinError(e)
+          ? `${seen.name} did not accept that code. Scan the QR code on its own label.`
+          : String(e),
+      );
     }
   }
 
-  // Keep looking while there is nothing to show, so switching the duck on is
-  // the only thing anybody has to do.
+  function gotCode(code: string) {
+    setScanning(false);
+    setScanned(code);
+    setError(null);
+    setSweeps(0);
+  }
+
+  async function readPhoto(picked: File | undefined) {
+    if (!picked) return;
+    try {
+      const content = await decodeImage(picked);
+      const code = content ? setupCodeOf(content.trim()) : null;
+      if (code) gotCode(code);
+      else
+        setError(
+          content
+            ? 'The QR code in that photo is not a duck’s. Choose a photo of the one on its label.'
+            : 'No QR code found in that photo. Try one where the code is sharp and fills more of the picture.',
+        );
+    } catch (e) {
+      setError(withDetail('Could not read that photo. Try another one.', e));
+    }
+  }
+
+  // Keep looking, so switching the duck on and scanning it is all anybody
+  // has to do, in either order.
   useEffect(() => {
-    if (!auto) return;
     const found = fresh && fresh.length > 0 && (!target || match);
-    if (connecting || asking || scanning || found || sweeps >= AUTO_SWEEPS) return;
+    if (connecting || scanning || found || sweeps >= AUTO_SWEEPS) return;
     let gone = false;
     void lookAround()
       .then((nearby) => !gone && setFresh(nearby.new))
@@ -270,147 +474,185 @@ function Find({
     return () => {
       gone = true;
     };
-  }, [sweeps, connecting, asking, auto, scanning]);
+  }, [sweeps, connecting, scanning]);
 
   // The robot the scanned code names has shown up: open it, no questions.
   useEffect(() => {
-    if (scanned && match && !connecting && !asking) void connect(match, scanned);
-  }, [scanned, match, connecting, asking]);
+    if (scanned && match && !connecting) void connect(match, scanned);
+  }, [scanned, match, connecting]);
 
-  const searching =
-    auto &&
-    !connecting &&
-    !asking &&
-    (!fresh || fresh.length === 0 || (target !== null && !match)) &&
-    sweeps < AUTO_SWEEPS;
-
-  if (asking) {
-    return (
-      <>
-        <h1>Check it is yours</h1>
-        <p className="sub">So only somebody with the duck in hand can set it up.</p>
-        <div className="duck-card static">
-          <DuckMark colour={duckColour(asking)} />
-          <span className="duck-card-text">
-            <span className="row-main">{asking.name}</span>
-          </span>
-        </div>
-        <PinForm
-          name={asking.name}
-          error={pinError}
-          busy={connecting !== null}
-          onSubmit={(pin) => void connect(asking, pin)}
-          onCancel={() => {
-            setAsking(null);
-            setPinError(null);
-            setAuto(true);
-          }}
-        />
-      </>
-    );
-  }
+  const searching = !connecting && (!fresh || fresh.length === 0 || (target !== null && !match)) && sweeps < AUTO_SWEEPS;
+  /** Scanned, but no duck nearby goes by the name on the label. */
+  const renamed = target !== null && !match && !!fresh && fresh.length > 0 && !connecting;
 
   return (
     <>
-      <h1>Switch on your duck</h1>
-      <p className="sub">
-        Keep it close to this phone. It shows up here 10–20 seconds after it is
-        switched on.
-      </p>
-
-      {scanAvailable && !scanned && (
-        <button
-          className="primary"
-          onClick={() => setScanning(true)}
-          disabled={connecting !== null}
-        >
-          Scan the QR code on its label
-        </button>
-      )}
-      {target && (
-        <p className="sub">
-          Looking for <strong>{target}</strong>. If it has been renamed, pick it below.
-        </p>
-      )}
-      {scanning && (
-        <Scanner
-          onCode={(code) => {
-            setScanning(false);
-            setScanned(code);
-            setError(null);
-            setSweeps(0);
-            setAuto(true);
-          }}
-          onClose={() => setScanning(false)}
+      <div className="md-hero md-find">
+        <img
+          className="back"
+          src={qrBack}
+          alt="Microduck crouched, seen from behind, with the QR code label on its back"
+          draggable={false}
         />
-      )}
+        <span className="md-scanframe" aria-hidden>
+          <i />
+          <i />
+          <i />
+          <i />
+          <b />
+        </span>
+      </div>
+      <Words
+        title="Flash the QR code"
+        sub={
+          target ? (
+            <>
+              Looking for <strong>{target}</strong>. Keep it close to this phone.
+            </>
+          ) : (
+            'Keep it close to this phone. It shows up here 10–20 seconds after it is turned on.'
+          )
+        }
+      />
 
-      {searching && !error && <p className="pulse">Looking for ducks…</p>}
-      {error && <ErrorNote text={error} />}
-
-      {fresh && fresh.length > 0 && (
+      {renamed ? (
         <>
-          <h2>{fresh.length === 1 ? 'Found one' : 'Which one is yours?'}</h2>
-          <ul className="duck-cards">
+          <p className="sub" style={{ margin: '18px 0 0' }}>
+            No duck nearby is called {target}. If it has been renamed, pick it:
+          </p>
+          <ul className="md-list">
             {fresh.map((seen) => (
               <li key={seen.address}>
-                <div className={`duck-card ${connecting === seen.address ? 'connecting' : 'here'}`}>
-                  <button
-                    className="duck-card-main"
-                    disabled={connecting !== null}
-                    onClick={() => (scanned ? void connect(seen, scanned) : setAsking(seen))}
-                  >
-                    <DuckMark colour={duckColour(seen)} />
-                    <span className="duck-card-text">
-                      <span className="row-main">{seen.name}</span>
-                      <span className="row-sub">
-                        {connecting === seen.address
-                          ? 'connecting…'
-                          : seen.ipv4
-                            ? 'already on a network'
-                            : 'ready to set up'}
-                      </span>
-                    </span>
-                    <span className="chev">›</span>
-                  </button>
-                </div>
+                <button
+                  className="md-duckcard"
+                  style={{ '--accent': accentOf(seen) } as CSSProperties}
+                  onClick={() => scanned && void connect(seen, scanned)}
+                >
+                  <img src={SHELLS[duckColour(seen) ?? 'cream'].head} alt="" />
+                  <span>
+                    <span className="name">{seen.name}</span>
+                    <span className="state">{seen.ipv4 ? 'already on a network' : 'ready to set up'}</span>
+                  </span>
+                </button>
               </li>
             ))}
           </ul>
         </>
+      ) : (
+        <>
+          <div className="md-note" role="note">
+            <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF2FA8" strokeWidth="2.2">
+              <path d="m6 7 12 10-6 5V2l6 5L6 17" />
+            </svg>
+            <span>
+              <b>Turn on Bluetooth.</b> This phone finds your duck over Bluetooth, so keep it on
+              until setup is done.
+            </span>
+          </div>
+          <div className="md-note" role="note">
+            <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF2FA8" strokeWidth="2.2">
+              <circle cx="8" cy="15" r="4" />
+              <path d="M11 12 20 3M16 7l3 3M18 5l2 2" />
+            </svg>
+            <span>
+              <b>This QR code is your duck's personal key.</b> Once it is scanned, peel it off the
+              robot and keep it to yourself. Never share it with anyone.
+            </span>
+          </div>
+        </>
       )}
 
-      {!searching && !connecting && (
+      {error && <ErrorNote text={error} />}
+      {!searching && !connecting && !renamed && fresh?.length === 0 && (
+        <p className="sub" style={{ margin: '14px 0 0' }}>
+          Still nothing. Check it is turned on, and that it is not already in My ducks.
+        </p>
+      )}
+
+      <div className="md-grow" />
+
+      {connecting ? (
+        <div className="md-looking">Connecting…</div>
+      ) : (
+        searching && !error && <div className="md-looking">Looking for ducks…</div>
+      )}
+
+      {!scanned && scanAvailable !== null && (
         <button
-          className="quiet"
+          className="md-go"
+          disabled={connecting !== null}
+          onClick={() => (scanAvailable ? setScanning(true) : photo.current?.click())}
+        >
+          <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+            <path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" />
+            <path d="M8 8h3v3H8zM13 13h3v3h-3z" fill="currentColor" />
+          </svg>
+          {scanAvailable ? 'Scan the QR code' : 'Scan from a photo'}
+        </button>
+      )}
+      {scanned && !connecting && (
+        <button className="md-text wide" onClick={() => setScanned(null)}>
+          Scan another code
+        </button>
+      )}
+      {/* Only once the sweeping stopped on its own without the duck. */}
+      {sweeps >= AUTO_SWEEPS && !connecting && !match && (
+        <button
+          className="md-text wide"
           onClick={() => {
             setFresh(null);
             setError(null);
             setSweeps(0);
-            setAuto(true);
           }}
         >
-          {fresh && fresh.length > 0 ? 'Look again' : 'Keep looking'}
+          Keep looking
         </button>
       )}
-      {fresh?.length === 0 && !searching && (
-        <p className="sub">
-          Still nothing. Check it is switched on, and that it is not already in My ducks.
-        </p>
-      )}
+
+      <input
+        ref={photo}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          // Cleared so choosing the same photo again still fires `change`.
+          e.target.value = '';
+          void readPhoto(picked);
+        }}
+      />
+      {scanning && <Scanner onCode={gotCode} onClose={() => setScanning(false)} />}
     </>
   );
 }
 
-// ── 2. is it yours? ──────────────────────────────────────────────────────────
+const accentOf = (duck: DuckKey) => SHELLS[duckColour(duck) ?? 'cream'].accent;
 
-function Hello({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: () => void }) {
+// ── 3. is it yours? ──────────────────────────────────────────────────────────
+
+function Hello({
+  robot,
+  colour,
+  onYes,
+  onNo,
+}: {
+  robot: Found;
+  colour: DuckColour;
+  onYes: () => void;
+  onNo: () => void;
+}) {
   const [quacked, setQuacked] = useState<'yes' | 'no' | null>(null);
+  /** Bumped on each quack, so the bubble pops again. */
+  const [round, setRound] = useState(0);
+  const name = robot.info.name;
+  const right = GEO[SHELLS[colour].geo].side === 'right';
 
   async function quack() {
+    setQuacked(null);
     try {
       await robotChirp();
       setQuacked('yes');
+      setRound((n) => n + 1);
     } catch {
       // A robot whose motor daemon is not up yet cannot make a sound. That is
       // not a reason to stop the setup — the name is the other way to tell.
@@ -424,172 +666,86 @@ function Hello({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: (
 
   return (
     <>
-      <div className="hero">
-        <DuckMark big quacking={quacked === 'yes'} />
-        <h1>Did it quack?</h1>
-        <p className="sub">
-          {quacked === 'no'
-            ? `${name} could not quack just now. If it is the only duck switched on, it is yours.`
-            : `${name} just quacked, so you can tell it from any other duck nearby.`}
-        </p>
+      <HeroHead colour={colour} zoom>
+        {quacked === 'yes' && (
+          <span key={round} className={`md-quack ${right ? 'right' : 'left'}${round > 1 ? ' again' : ''}`} aria-hidden>
+            <Bubble
+              tail={
+                <svg
+                  width="22"
+                  height="16"
+                  viewBox="0 0 22 16"
+                  style={{ left: right ? 14 : 'calc(100% - 36px)', bottom: -15, transform: `scaleX(${right ? 1 : -1})` }}
+                >
+                  <path d="M0 0h20L4 16z" fill="#FAF8F2" />
+                </svg>
+              }
+            >
+              QUACK!
+            </Bubble>
+          </span>
+        )}
+      </HeroHead>
+      <Words
+        kicker="Found one"
+        title="Did it quack?"
+        sub={
+          quacked === 'no'
+            ? `${name} could not quack just now. If it is the only duck turned on, it is yours.`
+            : `${name} just quacked, so you can tell it from any other duck nearby.`
+        }
+      />
+      <div className="md-grow" />
+      <button className="md-go" onClick={onYes}>
+        Yes, it quacked
+      </button>
+      <div className="md-welcome-links">
+        <button className="md-text strong" onClick={() => void quack()}>
+          Quack again
+        </button>
+        <button className="md-text" onClick={onNo}>
+          No, not mine
+        </button>
       </div>
-      <button className="primary" onClick={onYes}>
-        Yes, that is my duck
-      </button>
-      <button className="quiet" onClick={() => void quack()}>
-        Quack again
-      </button>
-      <button className="quiet" onClick={onNo}>
-        No, it is a different one
-      </button>
     </>
   );
 }
 
-// ── 3. wifi ──────────────────────────────────────────────────────────────────
+// ── 4. wifi ──────────────────────────────────────────────────────────────────
 
-/** Where a step is shown. **`wizard`**: one of the set-up questions, with a
- *  way past it. **`settings`**: changing it later, from the robot's settings,
- *  where leaving is the back button and finishing says so. Same step either
- *  way, so a robot set up without wifi is put on it by the screen it would
- *  have seen on the first day. */
-export type StepMode = 'wizard' | 'settings';
-
-export function WifiStep({
-  onDone,
-  mode = 'wizard',
-}: {
-  onDone: () => void;
-  mode?: StepMode;
-}) {
-  const [status, setStatus] = useState<NetStatus | null>(null);
-  const [networks, setNetworks] = useState<Network[] | null>(null);
-  const [choosing, setChoosing] = useState(false);
-  const [joining, setJoining] = useState<Network | null>(null);
-  const [passphrase, setPassphrase] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-  /** How far the join in flight has got, as the robot reports it. */
-  const [progress, setProgress] = useState<Joining | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function sweep() {
-    setBusy('sweeping');
-    setError(null);
-    try {
-      setNetworks((await netScan()).networks);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        const now = await netStatus();
-        setStatus(now);
-        if (!now.ip4) {
-          setChoosing(true);
-          await sweep();
-        }
-      } catch (e) {
-        setError(String(e));
-      }
-    })();
-  }, []);
-
-  async function join(network: Network, secret: string) {
-    setBusy('joining');
-    setError(null);
-    setProgress(null);
-    // **`net.connect` answers once, at the end — up to 55 s later.** While it
-    // runs, `net.status` says which step the join is on, and the robot answers
-    // it at once (the two are on different lanes in `btd`). So it is read
-    // alongside, and the screen says what is happening instead of spinning:
-    // above all "the router refused the password", seconds before the call
-    // itself gives up with `bad_key`. A robot older than v57 reports no
-    // `joining`, and keeps the plain "Joining…".
-    let joined = false;
-    const follow = (async () => {
-      while (!joined) {
-        try {
-          const now = await netStatus();
-          if (!joined) setProgress(now.joining ?? null);
-        } catch {
-          // A missed read is not the join failing; the call itself says that.
-        }
-        await new Promise((wake) => setTimeout(wake, 800));
-      }
-    })();
-    try {
-      await netConnect(network.ssid, secret).finally(() => {
-        joined = true;
-        setProgress(null);
-      });
-      // Joined is not the same as reachable: wait for the address, which is
-      // what everything after this needs.
-      await settle(
-        netStatus,
-        (now) => {
-          setStatus(now);
-          return !!now.ip4;
-        },
-        { tries: 15, gap: 1000 },
-      );
-      setJoining(null);
-      setPassphrase('');
-      setChoosing(false);
-    } catch (e) {
-      // `BadKey` is the most common failure there is here, and the robot says
-      // so in words.
-      setError(String(e));
-    } finally {
-      joined = true;
-      await follow;
-      setProgress(null);
-      setBusy(null);
-    }
-  }
-
-  const online = !!status?.ip4 && !choosing;
+function Wifi({ onDone }: { onDone: () => void }) {
+  const w = useWifi();
 
   return (
     <>
-      <h1>Connect it to wifi</h1>
-      <p className="sub">
-        So it can get updates and new moves, and you can drive it with video.
-      </p>
+      <Words
+        plain
+        title="Connect it to wifi"
+        sub="So it can get updates and new moves, and you can drive it with video."
+      />
 
-      {online && status && (
-        <div className="duck-card here static">
-          <span className="duck-card-text">
-            <span className="row-main">{status.ssid}</span>
-            <span className="row-sub">
-              <span className="dot here" />
-              connected
-            </span>
-          </span>
+      {w.online && w.status && (
+        <div className="md-panel">
+          <div className="big">{w.status.ssid}</div>
+          <div className="ok">connected</div>
         </div>
       )}
 
-      {choosing && !joining && (
+      {w.choosing && !w.joining && (
         <>
-          {busy === 'sweeping' && <p className="pulse">Looking for networks…</p>}
-          <ul className="rows">
-            {networks?.map((n) => {
+          <ul className="md-nets">
+            {w.networks?.map((n) => {
               const unsupported = n.security === 'enterprise' || n.security === 'wep';
               return (
                 <li key={n.ssid}>
                   <button
-                    className="row"
-                    disabled={!!busy || unsupported}
+                    disabled={!!w.busy || unsupported}
                     onClick={() =>
-                      n.saved || n.security === 'open' ? void join(n, '') : setJoining(n)
+                      n.saved || n.security === 'open' ? void w.join(n, '') : w.setJoining(n)
                     }
                   >
-                    <span className="row-main">{n.ssid}</span>
-                    <span className="row-sub">
+                    <span className="ssid">{n.ssid}</span>
+                    <span className="meta">
                       {bars(n.signal)}
                       {n.saved && ' · saved'}
                       {n.security === 'open' && ' · open'}
@@ -600,135 +756,120 @@ export function WifiStep({
               );
             })}
           </ul>
-          {networks && (
-            <button className="quiet" onClick={() => void sweep()} disabled={!!busy}>
-              Look again
-            </button>
-          )}
+          {w.busy === 'sweeping' && <div className="md-looking" style={{ marginTop: 16 }}>Looking for networks…</div>}
         </>
       )}
 
-      {joining && (
-        <div className="ask">
-          <p className="row-main">Password for {joining.ssid}</p>
+      {w.joining && (
+        <div style={{ marginTop: 22 }}>
+          <label className="md-label" htmlFor="wifi-pass">
+            Password for {w.joining.ssid}
+          </label>
           <input
+            id="wifi-pass"
+            className="md-input plain"
             type="password"
-            value={passphrase}
+            value={w.passphrase}
             autoFocus
             autoComplete="off"
-            onChange={(e) => setPassphrase(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void join(joining, passphrase)}
+            onChange={(e) => w.setPassphrase(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && w.joining && void w.join(w.joining, w.passphrase)}
           />
+        </div>
+      )}
+
+      {w.busy === 'joining' && <JoinProgress joining={w.progress} />}
+      {w.error && <ErrorNote text={w.error} />}
+
+      <div className="md-grow" />
+
+      {w.joining ? (
+        <>
           <button
-            className="primary"
-            disabled={!!busy || passphrase.length === 0}
-            onClick={() => void join(joining, passphrase)}
+            className="md-go"
+            disabled={!!w.busy || w.passphrase.length === 0}
+            onClick={() => w.joining && void w.join(w.joining, w.passphrase)}
           >
-            {busy === 'joining' ? 'Joining…' : 'Join'}
+            {w.busy === 'joining' ? 'Joining…' : 'Join'}
           </button>
-          {busy === 'joining' && <JoinProgress joining={progress} />}
           <button
-            className="quiet"
+            className="md-text wide"
             onClick={() => {
-              setJoining(null);
-              setPassphrase('');
-              setError(null);
+              w.setJoining(null);
+              w.setPassphrase('');
+              w.setError(null);
             }}
           >
             Cancel
           </button>
-        </div>
-      )}
-
-      {busy === 'joining' && !joining && <JoinProgress joining={progress} />}
-      {error && <ErrorNote text={error} />}
-
-      {online ? (
+        </>
+      ) : w.online ? (
         <>
-          <button className="primary" onClick={onDone}>
-            {mode === 'wizard' ? 'Continue' : 'Done'}
+          <button className="md-go" onClick={onDone}>
+            Continue
           </button>
           <button
-            className="quiet"
+            className="md-text wide"
             onClick={() => {
-              setChoosing(true);
-              if (!networks) void sweep();
+              w.setChoosing(true);
+              if (!w.networks) void w.sweep();
             }}
           >
             Use another network
           </button>
         </>
       ) : (
-        !joining &&
-        mode === 'wizard' && (
-          <button className="quiet" onClick={onDone}>
+        <>
+          {w.networks && (
+            <button className="md-text wide" onClick={() => void w.sweep()} disabled={!!w.busy}>
+              Look again
+            </button>
+          )}
+          <button className="md-text wide" onClick={onDone}>
             Skip for now
           </button>
-        )
+        </>
       )}
     </>
   );
 }
 
-/** What a join step means to somebody holding the phone. */
-const STEP: Record<Joining['step'], (ssid: string) => string> = {
-  scanning: (ssid) => `Looking for ${ssid}…`,
-  associating: () => 'Reaching the router…',
-  authenticating: () => 'Checking the password…',
-  key_rejected: () => 'The router refused the password.',
-  addressing: () => 'Joined — getting an address…',
-};
+// ── 5. make it yours ─────────────────────────────────────────────────────────
 
-/** The join in flight: the step in words, and how much of the robot's own
- *  time limit has gone. Plain "Joining…" when the robot does not say. */
-function JoinProgress({ joining }: { joining: Joining | null }) {
-  if (!joining) return <p className="pulse">Joining…</p>;
-  const refused = joining.step === 'key_rejected';
-  const share = joining.timeout_seconds > 0 ? joining.elapsed_seconds / joining.timeout_seconds : 0;
-  return (
-    <div className="join-progress">
-      <p className={refused ? 'error' : 'pulse'}>{STEP[joining.step](joining.ssid)}</p>
-      {!refused && (
-        <span className="gauge" aria-hidden>
-          <span style={{ width: `${Math.min(100, Math.round(share * 100))}%` }} />
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Signal as something a person reads at a glance. */
-function bars(signal: number): string {
-  if (signal >= 70) return 'strong signal';
-  if (signal >= 40) return 'good signal';
-  return 'weak signal';
-}
-
-// ── 4. name ──────────────────────────────────────────────────────────────────
-
-export function NameStep({
+/** Name, colour and stickers: a setup step, and the page the profile's head
+ *  opens (`App.tsx`, page `looks`). */
+export function Customize({
+  duck,
   current,
+  done = 'Looks good',
   onDone,
-  mode = 'wizard',
 }: {
+  duck: DuckKey;
   current: string;
-  onDone: (name: string) => void;
-  mode?: StepMode;
+  /** What the button says. */
+  done?: string;
+  onDone: (name: string, looks: { colour: DuckColour; pattern: Pattern }) => void;
 }) {
+  // A first name (`duck-xxxx`) is not offered as a name: the field starts empty.
   const [naming, setNaming] = useState(current.startsWith('duck-') ? '' : current);
   const [dropped, setDropped] = useState(false);
+  const [colour, setColour] = useState<DuckColour>(() => duckColour(duck) ?? 'cream');
+  const [pattern, setPattern] = useState<Pattern>(() => duckPattern(duck));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const swatch = SHELLS[colour].swatch;
 
   async function save() {
     const wanted = naming.trim();
-    if (!wanted || wanted === current) return onDone(current);
-    if (!isGoodName(wanted)) return setDropped(true);
+    if (wanted && wanted !== current && !isGoodName(wanted)) return setDropped(true);
     setBusy(true);
     setError(null);
     try {
       // The robot stores a trimmed version and says so; that is the name.
-      onDone((await setName(wanted)).name);
+      const name = wanted && wanted !== current ? (await setName(wanted)).name : current;
+      setDuckColour(duck, colour);
+      setDuckPattern(duck, pattern);
+      onDone(name, { colour, pattern });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -738,18 +879,22 @@ export function NameStep({
 
   return (
     <>
-      <h1>Give it a name</h1>
-      <p className="sub">
-        It is how you will find it in My ducks.
-        {mode === 'wizard' && ' You can change it later, in its settings.'}
-      </p>
+      <HeroHead colour={colour} pattern={pattern} />
+      <Words title="Make it yours" />
+      <div className="md-grow" />
+
+      <label className="md-label" htmlFor="duck-name">
+        Name
+      </label>
       <input
+        id="duck-name"
+        className="md-input"
         value={naming}
         maxLength={NAME_MAX}
         placeholder={current}
-        autoFocus
         autoCapitalize="words"
         autoCorrect="off"
+        autoComplete="off"
         spellCheck={false}
         onChange={(e) => {
           const cleaned = cleanName(e.target.value);
@@ -758,86 +903,178 @@ export function NameStep({
         }}
         onKeyDown={(e) => e.key === 'Enter' && void save()}
       />
-      <p className={dropped ? 'sub error' : 'sub'}>{NAME_RULE}</p>
-      {error && <ErrorNote text={error} />}
-      <button className="primary" disabled={busy} onClick={() => void save()}>
-        {busy
-          ? 'Saving…'
-          : !naming.trim()
-            ? `Keep "${current}"`
-            : mode === 'wizard'
-              ? 'Continue'
-              : 'Save'}
-      </button>
-    </>
-  );
-}
+      {dropped && <p className="sub error" style={{ marginTop: -8 }}>{NAME_RULE}</p>}
 
-// ── 5. colour ────────────────────────────────────────────────────────────────
-
-/** Which shell it has, so the app draws the duck in its own colour. Kept on
- *  this phone only (`robot/colours.ts`): nothing is sent to the robot. */
-export function ColourStep({
-  duck,
-  name,
-  onDone,
-  mode = 'wizard',
-}: {
-  duck: DuckKey;
-  name: string;
-  onDone: (colour: DuckColour) => void;
-  mode?: StepMode;
-}) {
-  const [picked, setPicked] = useState<DuckColour | null>(() => duckColour(duck));
-
-  return (
-    <>
-      <h1>What colour is it?</h1>
-      <p className="sub">
-        So {name || 'it'} looks like itself in the app.
-        {mode === 'wizard' && ' You can change it later, in its settings.'}
-      </p>
-      <ul className="colour-picks" role="radiogroup" aria-label="Its colour">
-        {COLOURS.map((colour) => (
-          <li key={colour}>
-            <button
-              role="radio"
-              aria-checked={picked === colour}
-              className={picked === colour ? 'pick picked' : 'pick'}
-              onClick={() => setPicked(colour)}
-            >
-              <img src={HEADS[colour]} alt="" draggable={false} />
-              <span>{COLOUR_WORDS[colour]}</span>
-            </button>
-          </li>
+      <div className="md-label">Colour · {COLOUR_WORDS[colour]}</div>
+      <div className="md-swatches" role="radiogroup" aria-label="Shell colour">
+        {COLOURS.map((c) => (
+          <button
+            key={c}
+            role="radio"
+            aria-checked={c === colour}
+            aria-label={COLOUR_WORDS[c]}
+            style={{ background: SHELLS[c].swatch }}
+            onClick={() => setColour(c)}
+          />
         ))}
-      </ul>
-      <button
-        className="primary"
-        disabled={!picked}
-        onClick={() => {
-          if (!picked) return;
-          setDuckColour(duck, picked);
-          onDone(picked);
-        }}
-      >
-        {mode === 'wizard' ? 'Continue' : 'Save'}
+      </div>
+
+      <div className="md-label">Pattern · {PATTERN_WORDS[pattern]}</div>
+      <div className="md-swatches spread" role="radiogroup" aria-label="Shell pattern">
+        {PATTERNS.map((p) => (
+          <button
+            key={p}
+            role="radio"
+            aria-checked={p === pattern}
+            aria-label={PATTERN_WORDS[p]}
+            style={{
+              backgroundColor: swatch,
+              backgroundImage: PATTERN_SWATCH[p] ? `url(${PATTERN_SWATCH[p]})` : 'none',
+            }}
+            onClick={() => setPattern(p)}
+          >
+            {p === 'none' && (
+              <svg aria-hidden width="38" height="38" viewBox="0 0 42 42">
+                <path d="M6 36 36 6" stroke="#08080C" strokeWidth="2.5" />
+              </svg>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {error && <ErrorNote text={error} />}
+      <button className="md-go" disabled={busy} onClick={() => void save()}>
+        {busy ? 'Saving…' : done}
       </button>
     </>
   );
 }
 
-// ── 6. account ───────────────────────────────────────────────────────────────
+// ── 7. the accessory pack ────────────────────────────────────────────────────
 
-function SignIn({ onDone }: { onDone: () => void }) {
+/** The NFC action cards in the pack, in each action's colour. */
+const NFC = [
+  {
+    label: 'SOCCER',
+    bg: '#8B5CF6',
+    fg: '#FAF8F2',
+    icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5l4 3-1.5 4.5h-5L8 10.5zM12 3v4.5M16 10.5l4.5-1.5M14.5 15l2.5 4M9.5 15 7 19M8 10.5 3.5 9',
+  },
+  { label: 'AUTONOMOUS', bg: '#FF7A2F', fg: '#08080C', icon: 'M12 2v4M12 18v4M2 12h4M18 12h4M12 8l3 4-3 4-3-4z' },
+  {
+    label: 'ROLLER',
+    bg: '#2FF0E6',
+    fg: '#08080C',
+    icon: 'M4 5h8l2 8h6v4H4zM8 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  },
+  {
+    label: 'LASER CHASE',
+    bg: '#FFD23F',
+    fg: '#08080C',
+    icon: 'M3 21 14 10M14 10l2-2M19 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM20 9l2 1M15 2l1 2M21 2l-1.5 1.5',
+  },
+];
+
+function Kit({ onAnswer }: { onAnswer: (has: boolean) => void }) {
   return (
     <>
-      <h1>Sign it in</h1>
-      <p className="sub">
-        With a Hugging Face account, you can reach your duck from anywhere and share it.
-        This is optional, and you can do it later from its settings.
-      </p>
-      <Account onDone={onDone} />
+      <Words
+        plain
+        title="Got the pack?"
+        sub="It comes with rollers and NFC action cards. If you have it, your duck shows you the games that use them. You can change this later from its settings."
+      />
+      <div className="md-panel md-kit">
+        <div className="md-kit-head">
+          <span>ACCESSORY PACK</span>
+          <span>IN THE BOX</span>
+        </div>
+        <div className="md-kit-row">
+          <svg aria-hidden width="40" height="40" viewBox="0 0 44 44" fill="none" stroke="#2FF0E6" strokeWidth="2.6">
+            <path d="M8 8h14l4 14h10v8H8z" />
+            <circle cx="13" cy="36" r="4" />
+            <circle cx="31" cy="36" r="4" />
+          </svg>
+          <span>
+            <b>ROLLERS</b>
+            <span>Clip them on its feet so it can roll around.</span>
+          </span>
+        </div>
+        <div className="md-kit-row">
+          <svg aria-hidden width="40" height="40" viewBox="0 0 44 44" fill="none" stroke="#FF7A2F" strokeWidth="2.6">
+            <path d="M10 6h20v32H10z" />
+            <path d="M15 18c3-3 7-3 10 0M17 22c2-2 4-2 6 0" />
+            <circle cx="20" cy="27" r="1.4" fill="#FF7A2F" />
+            <path d="M30 12h4v28H16" />
+          </svg>
+          <span>
+            <b>NFC ACTION CARDS</b>
+            <span>Tap a card on your duck to start an action.</span>
+          </span>
+        </div>
+        <div className="md-kit-chips">
+          {NFC.map((n) => (
+            <span key={n.label} className="md-kit-chip" style={{ background: n.bg, color: n.fg }}>
+              <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path d={n.icon} />
+              </svg>
+              <span>{n.label}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="md-grow" />
+      <button className="md-go" onClick={() => onAnswer(true)}>
+        Yes, I have it
+      </button>
+      <button className="md-text wide" onClick={() => onAnswer(false)}>
+        Not yet
+      </button>
+    </>
+  );
+}
+
+// ── 8. ready ─────────────────────────────────────────────────────────────────
+
+function Ready({
+  name,
+  colour,
+  pattern,
+  onStart,
+}: {
+  name: string;
+  colour: DuckColour;
+  pattern: Pattern;
+  onStart: () => void;
+}) {
+  return (
+    <>
+      <HeroHead colour={colour} pattern={pattern}>
+        <span className="md-star" aria-hidden style={{ left: 26, top: 40, color: '#FF2FA8', rotate: '-12deg' }}>
+          ★
+        </span>
+        <span
+          className="md-star"
+          aria-hidden
+          style={{ right: 30, top: 70, fontSize: 32, color: '#2FF0E6', rotate: '14deg', animationDelay: '.12s' }}
+        >
+          ★
+        </span>
+        <span
+          className="md-star"
+          aria-hidden
+          style={{ right: 54, bottom: 54, fontSize: 28, color: '#FFD23F', rotate: '-6deg', animationDelay: '.24s' }}
+        >
+          ★
+        </span>
+      </HeroHead>
+      <Words
+        title={`${name} is ready`}
+        sub="Next time, it is one tap from My ducks whenever it is turned on nearby."
+      />
+      <div className="md-grow" />
+      <button className="md-go" onClick={onStart}>
+        Start playing
+      </button>
     </>
   );
 }

@@ -17,10 +17,17 @@
  *   awaited: the deadman in `robotd` stops the duck when they stop arriving,
  *   so a lifted thumb, a dropped link and a closed app all stop it the same
  *   way. The head is only sent in Walk: the duck on its own aims it itself.
- * - **Walk / Autonomous** are the home screen's two modes, switched here over
- *   the datachannel (`teleop_mode`) and lit by what `robot.state` says, never
- *   by the tap. The sticks drive only in Walk — the duck on its own under a
- *   stick is two drivers on one pair of legs.
+ * - **The modes** (`ModeTabs.tsx`): Walking and Autonomous, and with the
+ *   accessory pack Soccer, Laser and Roller too. Switched here over the
+ *   datachannel (`teleop_mode`) and lit by what `robot.state` says, never by
+ *   the tap; starting one stops the other. **The sticks work in every
+ *   mode**, to take the duck back: in laser and soccer a stick off centre
+ *   wins and the game has the legs again once it is let go (`robotd`); the
+ *   duck on its own yields only to the gamepad (`autod`), so touching a stick
+ *   switches it off.
+ *   Roller (`robot.setMode`) first says to put the rollers on (or, leaving
+ *   it, to take them off), the policy stopped while that popup is open;
+ *   Cancel, and it drives on in the mode it was in.
  * - **The banner** says what stands between the sticks and the duck walking
  *   (sitting, standing still, on its own), and is the button that fixes the
  *   first two.
@@ -47,8 +54,10 @@ import {
   robotMode,
   robotPlay,
   robotPolicies,
+  robotSetMode,
   robotSound,
   startDriving,
+  stopDriving,
   stopLine,
   type ModeNow,
   type PlayMode,
@@ -56,7 +65,11 @@ import {
   type SoundTag,
 } from '../robot/api';
 import { useVideo } from '../robot/video';
+import { settle } from '../robot/settle';
+import { flapBeak } from '../robot/beak';
+import { useBack } from '../robot/backButton';
 import Joystick, { type Vector } from './Joystick';
+import ModeTabs, { MODE_LOOK, accentOf, driveModes, type ModeTab } from './ModeTabs';
 
 const REPEAT_MS = 100;
 /** `padd`'s defaults, so the sticks ask for what the gamepad asks for. */
@@ -108,7 +121,14 @@ const GAMES_ON: {
   { mode: 'theremin', on: (s) => !!s.theremin, fromMode: (m) => !!m.theremin },
 ];
 
-export default function Drive({ onBack }: { onBack: () => void }) {
+export default function Drive({
+  onBack,
+  pack,
+}: {
+  onBack: () => void;
+  /** It came with the accessory pack: soccer, laser and roller are offered. */
+  pack: boolean;
+}) {
   const video = useRef<HTMLVideoElement | null>(null);
   /** Each stick's half of the twist. */
   const ahead = useRef(0);
@@ -117,6 +137,11 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const look = useRef({ x: 0, y: 0 });
   /** Whether the sticks drive right now, for the timer that sends them. */
   const steering = useRef(false);
+  /** A game is on: the sticks take over from it rather than stream. */
+  const gaming = useRef(false);
+  /** The duck on its own is on: a touched stick switches it off. */
+  const onItsOwn = useRef(false);
+  const takeOver = useRef(() => {});
 
   const [address, setAddress] = useState<string | null>(null);
   // The video connection the home screen already has open, if it does: the
@@ -134,6 +159,13 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const [upright, setUpright] = useState(() => window.matchMedia('(orientation: portrait)').matches);
   /** `robot.policies().enabled`, over Bluetooth: the policy is driving. */
   const [driving, setDriving] = useState<boolean | null>(null);
+  /** On its rollers (`robot.policies`' mode): switched by its card or the pad. */
+  const [rolling, setRolling] = useState(false);
+  /** Asking whether the rollers are on (`'on'`), or off before `off` starts. */
+  const [wheels, setWheels] = useState<'on' | { off: ModeTab } | null>(null);
+
+  // Android's back answers the rollers question with Not yet.
+  useBack(wheels ? () => cancelWheels() : null, 2);
   const [talking, setTalking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -185,6 +217,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
       const p = await robotPolicies();
       setSitting(p.sitting ?? null);
       setDriving(p.enabled);
+      setRolling(p.mode === 'roller');
     } catch {
       // The next read will do.
     }
@@ -210,13 +243,29 @@ export default function Drive({ onBack }: { onBack: () => void }) {
       look.current = { x: 0, y: 0 };
       return;
     }
+    // Ticks left to keep sending the centred sticks after a game's takeover,
+    // so the release is heard; then quiet, and the game has the duck back.
+    let releasing = 0;
     const timer = setInterval(() => {
       const vx = ahead.current * (ahead.current >= 0 ? MAX_LINEAR : MAX_LINEAR_BACKWARD);
       const vyaw = -turn.current * MAX_ANGULAR;
+      const { x, y } = look.current;
+      const touched = vx !== 0 || vyaw !== 0 || x !== 0 || y !== 0;
+      // **Taking over a game.** Laser and soccer let a stick off centre win
+      // and take the legs back when it is let go (`robotd`), so in a game the
+      // sticks are sent only while touched — a stream of centred ones would
+      // be a driver standing still in its way. The duck on its own yields to
+      // the gamepad only, so touching a stick switches it off: you have it.
+      if (gaming.current) {
+        if (touched) {
+          releasing = 3;
+          if (onItsOwn.current) takeOver.current();
+        } else if (releasing > 0) releasing -= 1;
+        else return;
+      }
       void moveLine(vx, 0, vyaw).then(send);
       if (steering.current) {
         // Right is a right turn and up is up — both negated, as the pad does.
-        const { x, y } = look.current;
         const pitch = -shapeHead(y) * HEAD_MAX;
         const yaw = -shapeHead(x) * HEAD_MAX;
         void headLine(0, pitch, yaw, 0).then(send);
@@ -279,7 +328,9 @@ export default function Drive({ onBack }: { onBack: () => void }) {
   const live = phase === 'connected';
   const held = !!state && state.policy === 'held';
   const walking = live && !!state && !held && sitting !== true;
-  const steers = walking && walkOn;
+  // The sticks work in every mode: in a game they take over (see the send
+  // loop), which is how somebody gets the duck back if something goes wrong.
+  const steers = walking;
   /** The modes and the light can be switched: over the video when it is up,
    *  else over Bluetooth on a robot whose `btd` takes them (v67). Unknown
    *  version: let it try, the answer will say. */
@@ -288,14 +339,22 @@ export default function Drive({ onBack }: { onBack: () => void }) {
    *  video's state when there is one, else by what Bluetooth says. */
   const upForSkills = live && state ? walking : driving === true && sitting !== true;
   steering.current = steers;
+  gaming.current = !walkOn;
+  onItsOwn.current = autonomous && !asking.includes('autonomous');
+  takeOver.current = () => {
+    onItsOwn.current = false;
+    toggle('autonomous', false);
+    setSaid('You have it: on its own is off.');
+  };
 
   function walk() {
     for (const mode of playing) toggle(mode, false);
   }
 
-  function goAutonomous() {
-    for (const mode of playing) if (mode !== 'autonomous') toggle(mode, false);
-    if (!autonomous) toggle('autonomous', true);
+  /** `mode` the only game on: the one that was on stops first. */
+  function play(mode: PlayMode) {
+    for (const was of playing) if (was !== mode) toggle(was, false);
+    if (!playing.includes(mode)) toggle(mode, true);
   }
 
   /** Up and walking, from seated or standing still. */
@@ -356,18 +415,72 @@ export default function Drive({ onBack }: { onBack: () => void }) {
     }
   }
 
-  const tabs = [
-    { key: 'walk', label: 'Walk', accent: 'var(--yellow)', on: walkOn, act: walk, wait: false },
-    {
-      key: 'autonomous',
-      label: 'Autonomous',
-      accent: 'var(--orange)',
-      on: autonomous,
-      act: goAutonomous,
-      wait: asking.includes('autonomous'),
-    },
-  ];
-  const accent = tabs.find((t) => t.on)?.accent ?? 'var(--paper)';
+  const tabs: ModeTab[] = driveModes(pack).map((key) => ({
+    key,
+    on:
+      key === 'roller'
+        ? rolling
+        : key === 'walk'
+          ? walkOn && !rolling
+          : playing.includes(key as PlayMode),
+    wait: asking.includes(key as PlayMode),
+  }));
+  const accent = accentOf(tabs, MODE_LOOK.walk.accent);
+
+  function pick(t: ModeTab) {
+    setSaid(null);
+    // On or off the rollers: the duck stops where it stands while it is done
+    // — a policy driving under hands fitting wheels is a duck that kicks —
+    // and the popup says what to do. Cancel, and it walks on in the mode it
+    // was in.
+    if (t.key === 'roller') return askWheels(rolling ? { off: { key: 'walk', on: false } } : 'on');
+    if (rolling) return askWheels({ off: t });
+    if (t.key === 'walk' || t.on) return walk();
+    play(t.key as PlayMode);
+  }
+
+  /** Open the rollers popup, the policy stopped while it is open. */
+  function askWheels(what: 'on' | { off: ModeTab }) {
+    setWheels(what);
+    void stopDriving().catch(() => {});
+  }
+
+  /** Close it without changing anything: the policy driving again. */
+  function cancelWheels() {
+    setWheels(null);
+    void startDriving().catch(() => {});
+  }
+
+  /** Change the drive mode, the rollers put on (or taken off). */
+  async function shift(to: 'walk' | 'roller', then?: ModeTab) {
+    setWheels(null);
+    setBusy(true);
+    try {
+      const reply = await robotSetMode(to);
+      if (!reply.accepted) {
+        // Refused, it stays in the mode it was in, game and all — and drives again.
+        setSaid(reply.reason ?? 'It would not change mode.');
+        return;
+      }
+      if (to === 'roller') walk();
+      setRolling(to === 'roller');
+      await settle(
+        robotPolicies,
+        (p) => {
+          setRolling(p.mode === 'roller');
+          return p.mode === to;
+        },
+        { tries: 20, gap: 500 },
+      );
+      if (then && then.key !== 'walk') play(then.key as PlayMode);
+    } catch (e) {
+      setSaid(String(e));
+    } finally {
+      // Stopped for the popup: driving again, in whichever mode it is now.
+      await startDriving().catch(() => {});
+      setBusy(false);
+    }
+  }
 
   /** What stands between the sticks and the duck, and the tap that fixes it. */
   const banner: { text: string; fix?: () => void } | null = said
@@ -379,7 +492,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
       : state?.safety.fallen
         ? { text: 'Fallen over · tap to get up', fix: () => void getUp() }
         : autonomous
-          ? { text: 'On its own · sticks off' }
+          ? { text: 'On its own · a stick takes over' }
           : sitting === true
             ? { text: busy ? 'Getting up…' : 'Sitting · tap to stand up', fix: () => void getUp() }
             : held
@@ -409,21 +522,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
         </div>
 
         <div className="land-mid">
-          <div className="mode-tabs" role="group" aria-label="Mode">
-            {tabs.map((t) => (
-              <button
-                key={t.key}
-                className={`mode-tab${t.on ? ' on' : ''}`}
-                style={{ '--accent': t.accent } as React.CSSProperties}
-                aria-pressed={t.on}
-                disabled={!switchable || asking.length > 0}
-                onClick={t.act}
-              >
-                <span className="mode-square" aria-hidden />
-                {t.wait ? '…' : t.label}
-              </button>
-            ))}
-          </div>
+          <ModeTabs tabs={tabs} disabled={!switchable || asking.length > 0} onPick={pick} />
           {banner &&
             (banner.fix ? (
               <button className="land-banner" disabled={busy} onClick={banner.fix}>
@@ -466,6 +565,7 @@ export default function Drive({ onBack }: { onBack: () => void }) {
                       }
                       onClick={() => {
                         void robotSound(s.tag);
+                        void flapBeak(address);
                         setTalking(false);
                       }}
                     >
@@ -532,6 +632,39 @@ export default function Drive({ onBack }: { onBack: () => void }) {
         </div>
         <Joystick turned={upright} onChange={(v: Vector) => (look.current = v)} disabled={!steers} />
       </div>
+      {wheels && (
+        <div className="land-veil" onClick={cancelWheels}>
+          <div className="land-ask" role="dialog" aria-modal onClick={(e) => e.stopPropagation()}>
+            {wheels === 'on' ? (
+              <>
+                <h2>Put its rollers on</h2>
+                <p>It stands still while you do. Once they are on, it rolls.</p>
+                <div className="land-ask-row">
+                  <button className="primary" onClick={() => void shift('roller')}>
+                    They're on
+                  </button>
+                  <button className="quiet" onClick={cancelWheels}>
+                    Cancel
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2>Take its rollers off</h2>
+                <p>It stands still while you do. Once they are off, it walks.</p>
+                <div className="land-ask-row">
+                  <button className="primary" onClick={() => void shift('walk', wheels.off)}>
+                    They're off
+                  </button>
+                  <button className="quiet" onClick={cancelWheels}>
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

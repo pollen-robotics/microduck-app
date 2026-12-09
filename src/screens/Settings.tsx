@@ -27,11 +27,15 @@
  */
 
 import { useContext, useEffect, useRef, useState } from 'react';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import Account from './Account';
-import { ColourStep, NameStep, WifiStep } from './Wizard';
+import ErrorNote from './ErrorNote';
+import { withDetail } from '../robot/say';
+import { ColourStep, NameStep, WifiStep } from './Steps';
 import { CurrentColour } from './DuckMark';
 import { COLOUR_WORDS, type DuckKey } from '../robot/colours';
 import { setShowSing, showSing } from '../robot/prefs';
+import { PACK_URL, PATTERN_WORDS, duckHasPack, duckPattern, setDuckHasPack } from '../robot/looks';
 import {
   accountStatus,
   netStatus,
@@ -51,9 +55,12 @@ export type MachineryPage = 'health' | 'software' | 'gamepad';
 
 /** The menu. */
 export function SettingsMenu({
+  duck,
   onOpen,
   onGo,
 }: {
+  /** Which duck, for what this phone keeps about it (its pack). */
+  duck: DuckKey;
   onOpen: (page: SettingsPage) => void;
   onGo: (page: MachineryPage) => void;
 }) {
@@ -102,7 +109,14 @@ export function SettingsMenu({
   const rows: { page: SettingsPage; what: string; value: string | null }[] = [
     { page: 'wifi', what: 'Wifi', value: network },
     { page: 'name', what: 'Name', value: named },
-    { page: 'colour', what: 'Colour', value: colour ? COLOUR_WORDS[colour] : 'not said' },
+    {
+      page: 'colour',
+      what: 'Colour',
+      value: colour
+        ? COLOUR_WORDS[colour] +
+          (duckPattern(duck) !== 'none' ? ` · ${PATTERN_WORDS[duckPattern(duck)]} stickers` : '')
+        : 'not said',
+    },
     { page: 'account', what: 'Hugging Face account', value: owner },
   ];
 
@@ -121,6 +135,7 @@ export function SettingsMenu({
             </button>
           </li>
         ))}
+        <PackRow duck={duck} />
         {volume && <VolumeRow initial={volume} />}
         <SingRow />
         {telemetry && <TelemetryRow initial={telemetry} />}
@@ -141,6 +156,45 @@ function MenuRow({ what, value, onClick }: { what: string; value: string; onClic
           ›
         </span>
       </button>
+    </li>
+  );
+}
+
+/** Whether the accessory pack (rollers, NFC action cards) came with this
+ *  duck, as said in setup: changed here once it arrives. Kept on this phone
+ *  (`robot/looks.ts`). */
+function PackRow({ duck }: { duck: DuckKey }) {
+  const [has, setHas] = useState(duckHasPack(duck) === true);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <li className="pack-row">
+      <button
+        className="row"
+        role="switch"
+        aria-checked={has}
+        onClick={() => {
+          setDuckHasPack(duck, !has);
+          setHas(!has);
+        }}
+      >
+        <span className="row-main">Accessory pack</span>
+        <span className="row-sub">{has ? 'I have it' : 'not yet'} · rollers and NFC action cards</span>
+        <span className={has ? 'switch on' : 'switch'} aria-hidden />
+      </button>
+      {!has && (
+        <button
+          className="link pack-get"
+          onClick={() => {
+            setError(null);
+            openUrl(PACK_URL).catch((e) =>
+              setError(withDetail(`Could not open the browser. The pack is at ${PACK_URL}`, e)),
+            );
+          }}
+        >
+          Get the pack
+        </button>
+      )}
+      {error && <ErrorNote text={error} />}
     </li>
   );
 }

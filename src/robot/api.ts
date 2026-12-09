@@ -410,6 +410,9 @@ export const nfcWrite = (text: string, timeoutS: number) =>
   invoke<NfcWriteResult>('nfc_write', { text, timeoutS });
 /** What the next card touched to the duck's head holds. Waits for it. */
 export const nfcRead = (timeoutS: number) => invoke<NfcReadResult>('nfc_read', { timeoutS });
+/** Cards touched to the head read but acted on by nothing, for `ttlS` (or
+ *  ended, `on` false). False: a robot too old to hold them (before v75). */
+export const nfcHold = (on: boolean, ttlS?: number) => invoke<boolean>('nfc_hold', { on, ttlS });
 
 // ── the OS ───────────────────────────────────────────────────────────────────
 
@@ -799,6 +802,16 @@ export const robotInit = () => invoke<unknown>('robot_init');
  * over Bluetooth" — rather than failing obscurely. */
 export const rebootMotors = () => invoke<Intent>('robot_reboot_motors');
 
+/** **Put the duck to sleep** (`robot.rest`, v39): it sits, eases into its rest
+ *  pose, then goes limp, torque off. Accepted is the sequence started, not
+ *  done: `robot.policies` says when it is. */
+export const robotRest = () => invoke<Intent>('robot_rest');
+
+/** **Switch the drive mode** (`robot.setMode`): walking, or on its rollers.
+ *  It walks home, swaps policies and drives again. Ask about the rollers
+ *  first. Refused over Bluetooth by a `btd` that does not route it. */
+export const robotSetMode = (mode: 'walk' | 'roller') => invoke<Intent>('robot_set_mode', { mode });
+
 /** Start the policy driving, or stop it — the *second* half of what the pad's
  *  Start button does. Always a toggle: the robot owns the state and names the
  *  one it ended in, because a belief held here drifts the moment anything else
@@ -820,6 +833,10 @@ export const startDriving = () => invoke<Intent>('start_driving');
  * policy finished would set the robot driving again. The robot goes back to its
  * home pose, so this ends a skill mid-run rather than waiting out its length. */
 export const stopDriving = () => invoke<Intent>('stop_driving');
+
+/** Android's status and navigation bars hidden (`on`) or shown: the app's
+ *  full screen. Does nothing on other platforms. */
+export const setImmersive = (on: boolean) => invoke<void>('immersive', { on });
 
 export const robotPolicies = () => invoke<Policies>('robot_policies');
 export const policyCheck = () => invoke<PolicyCheck>('policy_check');
@@ -874,6 +891,9 @@ export const removeSkill = (name: string) => invoke<Intent>('remove_skill', { na
 /** Forward m/s, left m/s, turning-left rad/s, in the robot's trunk frame. */
 export const moveLine = (vx: number, vy: number, vyaw: number) =>
   invoke<string>('teleop_move', { vx, vy, vyaw });
+
+/** The beak, 0 shut to 1 wide, as a line for the datachannel. */
+export const mouthLine = (open: number) => invoke<string>('teleop_mouth', { open });
 
 /** The twist a finger lifting off a control has to produce.
  *

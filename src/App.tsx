@@ -1,9 +1,9 @@
 /**
  * The screens, and the thing underneath them.
  *
- * **Where the app opens is decided by what this phone knows.** No known robot:
- * the setup wizard, because there is nothing else to do. Any known robot: My
- * ducks, where the one that is in range is one tap away. A robot is never
+ * **The app opens on the welcome screen** (My ducks): with no known robot it
+ * is the duck saying hello and one button to set one up; with some, the ones
+ * in range are one tap away. A robot is never
  * opened without that tap — opening on its own is right for somebody with one
  * duck and wrong for anybody with two.
  *
@@ -39,16 +39,18 @@ import Profile from './screens/Profile';
 import VetBook from './screens/VetBook';
 import Help from './screens/Help';
 import Status from './screens/Status';
-import Wizard from './screens/Wizard';
-import { CurrentColour } from './screens/DuckMark';
+import Wizard, { Customize } from './screens/Wizard';
+import { CurrentColour, CurrentPattern } from './screens/DuckMark';
+import { duckHasPack, duckPattern } from './robot/looks';
+import { listenForBack, useBack } from './robot/backButton';
 import { duckColour } from './robot/colours';
 import {
   knownRobots,
   onLinkState,
   isPinError,
   openKnown,
+  setImmersive,
   systemInfo,
-  type Advertised,
   type LinkState,
 } from './robot/api';
 import { usePhotoWatch, type PhotoWatch } from './robot/photos';
@@ -65,6 +67,8 @@ type Page =
   | 'drive'
   | 'photos'
   | 'profile'
+  /** Name, colour and stickers, from the profile's head. */
+  | 'looks'
   | 'vetbook'
   | 'help'
   | 'settings'
@@ -101,14 +105,20 @@ type Chosen = { name: string; address: string; serial?: string | null };
 type View =
   | { at: 'starting' }
   | { at: 'ducks' }
-  | { at: 'setup'; preselect?: Advertised; canLeave: boolean }
+  | { at: 'setup' }
   /** Get help from My ducks, about a duck that would not open, or none. */
   | { at: 'help'; address: string | null }
   | { at: 'robot'; robot: Chosen };
 
 export default function App() {
   const [view, setView] = useState<View>(
-    MOCK ? { at: 'robot', robot: { name: 'Ducky-Duck', address: 'mock' } } : { at: 'starting' },
+    MOCK === 'welcome'
+      ? { at: 'ducks' }
+      : MOCK === 'setup'
+        ? { at: 'setup' }
+        : MOCK
+          ? { at: 'robot', robot: { name: 'Ducky-Duck', address: 'mock' } }
+          : { at: 'starting' },
   );
   const [page, setPage] = useState<Page>((MOCK_PAGE as Page | null) ?? 'home');
   /** The pages behind this one, so back goes where the person came from: the
@@ -124,6 +134,32 @@ export default function App() {
     view.at === 'robot' ? view.robot.address : '',
     view.at === 'robot' && link === 'up',
     view.at === 'robot' && page === 'photos',
+  );
+
+  // Android's back: a page back, home back to My ducks, and the app closes
+  // only from My ducks (`robot/backButton.ts`). The setup's own steps, and
+  // what is open over a page, go first.
+  useEffect(listenForBack, []);
+  // **Full screen, everywhere**: Android's status and navigation bars hidden,
+  // a swipe from the edge bringing them back for a moment. The app is drawn
+  // edge to edge, so on a phone with the three-button bar it sat over the
+  // bottom of every page. Again on coming back, in case Android showed them.
+  useEffect(() => {
+    const hide = () => {
+      if (document.visibilityState === 'visible') void setImmersive(true).catch(() => {});
+    };
+    hide();
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
+  useBack(
+    view.at === 'robot'
+      ? page === 'home'
+        ? () => setView({ at: 'ducks' })
+        : () => back()
+      : view.at === 'help' || view.at === 'setup'
+        ? () => setView({ at: 'ducks' })
+        : null,
   );
 
   useEffect(() => {
@@ -142,7 +178,7 @@ export default function App() {
     if (MOCK) return;
     void knownRobots()
       .then(async (known) => {
-        if (known.length === 0) return setView({ at: 'setup', canLeave: false });
+        if (known.length === 0) return setView({ at: 'ducks' });
         // Still known: it may have been forgotten from My ducks since.
         const was = lastPlace();
         const robot = was && known.find((r) => r.address === was.robot.address);
@@ -163,7 +199,7 @@ export default function App() {
           robot: { name: robot.name || was.robot.name, address: robot.address, serial: robot.serial },
         });
       })
-      .catch(() => setView({ at: 'setup', canLeave: false }));
+      .catch(() => setView({ at: 'ducks' }));
   }, []);
 
   // Remember where the person is, for the launch after iOS kills the app.
@@ -265,7 +301,7 @@ export default function App() {
       <main>
         <Ducks
           onOpened={opened}
-          onSetUp={(preselect) => setView({ at: 'setup', preselect, canLeave: true })}
+          onSetUp={() => setView({ at: 'setup' })}
           onHelp={(robot) => setView({ at: 'help', address: robot?.address ?? null })}
         />
       </main>
@@ -294,8 +330,7 @@ export default function App() {
     return (
       <main>
         <Wizard
-          preselect={view.preselect}
-          onCancel={view.canLeave ? () => setView({ at: 'ducks' }) : undefined}
+          onCancel={() => setView({ at: 'ducks' })}
           onDone={opened}
         />
       </main>
@@ -340,7 +375,9 @@ export default function App() {
   // The duck's own colour, for every head drawn on its pages. Read on each
   // render: it is a lookup in browser storage, and Settings changes it.
   return (
-    <CurrentColour.Provider value={duckColour(robot)}>{robotPage()}</CurrentColour.Provider>
+    <CurrentColour.Provider value={duckColour(robot)}>
+      <CurrentPattern.Provider value={duckPattern(robot)}>{robotPage()}</CurrentPattern.Provider>
+    </CurrentColour.Provider>
   );
 
   function robotPage() {
@@ -348,7 +385,7 @@ export default function App() {
       return (
         <main className="land">
           <Fallback onBack={back}>
-            <Drive onBack={back} />
+            <Drive onBack={back} pack={duckHasPack(robot) === true} />
           </Fallback>
         </main>
       );
@@ -366,9 +403,30 @@ export default function App() {
               onVetbook={() => go('vetbook')}
               onSettings={() => go('settings')}
               onHelp={() => go('help')}
+              onLooks={() => go('looks')}
             />
           </Fallback>
           {arrival}
+        </main>
+      );
+
+    if (page === 'looks')
+      return (
+        <main>
+          {top}
+          <Fallback onBack={back}>
+            <div className="md-screen md-inset">
+              <Customize
+                duck={robot}
+                current={robot.name}
+                done="Save"
+                onDone={(name) => {
+                  setView({ at: 'robot', robot: { ...robot, name } });
+                  back();
+                }}
+              />
+            </div>
+          </Fallback>
         </main>
       );
 
@@ -398,7 +456,7 @@ export default function App() {
         <main>
           {top}
           <Fallback onBack={back}>
-            <SettingsMenu onOpen={go} onGo={go} />
+            <SettingsMenu duck={robot} onOpen={go} onGo={go} />
           </Fallback>
         </main>
       );
@@ -492,6 +550,7 @@ export default function App() {
         <Fallback onBack={() => setView({ at: 'ducks' })}>
           <Home
             address={robot.address}
+            pack={duckHasPack(robot) === true}
             name={robot.name || robot.address}
             photos={photos}
             onHealth={() => go('health')}

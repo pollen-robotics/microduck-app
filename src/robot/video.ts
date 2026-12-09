@@ -259,3 +259,12 @@ export function useVideo(ip: string | null) {
     onLine: (fn: (value: unknown) => void) => shared?.onLine(fn) ?? (() => {}),
   };
 }
+
+/** Send `line` on the duck's video datachannel if it is up, else nothing:
+ *  for what only travels there (the beak). Says whether it went. */
+export function sendIfLive(ip: string | null | undefined, line: string): boolean {
+  const s = ip ? byAddress.get(ip) : undefined;
+  if (!s || s.now.phase !== 'connected') return false;
+  s.send(line);
+  return true;
+}

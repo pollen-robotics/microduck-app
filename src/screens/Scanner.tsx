@@ -33,6 +33,7 @@ import {
   requestPermissions,
   scan,
 } from '@tauri-apps/plugin-barcode-scanner';
+import { useBack } from '../robot/backButton';
 import { setupCodeOf } from '../robot/api';
 import ErrorNote from './ErrorNote';
 import { withDetail } from '../robot/say';
@@ -55,6 +56,8 @@ const DECODE_MAX = 1600;
 
 export default function Scanner({ onCode, onClose }: Props) {
   const [phase, setPhase] = useState<Phase>('asking');
+  // Android's back closes the camera, as Cancel does.
+  useBack(onClose, 2);
   const [miss, setMiss] = useState<Miss | null>(null);
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement | null>(null);
@@ -96,7 +99,7 @@ export default function Scanner({ onCode, onClose }: Props) {
     } catch (e) {
       // Cancelling rejects the pending scan; that is this run being stopped,
       // not an error worth showing.
-      if (current()) setError(withDetail('The camera stopped before it read a code. Try again, or type the code.', e));
+      if (current()) setError(withDetail('The camera stopped before it read a code. Try again, or choose a photo.', e));
     }
   }
 
@@ -121,7 +124,7 @@ export default function Scanner({ onCode, onClose }: Props) {
         granted.current = true;
         await startCamera();
       } catch (e) {
-        if (current()) setError(withDetail('Could not start the camera. Check microduck is allowed to use it in the phone\'s settings, or type the code.', e));
+        if (current()) setError(withDetail('Could not start the camera. Check microduck is allowed to use it in the phone\'s settings.', e));
       }
     })();
     // Dismissing the picker fires `cancel` on the input where the webview
@@ -169,7 +172,7 @@ export default function Scanner({ onCode, onClose }: Props) {
       }
       setMiss(content ? 'photo-other' : 'photo-none');
     } catch (e) {
-      if (live.current) setError(withDetail('Could not read that photo. Try another one, or type the code.', e));
+      if (live.current) setError(withDetail('Could not read that photo. Try another one.', e));
     }
     afterPhoto();
   }
@@ -223,7 +226,7 @@ export default function Scanner({ onCode, onClose }: Props) {
 }
 
 /** The text of the first QR code in an image, or null if there is none. */
-async function decodeImage(blob: Blob): Promise<string | null> {
+export async function decodeImage(blob: Blob): Promise<string | null> {
   // `createImageBitmap` honours EXIF orientation by default in current
   // webviews, and jsQR finds a code at any rotation anyway.
   const bitmap = await createImageBitmap(blob);
