@@ -275,6 +275,16 @@ ships inside the image, so the app has no daemon-only update: that path
 software screen polls `os.status` through the reboot and reads `last_result`
 when the robot is back (`updater-design.md` §11 in the daemon repo).
 
+**From image 1.5.0 the robot also updates itself**, from Pollen's hawkBit
+fleet server (`docs/agents/hawkbit.md` in `microduck_yocto`): it installs in
+the background and never reboots, so the new version starts at the next
+restart. Its `os.status` then carries `auto_updates` and `ring`, and the
+software screen shows the owner's switch (`os.set`, API v73): automatic
+updates off, and the early (beta) ring. **A 1.4.2 robot has neither field,**
+which means "no switch", not "off": the app shows it the screen it always had
+and never calls `os.set` on it. A build already in the other slot and healthy
+is offered as a restart (`os.switch`), which needs no network, on either.
+
 **Two transports, and they are not rivals.** Everything except `drive` goes
 over BLE, which is the one that works when the robot has no network — the case
 the radio exists for. `drive` needs a network by definition, and gets the

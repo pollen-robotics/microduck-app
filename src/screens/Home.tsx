@@ -354,6 +354,8 @@ export default function Home({
   const low = !!battery && battery.percent <= 20;
   const update = os?.available && os.available.build !== os.installed_build ? os.available : null;
   const updating = !!os && ['downloading', 'installing', 'rebooting'].includes(os.phase);
+  /** Installed already (by the fleet, from 1.5.0): only a restart away. */
+  const staged = !!update && !!os?.other?.good && os.other.build === update.build;
 
   const verdict: { tone: 'ok' | 'warn' | 'bad' | 'quiet'; word: string } = !health
     ? { tone: 'quiet', word: 'Saying hello…' }
@@ -469,7 +471,9 @@ export default function Home({
                 ? os!.phase === 'downloading'
                   ? `${Math.round(os!.progress)}% · keep it on and nearby`
                   : 'keep it on and nearby'
-                : `version ${update!.version} · ${Math.max(1, Math.round(update!.size / 1e6))} MB`}
+                : staged
+                  ? `version ${update!.version} · starts at the next restart`
+                  : `version ${update!.version} · ${Math.max(1, Math.round(update!.size / 1e6))} MB`}
             </span>
             {updating && os!.phase === 'downloading' && (
               <span className="update-bar" aria-hidden>
@@ -477,7 +481,7 @@ export default function Home({
               </span>
             )}
           </span>
-          {!updating && <span className="update-go">Update ›</span>}
+          {!updating && <span className="update-go">{staged ? 'Restart ›' : 'Update ›'}</span>}
         </button>
       )}
       {low && (
