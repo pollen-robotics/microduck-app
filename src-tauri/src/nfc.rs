@@ -66,7 +66,10 @@ pub async fn nfc_hold(
         .call(&Call::NfcHold(NfcHoldParams { on, ttl_s }))
         .await?;
     if reply.get("error").is_some() {
-        tracing::info!(?reply, "no nfc.hold on this robot; the screen guards with reads");
+        tracing::info!(
+            ?reply,
+            "no nfc.hold on this robot; the screen guards with reads"
+        );
         return Ok(false);
     }
     let held: IntentResult = crate::commands::typed_result(reply)?;

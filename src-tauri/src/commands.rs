@@ -15,9 +15,9 @@ use duck_ipc_proto::{
     OsSwitchParams, PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult,
     PoliciesResult, PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
-    SetModeParams, SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult, SoundParams,
-    SoundTag, SystemInfoResult, TelemetryResult, TelemetrySetParams, VolumeParams, VolumeResult,
-    MAX_LOG_LINES,
+    SetModeParams, SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult,
+    SoundParams, SoundTag, SystemInfoResult, TelemetryResult, TelemetrySetParams, VolumeParams,
+    VolumeResult, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -1264,8 +1264,15 @@ pub async fn robot_reboot_motors(session: State<'_, Session>) -> Result<IntentRe
 /// a duck on the floor. **`btd` refuses it over Bluetooth until its `route.rs`
 /// lets it through**, and that refusal names itself, which the screen shows.
 #[tauri::command]
-pub async fn robot_set_mode(session: State<'_, Session>, mode: String) -> Result<IntentResult, String> {
-    typed(session.call(&Call::RobotSetMode(SetModeParams { mode })).await?)
+pub async fn robot_set_mode(
+    session: State<'_, Session>,
+    mode: String,
+) -> Result<IntentResult, String> {
+    typed(
+        session
+            .call(&Call::RobotSetMode(SetModeParams { mode }))
+            .await?,
+    )
 }
 
 /// **Put the duck to sleep** — `robot.rest`: the pad's held Select.
