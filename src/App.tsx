@@ -435,7 +435,7 @@ export default function App() {
         <main>
           {top}
           <Fallback onBack={back}>
-            <VetBook />
+            <VetBook name={robot.name} onAccount={() => go('account')} />
           </Fallback>
           {arrival}
         </main>
