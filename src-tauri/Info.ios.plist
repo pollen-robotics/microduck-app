@@ -57,11 +57,18 @@
 		<true/>
 	</dict>
 
-	<!-- The authenticated path bundles Noise/ChaChaPoly cryptography, so
-	     the old "OS cryptography only" answer (`ITSAppUsesNonExemptEncryption`
-	     = NO) would be false. The key stays unset; the `encryption` job in
-	     `testflight.yml` attaches the app's approved encryption declaration
-	     to each uploaded build instead, so none waits on a manual answer.
+	<!-- **Export compliance, answered in the binary, so no build waits in
+	     TestFlight as "Missing Compliance".** The authenticated path bundles
+	     its own cryptography (duck-auth: Noise, X25519, ChaChaPoly), so this
+	     is YES and must never go back to NO. The code is the one App Store
+	     Connect issued once Apple approved the encryption documentation
+	     (standard algorithms, with the ANSSI declaration for France). A
+	     change in what the app encrypts needs a new declaration, and a new
+	     code here.
 	     https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<true/>
+	<key>ITSEncryptionExportComplianceCode</key>
+	<string>4056f305-4a42-48ba-903c-643cc0ac70e2</string>
 </dict>
 </plist>
