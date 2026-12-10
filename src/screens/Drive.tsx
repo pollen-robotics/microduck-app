@@ -154,6 +154,9 @@ export default function Drive({
   const look = useRef({ x: 0, y: 0 });
   /** Whether the sticks drive right now, for the timer that sends them. */
   const steering = useRef(false);
+  /** Whether the right stick moves the head right now: also while it sits,
+   *  where the legs stay put but the head is free. */
+  const looking = useRef(false);
   /** A game is on: the sticks take over from it rather than stream. */
   const gaming = useRef(false);
   /** The duck on its own is on: a touched stick switches it off. */
@@ -290,8 +293,9 @@ export default function Drive({
         } else if (releasing > 0) releasing -= 1;
         else return;
       }
-      void moveLine(vx, 0, vyaw).then(send);
-      if (steering.current && !wheeled) {
+      // Sitting, only the head: a walk line would be the legs asked to move.
+      if (steering.current) void moveLine(vx, 0, vyaw).then(send);
+      if (looking.current && !wheeled) {
         // Right is a right turn and up is up — both negated, as the pad does.
         const pitch = -shapeHead(y) * HEAD_MAX;
         const yaw = -shapeHead(x) * HEAD_MAX;
@@ -379,6 +383,9 @@ export default function Drive({
   // The sticks work in every mode: in a game they take over (see the send
   // loop), which is how somebody gets the duck back if something goes wrong.
   const steers = walking;
+  /** The head moves sitting down too; on rollers the right stick turns the
+   *  wheels instead, which sitting does not allow. */
+  const looks = live && !!state && !held && (sitting !== true || !rolling);
   /** The modes and the light can be switched: over the video when it is up,
    *  else over Bluetooth on a robot whose `btd` takes them (v67). Unknown
    *  version: let it try, the answer will say. */
@@ -387,6 +394,7 @@ export default function Drive({
    *  video's state when there is one, else by what Bluetooth says. */
   const upForSkills = live && state ? walking : driving === true && sitting !== true;
   steering.current = steers;
+  looking.current = looks;
   gaming.current = !walkOn;
   onItsOwn.current = autonomous && !asking.includes('autonomous');
   takeOver.current = () => {
@@ -701,7 +709,11 @@ export default function Drive({
             </>
           )}
         </div>
-        <Joystick turned={upright} onChange={(v: Vector) => (look.current = v)} disabled={!steers} />
+        <Joystick
+          turned={upright}
+          onChange={(v: Vector) => (look.current = v)}
+          disabled={rolling ? !steers : !looks}
+        />
       </div>
       {wheels && (
         <div className="land-veil" onClick={cancelWheels}>

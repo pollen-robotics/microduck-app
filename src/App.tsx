@@ -348,6 +348,12 @@ export default function App() {
     setTrail((was) => was.slice(0, -1));
   }
 
+  /** Straight back to the duck's menu, whatever was opened on the way. */
+  function toMenu() {
+    setPage('home');
+    setTrail([]);
+  }
+
 
   function seePhotos(open?: string) {
     setPhotoToOpen(open);
@@ -512,7 +518,7 @@ export default function App() {
             ) : page === 'cards-guide' ? (
               <CardsGuide onSetup={() => go('cards-setup')} />
             ) : (
-              <CardsSetup onDone={back} onReady={() => setDuckCardsReady(robot)} />
+              <CardsSetup onDone={toMenu} onReady={() => setDuckCardsReady(robot)} />
             )}
           </Fallback>
           {arrival}
