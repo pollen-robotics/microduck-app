@@ -45,6 +45,7 @@ import {
   VETBOOK_SINCE,
   vetbookShare,
   vetOpenedAt,
+  vetShareMayHaveLanded,
   type MotorRecord,
   type Vetbook,
   type VetbookShareResult,
@@ -800,6 +801,12 @@ function ShareSheet({
           <>
             <h2>Not shared</h2>
             <ErrorNote text={step.why} />
+            {vetShareMayHaveLanded(step.why) && (
+              <p className="sub">
+                The book was sent, though: Hugging Face is sometimes slow to answer and saves it anyway. Check
+                DuckStagram in a minute before sharing again.
+              </p>
+            )}
             <button className="quiet" onClick={onClose}>
               Close
             </button>
@@ -809,7 +816,7 @@ function ShareSheet({
         {step.at === 'done' && (
           <>
             <h2>Shared ♡</h2>
-            {step.shared.image && (
+            {step.shared.image && !step.shared.pending && (
               <img
                 className="vet-share-card"
                 src={step.shared.image}
@@ -819,6 +826,9 @@ function ShareSheet({
               />
             )}
             <p className="sub">
+              {step.shared.pending
+                ? 'Hugging Face is still saving it: the card is live in a minute or two. '
+                : ''}
               {step.shared.card ? `Drew the ${step.shared.card} card. ` : ''}
               {step.shared.listed
                 ? `${duck} is listed on DuckStagram.`

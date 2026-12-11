@@ -1086,7 +1086,20 @@ export type VetbookShareResult = {
   card: string;
   /** In the gallery after this share. Always false from an `updaterd` before v45. */
   listed: boolean;
+  /** Sent, but Hugging Face had not said it was saved when the duck stopped
+   *  waiting; it lands a minute or so later. Absent from an older `updaterd`,
+   *  which called that a network error (see {@link vetShareMayHaveLanded}). */
+  pending?: boolean;
 };
+
+/** Whether a failed share may have gone through after all. An `updaterd`
+ *  from before `pending` gave up on a slow Hub after 30 s and reported
+ *  "uploading the vet book: error sending request", while the Hub saved the
+ *  book anyway (49 s, seen). A refusal — "Hugging Face answered 401" — or a
+ *  failure before the upload is a real failure. */
+export function vetShareMayHaveLanded(error: string): boolean {
+  return error.includes('uploading the vet book') && !error.includes('Hugging Face answered');
+}
 /** `vetbook.share` since v43; `listed` since v45 (ignored before: never listed). */
 export const VETBOOK_SHARE_SINCE = 43;
 export const VETBOOK_LISTED_SINCE = 45;

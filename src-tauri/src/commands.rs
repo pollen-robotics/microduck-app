@@ -1000,12 +1000,14 @@ pub async fn robot_vetbook_note(
 /// it, and sharing unlisted takes a listed duck back out. An `updaterd` older
 /// than v45 ignores `listed` and never lists. Routed over Bluetooth, on the
 /// slow lane: it is a few seconds of talking to the Hub.
+///
+/// The answer is passed through as the robot gave it rather than read into
+/// `duck_ipc_proto::VetbookShareResult`: that type is the one this app was
+/// built against, and a field a newer `updaterd` adds — `pending`, a book the
+/// Hub was slow to confirm — would be dropped on the way to the page.
 #[tauri::command]
-pub async fn vetbook_share(
-    listed: bool,
-    session: State<'_, Session>,
-) -> Result<duck_ipc_proto::VetbookShareResult, String> {
-    typed(
+pub async fn vetbook_share(listed: bool, session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
         session
             .call(&Call::VetbookShare(duck_ipc_proto::VetbookShareParams {
                 listed,
