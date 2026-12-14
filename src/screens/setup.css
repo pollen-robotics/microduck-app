@@ -105,6 +105,11 @@
 .md-screen button.md-go:disabled {
   opacity: 0.5;
 }
+/* The other answer, as big as the first, in its own colour. */
+.md-screen button.md-go.alt {
+  margin-top: 14px;
+  background: var(--lilac);
+}
 
 .md-grow {
   flex-grow: 1;

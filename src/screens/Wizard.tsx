@@ -610,15 +610,6 @@ function Find({ onFound }: { onFound: (seen: Advertised, info: SystemInfo) => vo
         <>
           <div className="md-note" role="note">
             <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF2FA8" strokeWidth="2.2">
-              <path d="m6 7 12 10-6 5V2l6 5L6 17" />
-            </svg>
-            <span>
-              <b>Turn on Bluetooth.</b> This phone finds your duck over Bluetooth, so keep it on
-              until setup is done.
-            </span>
-          </div>
-          <div className="md-note" role="note">
-            <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF2FA8" strokeWidth="2.2">
               <circle cx="8" cy="15" r="4" />
               <path d="M11 12 20 3M16 7l3 3M18 5l2 2" />
             </svg>
@@ -1113,7 +1104,7 @@ function Kit({ onAnswer }: { onAnswer: (has: boolean) => void }) {
       <button className="md-go" onClick={() => onAnswer(true)}>
         Yes, I have it
       </button>
-      <button className="md-text wide" onClick={() => onAnswer(false)}>
+      <button className="md-go alt" onClick={() => onAnswer(false)}>
         Not yet
       </button>
     </>
