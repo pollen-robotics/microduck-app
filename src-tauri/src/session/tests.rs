@@ -29,7 +29,9 @@ use duck_auth::{RobotConfirm, Session as RobotSession};
 use duck_ble::gatt::{RPC_UUID, SERVICE_UUID};
 use duck_ipc_proto::{Call, NetConnectParams};
 use serde_json::{json, Value};
-use tauri_plugin_blec::mock::{DeviceHandle, DeviceSpec, MockWorld, Op, ServiceSpec};
+use tauri_plugin_blec::mock::{
+    DeviceHandle, DeviceSpec, FailKind, MockWorld, Op, OpBehaviour, ServiceSpec,
+};
 
 use super::{Events, LinkState, Session, LINK_EVENT, NOTIFY_EVENT};
 
@@ -544,6 +546,51 @@ async fn a_dropped_link_reconnects_and_authenticates_again() {
     // a link error rather than a timeout, and is why the retry is instant
     // rather than a budget long.
     assert!(asked.len() >= 4);
+}
+
+/// Android can hand back a link whose service list is empty for its whole life,
+/// so subscribing fails. Retrying on that link fails again: hang up first.
+#[tokio::test(start_paused = true)]
+async fn a_failed_subscribe_hangs_up_and_the_retry_gets_a_fresh_link() {
+    let _guard = serial().await;
+    let world = MockWorld::global();
+    reset(world).await;
+    let mut robot = FakeRobot::new(a_robot(world));
+    robot
+        .device
+        .set_subscribe_behaviour(OpBehaviour::Fail(FailKind::NotSupported));
+
+    let session = Session::new(handler(), Arc::new(Recorder::default()));
+    session.bind(&discover().await, Some(PIN.into())).await;
+    let call = session.call(&Call::NetStatus);
+    tokio::pin!(call);
+    let out = loop {
+        robot.pump(&anything);
+        // Only the first link is broken.
+        if robot.device.count_ops(&Op::Subscribe(RPC_UUID)) > 0 {
+            robot.device.set_subscribe_behaviour(OpBehaviour::Ok);
+        }
+        tokio::select! {
+            out = &mut call => break out,
+            () = tokio::time::sleep(Duration::from_millis(2)) => {}
+        }
+    };
+    assert!(out.is_ok(), "the retry did not recover: {out:?}");
+
+    let ops = robot.device.ops();
+    let subscribes: Vec<usize> = ops
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| **op == Op::Subscribe(RPC_UUID))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(subscribes.len(), 2, "{ops:?}");
+    assert!(
+        ops[subscribes[0]..subscribes[1]].contains(&Op::Disconnect),
+        "hang up between the failed subscribe and the retry: {ops:?}"
+    );
+    // The hang-up's drop callback must not mark the new link as dropped.
+    assert!(session.is_ready().await);
 }
 
 #[tokio::test(start_paused = true)]
