@@ -51,6 +51,7 @@ export const setupCodeOf = (text: string) => SETUP_CODE.exec(text)?.[1] ?? null;
  *  what it advertises until somebody renames it. */
 export const setupCodeRobot = (code: string) => SETUP_CODE.exec(code)?.[2] ?? null;
 
+
 /** This build can read a setup-code QR with the camera: phones only. */
 export const canScan = () => invoke<boolean>('can_scan');
 
@@ -837,6 +838,8 @@ export const stopDriving = () => invoke<Intent>('stop_driving');
 /** Android's status and navigation bars hidden (`on`) or shown: the app's
  *  full screen. Does nothing on other platforms. */
 export const setImmersive = (on: boolean) => invoke<void>('immersive', { on });
+/** The drive page held in landscape (Android), or the screen following the phone again. */
+export const setLandscape = (on: boolean) => invoke<void>('landscape', { on });
 
 export const robotPolicies = () => invoke<Policies>('robot_policies');
 export const policyCheck = () => invoke<PolicyCheck>('policy_check');

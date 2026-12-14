@@ -105,6 +105,11 @@
 .md-screen button.md-go:disabled {
   opacity: 0.5;
 }
+/* The other answer, as big as the first, in its own colour. */
+.md-screen button.md-go.alt {
+  margin-top: 14px;
+  background: var(--lilac);
+}
 
 .md-grow {
   flex-grow: 1;
@@ -295,6 +300,23 @@
   animation: md-scan 1.8s ease-in-out infinite alternate;
 }
 
+/* No label on its head: the one in the battery bay, on its back. */
+.md-find img.battery {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 216px;
+  height: 260px;
+  margin-left: -108px;
+  object-fit: contain;
+}
+.md-scanframe.in-bay {
+  left: 174px;
+  top: 197px;
+  width: 32px;
+  height: 32px;
+}
+
 /* 3 · found: the bubble hangs from the beak */
 .md-quack {
   position: absolute;
@@ -455,11 +477,10 @@
 
 /* Dark panels: the wifi in use, the account, the pack. */
 .md-panel {
-  margin: 22px 6px 0 0;
+  margin: 22px 0 0;
   padding: 18px 16px;
   background: #12121a;
   border: 2px solid var(--paper);
-  box-shadow: 6px 6px 0 var(--orange);
 }
 .md-panel.quiet {
   margin-right: 0;
@@ -1092,4 +1113,16 @@
     animation-iteration-count: 1 !important;
     animation-delay: 0s !important;
   }
+}
+
+/* The update step: a line under the version, and the download's gauge. */
+.md-panel .md-update-sub {
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.62);
+}
+.md-panel .md-update-gauge {
+  display: block;
+  margin-top: 12px;
 }

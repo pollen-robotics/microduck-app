@@ -18,7 +18,9 @@ import {
   type Network,
 } from '../robot/api';
 import { settle } from '../robot/settle';
+import { wifiQrOf } from '../robot/wifiQr';
 import ErrorNote from './ErrorNote';
+import Scanner from './Scanner';
 import { NAME_MAX, NAME_RULE, cleanName, isGoodName } from '../robot/naming';
 import { HEADS } from './DuckMark';
 import {
@@ -129,6 +131,24 @@ export function useWifi() {
     }
   }
 
+  /** Join the network a Wi-Fi QR code names, with its password: nothing to
+   *  pick, nothing to type. */
+  function joinFromQr(text: string) {
+    const qr = wifiQrOf(text);
+    if (!qr) return;
+    if (qr.security === 'WEP') {
+      setError(`${qr.ssid} uses WEP, which the duck does not support.`);
+      return;
+    }
+    const open = qr.security === 'NOPASS' || qr.password === '';
+    setJoining(null);
+    setPassphrase('');
+    void join(
+      { ssid: qr.ssid, signal: 0, security: open ? 'open' : 'wpa_psk', saved: false },
+      open ? '' : qr.password,
+    );
+  }
+
   const online = !!status?.ip4 && !choosing;
 
   return {
@@ -147,6 +167,7 @@ export function useWifi() {
     online,
     sweep,
     join,
+    joinFromQr,
   };
 }
 
@@ -173,7 +194,9 @@ export function WifiStep({
     online,
     sweep,
     join,
+    joinFromQr,
   } = useWifi();
+  const [scanning, setScanning] = useState(false);
 
   return (
     <>
@@ -221,12 +244,26 @@ export function WifiStep({
               );
             })}
           </ul>
+          <button className="primary" onClick={() => setScanning(true)} disabled={!!busy}>
+            Scan a Wi-Fi QR code
+          </button>
           {networks && (
             <button className="quiet" onClick={() => void sweep()} disabled={!!busy}>
               Look again
             </button>
           )}
         </>
+      )}
+      {busy === 'joining' && !joining && <JoinProgress joining={progress} />}
+      {scanning && (
+        <Scanner
+          kind="wifi"
+          onCode={(text) => {
+            setScanning(false);
+            joinFromQr(text);
+          }}
+          onClose={() => setScanning(false)}
+        />
       )}
 
       {joining && (

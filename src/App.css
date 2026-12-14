@@ -1955,7 +1955,7 @@ h2.cards-hero-title {
 /* The card to take, large, its tick on the corner. */
 .setup-card {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 16px;
   margin-bottom: 18px;
 }
@@ -1999,7 +1999,7 @@ h2.cards-hero-title {
 /* What the card does, apart from what to do with it (the block below). */
 .setup-card-does {
   margin: 0;
-  color: var(--ink);
+  color: var(--dim);
   font-size: 15px;
   line-height: 1.4;
 }
@@ -2885,11 +2885,16 @@ button.sleep:disabled {
   color: var(--dim);
 }
 
-/* Stop/Start beside Go to sleep: a third of the row, the bed the rest. */
+/* Stop/Start beside Go to sleep: on the grid of the tools above (`.tools`),
+   Stop under the first, the bed under the other two. */
 .sleep-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.sleep-row button.sleep:not(.startstop) {
+  grid-column: span 2;
 }
 
 .sleep-row button.sleep {
@@ -3072,6 +3077,14 @@ button.row.profile-settings {
   border: 2px solid #3a3a48;
   background: var(--surface);
   text-align: left;
+}
+
+/* Settings and Get help, one above the other: apart, as two cards. */
+button.row.profile-settings + button.row.profile-settings {
+  margin-top: 12px;
+}
+.help-ways button.row.profile-settings + button.row.profile-settings {
+  margin-top: 0;
 }
 
 button.profile-settings .row-main {
@@ -3832,6 +3845,13 @@ button.land-key.word {
   font-size: 14px;
 }
 
+/* Crouch, the roller's one word key: longer than Sit or Pick, so a pill. */
+.drive-land button.land-key.word.wide {
+  width: auto;
+  padding: 0 14px;
+  border-radius: 23px;
+}
+
 .drive-land button.land-key.on {
   background: var(--yellow);
   color: var(--ink);
@@ -4080,6 +4100,13 @@ button.land-key.word {
   margin-top: 10px;
 }
 
+/* The three ways: the guide, Discord, a report. */
+.help-ways {
+  display: grid;
+  gap: 12px;
+  margin-top: 22px;
+}
+
 /* The privacy policy (PrivacyLink.tsx). */
 
 /* At the foot of the first setup screen: at the bottom of the screen while the
@@ -4208,14 +4235,19 @@ button.profile-avatar .duck.big {
   display: grid;
   place-items: center;
   background: rgba(8, 8, 12, 0.72);
+  /* Sized from the Drive screen, not the phone's: held upright, the screen
+     is turned, and vw/vh would be the wrong way round. */
+  container-type: size;
 }
 
 .land-ask {
-  width: min(420px, 80vw);
+  width: min(420px, 80cqw);
+  max-height: 92cqh;
+  overflow: auto;
   padding: 20px 22px;
-  border: 3px solid #4b8bff;
+  border: 3px solid var(--cyan);
   background: var(--surface);
-  box-shadow: 8px 8px 0 #4b8bff;
+  box-shadow: 8px 8px 0 var(--cyan);
 }
 
 .land-ask h2 {
@@ -4232,6 +4264,66 @@ button.profile-avatar .duck.big {
   line-height: 1.4;
 }
 
+/* The swap close-up: the clip in a white circle beside the words. */
+.land-ask.how {
+  width: min(640px, 94cqw);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 20px;
+}
+.land-ask .swap-clip {
+  position: relative;
+  width: min(230px, 62cqh, 36cqw);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--cyan);
+}
+.land-ask .swap-clip video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  /* Each clip's framing (bigger, its ankle moved to the circle's middle) is
+     set on the element: it differs from clip to clip. */
+}
+.land-ask .swap-clac {
+  position: absolute;
+  right: 14%;
+  top: 16%;
+  padding: 3px 8px;
+  border: 2px solid #111;
+  background: #ffd23f;
+  color: #111;
+  font: 400 20px/1 var(--display);
+  transform: rotate(-8deg);
+  animation: swap-pop 0.25s ease-out;
+}
+.land-ask .swap-again {
+  position: absolute;
+  left: 50%;
+  bottom: 10%;
+  transform: translateX(-50%);
+  color: var(--cyan);
+  font: 600 13px/1 var(--body, inherit);
+}
+@keyframes swap-pop { from { transform: rotate(-8deg) scale(0.3) } to { transform: rotate(-8deg) scale(1) } }
+.land-ask .swap-side h2 { font-size: 26px; }
+.land-ask .swap-side p { margin-bottom: 14px; font-size: 13px; }
+.land-ask .swap-side p.swap-warn {
+  margin: -6px 0 14px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--yellow);
+  background: color-mix(in srgb, var(--yellow) 13%, transparent);
+  color: var(--yellow);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .land-ask-row {
   display: flex;
   align-items: center;
@@ -4240,4 +4332,218 @@ button.profile-avatar .duck.big {
 
 .land-ask-row button.primary {
   width: auto;
+}
+
+/* The same popup on the home screen, held upright: over the whole screen,
+   the clip above the words. */
+.land-veil.upright {
+  position: fixed;
+  padding: 16px;
+}
+.land-veil.upright .land-ask.how {
+  grid-template-columns: 1fr;
+  justify-items: center;
+}
+.land-veil.upright .land-ask .swap-clip {
+  width: min(220px, 60cqw);
+}
+
+/* With the pack, the modes are one row that scrolls sideways, the one on
+   first. Room under it for the shadow of the one that is on. */
+.mode-tabs.scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin-right: calc(-1 * var(--page-pad, 20px));
+  padding: 0 var(--page-pad, 20px) 8px 0;
+  scrollbar-width: none;
+}
+.mode-tabs.scroll::-webkit-scrollbar {
+  display: none;
+}
+.mode-tabs.scroll .mode-tab {
+  flex: none;
+}
+
+/* The accessory cards already set up: a small row on top, to how they are
+   played, instead of the big setup card. */
+.cards-home button.cards-mine {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  padding: 16px 18px;
+  border: 2px solid var(--paper);
+  background: var(--surface);
+  color: var(--paper);
+  text-align: left;
+}
+.cards-mine-fan {
+  display: flex;
+  flex: none;
+}
+.cards-mine-fan img {
+  width: 44px;
+  border: 1px solid var(--ink);
+  transform: rotate(-8deg);
+}
+.cards-mine-fan img + img {
+  margin-left: -20px;
+  transform: rotate(0deg);
+}
+.cards-mine-fan img + img + img {
+  transform: rotate(8deg);
+}
+.cards-mine-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.cards-mine-title {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 24px;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+.cards-mine-sub {
+  color: var(--dim);
+  font-size: 14px;
+}
+.cards-mine-go {
+  font-size: 30px;
+  color: var(--dim);
+}
+
+.cards-guide .cards-guide-again {
+  display: block;
+  margin: 24px auto 0;
+}
+
+/* A card going onto the duck's head, in the cards setup: beside the card in
+   it, as tall as the card; on the last page, the width of the screen. The
+   renders are on black, and `lighten` lets the page show through the black:
+   the duck stands on the page itself, with no box round it. */
+.on-head {
+  flex: 1;
+  height: 240px;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+}
+.on-head video {
+  mix-blend-mode: lighten;
+  /* The cards come down from above the picture: they fade in, rather than
+     appear at a hard edge. On the video itself: on its box, the mask would
+     isolate it, and the black would no longer let the page through. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16%);
+  mask-image: linear-gradient(to bottom, transparent, #000 16%);
+}
+.on-head video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Whole: with no frame round it, a crop would cut the card coming down. */
+  object-fit: contain;
+}
+
+/* The cards' last page: words, the duck, and the modes, side by side. */
+.ready-show {
+  /* The duck in the middle of the room the modes leave on the right. */
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 16px;
+}
+.ready-show .ready-duck {
+  justify-self: center;
+}
+.ready-show .ready-modes {
+  justify-self: start;
+}
+.ready-words p {
+  margin: 0 0 12px;
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 1.35;
+}
+.cards p.ready-done {
+  margin: -6px 0 8px;
+  color: var(--green);
+  font-weight: 700;
+  font-size: 16px;
+}
+.ready-words {
+  margin-bottom: 22px;
+}
+.ready-duck {
+  position: relative;
+  height: min(320px, 42vh);
+  aspect-ratio: 320 / 664;
+}
+.ready-duck video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  mix-blend-mode: lighten;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%);
+  mask-image: linear-gradient(to bottom, transparent, #000 14%);
+}
+/* By the beak, as it opens. */
+.ready-quack {
+  position: absolute;
+  left: 66%;
+  top: 46%;
+  padding: 3px 7px;
+  background: var(--yellow);
+  color: var(--ink);
+  font: 400 16px/1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  transform: rotate(-8deg);
+  box-shadow: 3px 3px 0 var(--pink);
+  animation: quack-pop 0.18s ease-out;
+}
+@keyframes quack-pop {
+  from {
+    transform: rotate(-8deg) scale(0.4);
+  }
+}
+/* The modes, as the tabs look, one above the other. */
+.ready-modes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ready-modes li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  border: 2px solid var(--accent);
+  color: var(--fg);
+  font: 400 13px/1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  transition: background 0.15s, color 0.15s;
+}
+.ready-modes li .mode-square {
+  width: 9px;
+  height: 9px;
+}
+.ready-modes li.on {
+  background: var(--accent);
+  color: var(--ink);
+  box-shadow: 4px 4px 0 var(--paper);
+}
+.ready-modes li.on .mode-square {
+  background: var(--ink);
+  clip-path: none;
+}
+.setup-card-words {
+  margin-bottom: 14px;
 }

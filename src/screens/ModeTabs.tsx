@@ -11,7 +11,7 @@
  * it, the duck walks or goes off on its own.
  */
 
-import type { CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import type { Game } from '../robot/games';
 
 /** A mode button: a game, walking (no game on), or roller skating. */
@@ -22,14 +22,14 @@ export const MODE_LOOK: Record<ModeKey, { label: string; accent: string }> = {
   laser: { label: 'Laser', accent: 'var(--yellow)' },
   walk: { label: 'Walking', accent: '#8d8a9a' },
   autonomous: { label: 'Autonomous', accent: 'var(--orange)' },
-  roller: { label: 'Roller', accent: '#4b8bff' },
+  roller: { label: 'Roller', accent: 'var(--cyan)' },
   theremin: { label: 'Sing', accent: 'var(--pink)' },
 };
 
-/** Home's modes: with the pack, its games and the duck on its own; without,
- *  only the duck on its own (walking is what it does when none is on). */
-export const homeModes = (pack: boolean): Game[] =>
-  pack ? ['soccer_auto', 'laser', 'autonomous'] : ['autonomous'];
+/** Home's modes: walking and the duck on its own; with the pack, its games
+ *  and roller skating too. */
+export const homeModes = (pack: boolean): ModeKey[] =>
+  pack ? ['walk', 'soccer_auto', 'laser', 'autonomous', 'roller'] : ['walk', 'autonomous'];
 
 /** Drive's modes: walking among them, since the sticks steer it. */
 export const driveModes = (pack: boolean): ModeKey[] =>
@@ -41,14 +41,24 @@ export default function ModeTabs({
   tabs,
   disabled,
   onPick,
+  scroll = false,
 }: {
   tabs: ModeTab[];
   disabled?: boolean;
   onPick: (tab: ModeTab) => void;
+  /** One row that scrolls sideways, the mode that is on first on the left. */
+  scroll?: boolean;
 }) {
+  const row = useRef<HTMLDivElement | null>(null);
+  const first = tabs.find((t) => t.on)?.key;
+  const shown = scroll && first ? [...tabs.filter((t) => t.on), ...tabs.filter((t) => !t.on)] : tabs;
+  // A new mode on comes first: back to the start of the row to show it.
+  useEffect(() => {
+    if (scroll) row.current?.scrollTo({ left: 0, behavior: 'smooth' });
+  }, [scroll, first]);
   return (
-    <div className="mode-tabs" role="group" aria-label="Mode">
-      {tabs.map((t) => (
+    <div ref={row} className={`mode-tabs${scroll ? ' scroll' : ''}`} role="group" aria-label="Mode">
+      {shown.map((t) => (
         <button
           key={t.key}
           className={`mode-tab${t.on ? ' on' : ''}`}

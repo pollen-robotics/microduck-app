@@ -32,6 +32,7 @@ import {
   osStatus,
   robotHealth,
   robotPolicies,
+  robotSetMode,
   robotSound,
   photoTake,
   PHOTO_TAKE_SINCE,
@@ -60,6 +61,7 @@ import DuckMark from './DuckMark';
 import { flapBeak } from '../robot/beak';
 import { useVideo } from '../robot/video';
 import ModeTabs, { accentOf, homeModes, type ModeTab } from './ModeTabs';
+import { RollersAsk, modeRefusal } from './Rollers';
 import Live from './Live';
 import ErrorNote from './ErrorNote';
 
@@ -177,6 +179,10 @@ export default function Home({
   /** The robot's API version, from its greeting: what it can be asked. */
   const [api, setApi] = useState<number | null>(null);
   const [belief, setBelief] = useState<{ game: Game | null; lit: boolean }>({ game: null, lit: false });
+  /** The rollers popup: putting them on, or taking them off (then this game). */
+  const [wheels, setWheels] = useState<'on' | { off: Game | null } | null>(null);
+  /** What this phone just switched, until `robot.policies` says so too. */
+  const [rollingHere, setRollingHere] = useState<boolean | null>(null);
 
   async function readAll() {
     // One after another: one characteristic, one write lock.
@@ -347,6 +353,64 @@ export default function Home({
     });
   }
 
+  /** On or off the rollers: the popup says how, the duck standing still while
+   *  it is open (as on the drive page). `then`: the game to start once off. */
+  function pickMode(t: ModeTab) {
+    setSaid(null);
+    if (t.key === 'roller') return askWheels(rolling ? { off: null } : 'on');
+    if (rolling) return askWheels({ off: t.key === 'walk' ? null : (t.key as Game) });
+    if (t.key === 'walk') return only(null);
+    only(t.on ? null : (t.key as Game));
+  }
+
+  function askWheels(what: 'on' | { off: Game | null }) {
+    setWheels(what);
+    if (!stopped) void stopDriving().catch(() => {});
+  }
+
+  function cancelWheels() {
+    setWheels(null);
+    if (!stopped) void startDriving().catch(() => {});
+  }
+
+  /** Change the drive mode, the rollers put on (or taken off). */
+  function shift(to: 'walk' | 'roller', then: Game | null = null) {
+    setWheels(null);
+    void run('roller', async () => {
+      try {
+        // No game on rollers: stopped first, so a refusal leaves it as it was.
+        const reply = await robotSetMode(to);
+        if (!reply.accepted) {
+          setSaid(modeRefusal(reply.reason ?? 'It would not change mode.'));
+          return;
+        }
+        if (to === 'roller' && current) {
+          await send(switches(current, null));
+          setBelief((b) => ({ ...b, game: null }));
+        }
+        setRollingHere(to === 'roller');
+        await settle(
+          robotPolicies,
+          (p) => {
+            setPolicies(p);
+            return p.mode === to;
+          },
+          { tries: 20, gap: 500 },
+        );
+        if (then) {
+          await send(now ? switches(current, then) : switchesBlind(then));
+          setBelief((b) => ({ ...b, game: then }));
+        }
+      } catch (e) {
+        setSaid(modeRefusal(String(e)));
+      } finally {
+        if (!stopped) await startDriving().catch(() => {});
+        setRollingHere(null);
+        await readMode();
+      }
+    });
+  }
+
   /** Stop the policy, the duck standing where it is; or start it again. The
    *  pad's Start, as two plain calls rather than a toggle (`api.ts`). */
   function startStop() {
@@ -394,6 +458,8 @@ export default function Home({
   }
 
   const awake = awakeOf(policies);
+  /** On its rollers (`robot.policies`' mode): switched here, by a card or the pad. */
+  const rolling = rollingHere ?? policies?.mode === 'roller';
   /** The robot's word when it gives one, this phone's memory when not. */
   const current: Game | null = now ? gameOf(now) : belief.game;
   const lit = now ? !!now.flashlight : belief.lit;
@@ -438,9 +504,12 @@ export default function Home({
   }, [awake]);
   const tabs: ModeTab[] = homeModes(pack).map((g) => ({
     key: g,
-    on: current === g,
+    on: g === 'roller' ? rolling : g === 'walk' ? !current && !rolling : !rolling && current === g,
     // Starting it, or stopping it (which runs as `walk`).
-    wait: busy.has(g) || (current === g && busy.has('walk')),
+    wait:
+      g === 'roller'
+        ? busy.has('roller')
+        : busy.has(g) || (current === g && busy.has('walk')),
   }));
   const accent = accentOf(tabs);
   const canSnap = api !== null && api >= PHOTO_TAKE_SINCE;
@@ -573,8 +642,9 @@ export default function Home({
         <>
           <ModeTabs
             tabs={tabs}
-            disabled={gameBusy || stuck}
-            onPick={(t) => only(t.on ? null : (t.key as Game))}
+            disabled={gameBusy || stuck || busy.has('roller')}
+            onPick={pickMode}
+            scroll={pack}
           />
 
           {onWifi ? (
@@ -693,6 +763,15 @@ export default function Home({
           <span className="foot-sub">read, write, set up</span>
         </button>
       </div>
+
+      {wheels && (
+        <RollersAsk
+          on={wheels === 'on'}
+          upright
+          onDone={() => shift(wheels === 'on' ? 'roller' : 'walk', wheels === 'on' ? null : wheels.off)}
+          onCancel={cancelWheels}
+        />
+      )}
     </div>
   );
 }

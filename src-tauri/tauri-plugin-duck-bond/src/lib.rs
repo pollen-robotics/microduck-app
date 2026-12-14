@@ -73,6 +73,20 @@ pub async fn share_photo(path: &str, name: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Hold the screen in landscape (`on`), or let it follow the phone again: the drive page.
+#[cfg(target_os = "android")]
+pub async fn landscape(on: bool) -> Result<(), String> {
+    #[derive(serde::Serialize)]
+    struct Args {
+        on: bool,
+    }
+    let handle = HANDLE.get().ok_or("the window plugin is unavailable")?;
+    handle
+        .run_mobile_plugin_async::<()>("landscape", Args { on })
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Hide the status and navigation bars (`on`), or show them again: the app's full screen.
 #[cfg(target_os = "android")]
 pub async fn immersive(on: bool) -> Result<(), String> {

@@ -31,6 +31,12 @@ const params = new URLSearchParams(location.search);
 export const MOCK = import.meta.env.DEV && params.has('mock') ? params.get('mock') || 'asleep' : null;
 /** `&page=settings` and the like: the page the pretend duck opens on. */
 export const MOCK_PAGE = MOCK !== null ? params.get('page') : null;
+/** `&step=`: open a page part way through — setup at `power`, `pad` or
+ *  `find`; Drive with the rollers popup (`roller`) or its swap clip (`swap`). */
+export const MOCK_STEP = MOCK !== null ? params.get('step') : null;
+/** `&cards`: the duck's accessory cards are set up already. Read by each page
+ *  rather than kept, so frames side by side can each show their own. */
+export const MOCK_CARDS = MOCK !== null && params.has('cards');
 const MOCK_UPDATE = MOCK !== null ? params.get('update') : null;
 const MOCK_HEALTH = MOCK !== null ? params.get('health') : null;
 /** `&reach=held` and the like: why the pretend duck cannot be reached. */
@@ -55,7 +61,7 @@ const SAMPLE_DUCKS = [
   { name: 'Shadow', serial: 'mock-4', colour: 'graphite' },
 ];
 
-const NEW_DUCK = {
+export const NEW_DUCK = {
   address: 'mock-new', name: 'duck-7f3a', rssi: -60, serves_us: true, bonded: false, ipv4: null, connected: false,
 };
 
@@ -84,6 +90,10 @@ export function installMock() {
       'microduck.pack',
       JSON.stringify({ ...JSON.parse(localStorage.getItem('microduck.pack') ?? '{}'), mock: params.has('pack') }),
     );
+  let nfcTag = 0;
+  /** Written and not yet read back: a queue, since development's double
+   *  effects run two setups side by side. */
+  const nfcWritten: string[] = [];
   let sweeps = 0;
   let setupName = NEW_DUCK.name;
   let setupWifi: string | null = null;
@@ -352,6 +362,27 @@ export function installMock() {
           else enabled = true;
         }
         return yes;
+      // A blank card touched a moment after each wait starts, a new one each
+      // time; written, it reads back as what was written.
+      case 'nfc_read':
+        return new Promise((done) =>
+          setTimeout(() => {
+            // The read back after a write (the setup's 10 s one) is the card
+            // just written; a wait for a card (30 s) is a new blank one.
+            const value = a.timeoutS === 10 ? nfcWritten.shift() : undefined;
+            if (value !== undefined) {
+              done({ read: true, uid: `mock-tag-${nfcTag}`, records: [{ type: 'text', value }] });
+              return;
+            }
+            nfcTag += 1;
+            done({ read: true, uid: `mock-tag-${nfcTag}`, records: [] });
+          }, 1200),
+        );
+      case 'nfc_write':
+        nfcWritten.push(String(a.text));
+        return new Promise((done) =>
+          setTimeout(() => done({ written: true, uid: `mock-tag-${nfcTag}` }), 900),
+        );
       case 'nfc_hold':
         // `&nohold`: a duck from before `nfc.hold` (v75).
         return !params.has('nohold');
@@ -399,6 +430,10 @@ export function installMock() {
           lines: [`Dec 01 09:58:01 ${String(a.unit)}[412]: started`, '-- restarted --'],
           truncated: false,
         };
+      case 'plugin:opener|open_url':
+        // The browser stands in for the phone's: links open in a new tab.
+        window.open(String(a.url), '_blank', 'noopener');
+        return null;
       case 'ensure_local_network':
         throw new Error('no video in the mock');
       default:

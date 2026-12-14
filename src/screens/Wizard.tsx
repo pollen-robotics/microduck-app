@@ -34,10 +34,17 @@ import {
   setName,
   setupCodeOf,
   setupCodeRobot,
+  netStatus,
+  osApply,
+  osCheck,
+  osStatus,
+  osSwitch,
   systemInfo,
   type Advertised,
+  type OsStatus,
   type SystemInfo,
 } from '../robot/api';
+import { versionOf } from './Software';
 import { withDetail } from '../robot/say';
 import { NAME_MAX, NAME_RULE, cleanName, isGoodName } from '../robot/naming';
 import {
@@ -58,14 +65,26 @@ import {
 } from '../robot/looks';
 import powerSide from '../assets/setup/power-side.webp';
 import qrBack from '../assets/setup/qr-back.webp';
+import qrBattery from '../assets/setup/qr-battery.webp';
 import gamepad from '../assets/setup/gamepad.webp';
 import './setup.css';
 import { useBack } from '../robot/backButton';
+import { MOCK_STEP, NEW_DUCK } from '../devmock';
 
-type Step = 'power' | 'pad' | 'find' | 'found' | 'wifi' | 'custom' | 'account' | 'kit' | 'done';
+type Step =
+  | 'power'
+  | 'pad'
+  | 'find'
+  | 'found'
+  | 'wifi'
+  | 'custom'
+  | 'account'
+  | 'kit'
+  | 'update'
+  | 'done';
 
 /** The steps the dots count. `done` is where they lead, not one of them. */
-const ORDER: Step[] = ['power', 'pad', 'find', 'found', 'wifi', 'custom', 'account', 'kit'];
+const ORDER: Step[] = ['power', 'pad', 'find', 'found', 'wifi', 'custom', 'account', 'kit', 'update'];
 
 type Props = {
   /** Leave without finishing: back to My ducks. */
@@ -84,8 +103,19 @@ const BOX_H = 268;
 export default function Wizard({ onCancel, onDone }: Props) {
   // Always from the start, a duck seen on My ducks too: turning it on is
   // where the quack is heard, and the scan after it is what finds it.
-  const [step, setStep] = useState<Step>('power');
-  const [robot, setRobot] = useState<Found | null>(null);
+  const [step, setStep] = useState<Step>(() =>
+    MOCK_STEP === 'pad' || MOCK_STEP === 'find' || MOCK_STEP === 'update' ? MOCK_STEP : 'power',
+  );
+  /** Where the wifi step leads: on, the first time; back to the update, when
+   *  that is what sent somebody to it. */
+  const [afterWifi, setAfterWifi] = useState<Step>('custom');
+  // The mock opened past finding (`&step=update`): the duck it would have found,
+  // so the steps around it, which need one, have it.
+  const [robot, setRobot] = useState<Found | null>(() =>
+    MOCK_STEP === 'update'
+      ? { seen: NEW_DUCK, info: { name: NEW_DUCK.name, serial: 'mock-new', uptime_seconds: 30 } }
+      : null,
+  );
   /** What "make it yours" chose, for the last screen's picture. */
   const [looks, setLooks] = useState<{ colour: DuckColour; pattern: Pattern } | null>(null);
 
@@ -159,7 +189,7 @@ export default function Wizard({ onCancel, onDone }: Props) {
           }}
         />
       )}
-      {step === 'wifi' && <Wifi onDone={() => setStep('custom')} />}
+      {step === 'wifi' && <Wifi onDone={() => setStep(afterWifi)} />}
       {step === 'custom' && robot && key && (
         <Customize
           duck={key}
@@ -187,8 +217,17 @@ export default function Wizard({ onCancel, onDone }: Props) {
         <Kit
           onAnswer={(has) => {
             setDuckHasPack(key, has);
-            setStep('done');
+            setStep('update');
           }}
+        />
+      )}
+      {step === 'update' && (
+        <Update
+          onWifi={() => {
+            setAfterWifi('update');
+            setStep('wifi');
+          }}
+          onDone={() => setStep('done')}
         />
       )}
       {step === 'done' && robot && key && (
@@ -406,6 +445,8 @@ function Find({ onFound }: { onFound: (seen: Advertised, info: SystemInfo) => vo
   const [scanned, setScanned] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanAvailable, setScanAvailable] = useState<boolean | null>(null);
+  /** Where its label is: on its head, or (no label there) the sticker on its back. */
+  const [onBack, setOnBack] = useState(false);
   const photo = useRef<HTMLInputElement | null>(null);
   const target = scanned ? setupCodeRobot(scanned) : null;
   const match = target ? fresh?.find((seen) => seen.name === target) : undefined;
@@ -487,25 +528,52 @@ function Find({ onFound }: { onFound: (seen: Advertised, info: SystemInfo) => vo
 
   return (
     <>
-      <div className="md-hero md-find">
-        <img
-          className="back"
-          src={qrBack}
-          alt="Microduck crouched, seen from behind, with the QR code label on its back"
-          draggable={false}
-        />
-        <span className="md-scanframe" aria-hidden>
-          <i />
-          <i />
-          <i />
-          <i />
-          <b />
-        </span>
-      </div>
+      {onBack ? (
+        <div className="md-hero md-find">
+          <img
+            className="battery"
+            src={qrBattery}
+            alt="Microduck from behind, its battery out, with the QR code label in the battery bay"
+            draggable={false}
+          />
+          <span className="md-scanframe in-bay" aria-hidden>
+            <i />
+            <i />
+            <i />
+            <i />
+            <b />
+          </span>
+        </div>
+      ) : (
+        <div className="md-hero md-find">
+          <img
+            className="back"
+            src={qrBack}
+            alt="Microduck crouched, seen from behind, with the QR code label on its head"
+            draggable={false}
+          />
+          <span className="md-scanframe" aria-hidden>
+            <i />
+            <i />
+            <i />
+            <i />
+            <b />
+          </span>
+        </div>
+      )}
       <Words
-        title="Flash the QR code"
+        title={onBack ? 'Scan the QR code on its back' : 'Flash the QR code'}
         sub={
-          target ? (
+          onBack ? (
+            target ? (
+              <>
+                Put the battery back and turn it on. Looking for <strong>{target}</strong>: keep it
+                close to this phone.
+              </>
+            ) : (
+              'Turn the duck off and take its battery out: the QR code is behind it. Scan it, then put the battery back and turn the duck on.'
+            )
+          ) : target ? (
             <>
               Looking for <strong>{target}</strong>. Keep it close to this phone.
             </>
@@ -540,15 +608,6 @@ function Find({ onFound }: { onFound: (seen: Advertised, info: SystemInfo) => vo
         </>
       ) : (
         <>
-          <div className="md-note" role="note">
-            <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF2FA8" strokeWidth="2.2">
-              <path d="m6 7 12 10-6 5V2l6 5L6 17" />
-            </svg>
-            <span>
-              <b>Turn on Bluetooth.</b> This phone finds your duck over Bluetooth, so keep it on
-              until setup is done.
-            </span>
-          </div>
           <div className="md-note" role="note">
             <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF2FA8" strokeWidth="2.2">
               <circle cx="8" cy="15" r="4" />
@@ -588,6 +647,11 @@ function Find({ onFound }: { onFound: (seen: Advertised, info: SystemInfo) => vo
             <path d="M8 8h3v3H8zM13 13h3v3h-3z" fill="currentColor" />
           </svg>
           {scanAvailable ? 'Scan the QR code' : 'Scan from a photo'}
+        </button>
+      )}
+      {!scanned && !connecting && (
+        <button className="md-text wide" onClick={() => setOnBack((back) => !back)}>
+          {onBack ? 'It has a QR code on its head' : 'No QR code on its head?'}
         </button>
       )}
       {scanned && !connecting && (
@@ -715,6 +779,7 @@ function Hello({
 
 function Wifi({ onDone }: { onDone: () => void }) {
   const w = useWifi();
+  const [scanning, setScanning] = useState(false);
 
   return (
     <>
@@ -820,6 +885,9 @@ function Wifi({ onDone }: { onDone: () => void }) {
         </>
       ) : (
         <>
+          <button className="md-go" onClick={() => setScanning(true)} disabled={!!w.busy}>
+            Scan a Wi-Fi QR code
+          </button>
           {w.networks && (
             <button className="md-text wide" onClick={() => void w.sweep()} disabled={!!w.busy}>
               Look again
@@ -829,6 +897,16 @@ function Wifi({ onDone }: { onDone: () => void }) {
             Skip for now
           </button>
         </>
+      )}
+      {scanning && (
+        <Scanner
+          kind="wifi"
+          onCode={(text) => {
+            setScanning(false);
+            w.joinFromQr(text);
+          }}
+          onClose={() => setScanning(false)}
+        />
       )}
     </>
   );
@@ -1026,14 +1104,264 @@ function Kit({ onAnswer }: { onAnswer: (has: boolean) => void }) {
       <button className="md-go" onClick={() => onAnswer(true)}>
         Yes, I have it
       </button>
-      <button className="md-text wide" onClick={() => onAnswer(false)}>
+      <button className="md-go alt" onClick={() => onAnswer(false)}>
         Not yet
       </button>
     </>
   );
 }
 
-// ── 8. ready ─────────────────────────────────────────────────────────────────
+// ── 8. update ────────────────────────────────────────────────────────────────
+
+/** What the update step is showing. */
+type UpdateView =
+  | { at: 'looking' }
+  | { at: 'offline' }
+  | { at: 'failed'; why: string }
+  | { at: 'ready'; status: OsStatus };
+
+/** Reads while an update runs. */
+const UPDATE_POLL_MS = 2000;
+/** The phases of an update under way, as words. */
+const UPDATE_PHASE: Record<string, (version: string) => string> = {
+  downloading: (v) => `Downloading ${v}`,
+  installing: (v) => `Installing ${v}`,
+  rebooting: (v) => `Restarting into ${v}`,
+};
+
+/**
+ * **Newest software before it plays.** A duck out of its box runs whatever
+ * was flashed at the factory, which may be months behind what this app
+ * expects (`robot.setMode`, `nfc.hold`…). So: ask the update server, and
+ * offer the install here, while somebody is still in setup and waiting is
+ * expected. Without wifi the duck cannot reach the server: say so, and offer
+ * the wifi step, which comes back here. Skipping is always possible — Settings
+ * → Software does the same later.
+ */
+function Update({ onWifi, onDone }: { onWifi: () => void; onDone: () => void }) {
+  const [view, setView] = useState<UpdateView>({ at: 'looking' });
+  /** An update started here: followed until the duck is back on the new build. */
+  const [following, setFollowing] = useState(false);
+  /** Seen at work since following began: a phase that is not idle, or the link
+   *  gone, which is the reboot. Until then an idle read is before the work. */
+  const sawWork = useRef(false);
+  /** The build it ran when the update started, to tell "updated" from "same". */
+  const from = useRef<string | null>(null);
+  const [updated, setUpdated] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function look() {
+    setView({ at: 'looking' });
+    try {
+      const net = await netStatus();
+      if (!net.ip4) {
+        setView({ at: 'offline' });
+        return;
+      }
+      let now = await osStatus();
+      if (now.phase === 'idle') now = await osCheck();
+      setView({ at: 'ready', status: now });
+      if (['downloading', 'installing', 'rebooting'].includes(now.phase)) {
+        sawWork.current = true;
+        setFollowing(true);
+      }
+    } catch (e) {
+      setView({ at: 'failed', why: String(e) });
+    }
+  }
+
+  useEffect(() => {
+    void look();
+  }, []);
+
+  useEffect(() => {
+    if (!following) return;
+    let stopped = false;
+    let quiet = 0;
+    const timer = setInterval(() => {
+      void osStatus()
+        .then((now) => {
+          if (stopped) return;
+          setView({ at: 'ready', status: now });
+          if (now.phase !== 'idle') {
+            sawWork.current = true;
+            return;
+          }
+          quiet += 1;
+          if (sawWork.current || quiet >= 10) {
+            setFollowing(false);
+            if (now.installed_build !== from.current)
+              setUpdated(nameOf(now, now.installed_build) ?? 'To the newest version');
+          }
+        })
+        .catch(() => {
+          // The reboot, or the link coming back after it.
+          sawWork.current = true;
+        });
+    }, UPDATE_POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [following]);
+
+  async function start(call: () => Promise<OsStatus>, was: OsStatus) {
+    setBusy(true);
+    try {
+      from.current = was.installed_build;
+      const now = await call();
+      sawWork.current = now.phase !== 'idle';
+      setView({ at: 'ready', status: now });
+      setFollowing(true);
+    } catch (e) {
+      setView({ at: 'failed', why: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const status = view.at === 'ready' ? view.status : null;
+  const newer =
+    status?.available && status.available.build !== status.installed_build
+      ? status.available
+      : null;
+  /** Already installed in the other slot: a restart, no download. */
+  const staged = !!newer && !!status?.other?.good && status.other.build === newer.build;
+  const running =
+    following || (!!status && ['downloading', 'installing', 'rebooting'].includes(status.phase));
+
+  return (
+    <>
+      <Words
+        plain
+        title="Get the newest software"
+        sub="New moves and fixes come as updates. It is best to start with the newest."
+      />
+
+      {view.at === 'looking' && (
+        <div className="md-looking" style={{ marginTop: 22 }}>
+          Looking for an update…
+        </div>
+      )}
+
+      {view.at === 'offline' && (
+        <div className="md-panel quiet">
+          <div className="big">It needs wifi to update</div>
+          <div className="md-update-sub">
+            Your duck downloads updates itself, over its wifi. Connect it, and come back here.
+          </div>
+        </div>
+      )}
+
+      {view.at === 'failed' && <ErrorNote text={view.why} />}
+
+      {status && running && (
+        <div className="md-panel">
+          <div className="big">
+            {(UPDATE_PHASE[status.phase] ?? ((v: string) => `Updating ${v}`))(
+              newer?.version ?? 'it',
+            )}
+            …
+          </div>
+          {status.phase === 'downloading' && (
+            <span className="gauge md-update-gauge" aria-hidden>
+              <span style={{ width: `${status.progress}%` }} />
+            </span>
+          )}
+          <div className="md-update-sub">
+            It restarts at the end, and is back in a minute or two. If the new version does not
+            start, it goes back to this one by itself.
+          </div>
+        </div>
+      )}
+
+      {status && !running && updated && (
+        <div className="md-panel">
+          <div className="big">Updated</div>
+          <div className="ok">{updated}</div>
+        </div>
+      )}
+
+      {status && !running && !updated && (staged || newer) && (
+        <div className="md-panel">
+          <div className="big">Update available: {newer!.version}</div>
+          <div className="md-update-sub">
+            {staged
+              ? 'Already downloaded: a restart starts it.'
+              : `${megabytes(newer!.size)} to download, then it restarts into it.`}
+          </div>
+        </div>
+      )}
+
+      {status && !running && !updated && !newer && (
+        <div className="md-panel">
+          <div className="big">It is up to date</div>
+          {nameOf(status, status.installed_build) && (
+            <div className="ok">{nameOf(status, status.installed_build)}</div>
+          )}
+        </div>
+      )}
+
+      <div className="md-grow" />
+
+      {view.at === 'offline' ? (
+        <>
+          <button className="md-go" onClick={onWifi}>
+            Connect it to wifi
+          </button>
+          <button className="md-text wide" onClick={onDone}>
+            Skip for now
+          </button>
+        </>
+      ) : view.at === 'failed' ? (
+        <>
+          <button className="md-go" onClick={() => void look()}>
+            Try again
+          </button>
+          <button className="md-text wide" onClick={onDone}>
+            Skip for now
+          </button>
+        </>
+      ) : status && running ? (
+        <button className="md-text wide" onClick={onDone}>
+          Continue, it finishes by itself
+        </button>
+      ) : status && !updated && newer ? (
+        <>
+          <button
+            className="md-go"
+            disabled={busy}
+            onClick={() => void start(staged ? osSwitch : () => osApply(), status)}
+          >
+            {busy ? 'Starting…' : staged ? 'Restart into it' : 'Update now'}
+          </button>
+          <button className="md-text wide" onClick={onDone}>
+            Later
+          </button>
+        </>
+      ) : (
+        <button className="md-go" onClick={onDone} disabled={view.at === 'looking'}>
+          Continue
+        </button>
+      )}
+    </>
+  );
+}
+
+/** A build's version as people read it (`1.5.0`), or null when only its id
+ *  is known: a 14-digit stamp says nothing to somebody setting up a duck. */
+function nameOf(status: OsStatus, build: string | null): string | null {
+  if (!build) return null;
+  if (status.available?.build === build) return status.available.version;
+  const named = versionOf(status, build);
+  return named === build ? null : named;
+}
+
+function megabytes(bytes: number): string {
+  return `${Math.round(bytes / 1e6)} MB`;
+}
+
+// ── 9. ready ─────────────────────────────────────────────────────────────────
 
 function Ready({
   name,
