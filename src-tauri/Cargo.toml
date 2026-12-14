@@ -1,6 +1,6 @@
 [package]
 name = "microduck-app"
-version = "0.10.1"
+version = "0.11.0"
 description = "The microduck phone app — the robot over BLE, from a phone"
 authors = ["Pollen Robotics"]
 license = "Apache-2.0"
