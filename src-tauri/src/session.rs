@@ -710,6 +710,9 @@ impl Session {
         match self.link_to(address).await {
             Ok(open) => Ok(open),
             Err(first) => {
+                // A failed open may have hung up on purpose, and `blec` runs the
+                // drop callback before its disconnect returns: not the next link.
+                self.dropped.store(false, Ordering::Release);
                 if link::scan(self.handler).await.is_err() {
                     return Err(CallError::Link(first));
                 }

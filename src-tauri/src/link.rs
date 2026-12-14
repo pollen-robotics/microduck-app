@@ -354,14 +354,20 @@ impl Link {
         // link: a callback holding a live sender forever would keep the
         // reassembler task alive across reconnects.
         let sink = Arc::new(Mutex::new(Some(chunk_tx)));
-        handler
+        if let Err(e) = handler
             .subscribe(RPC_UUID, None, move |data: Vec<u8>| {
                 if let Some(tx) = sink.lock().unwrap().as_ref() {
                     let _ = tx.send(data);
                 }
             })
             .await
-            .map_err(|e| e.to_string())?;
+        {
+            // Hang up, or the retry reuses this link. Android can come out of a
+            // "services changed" from the robot with an empty list of services
+            // that it keeps for as long as the link lasts.
+            let _ = handler.disconnect().await;
+            return Err(e.to_string());
+        }
 
         let mtu = handler.mtu().await.unwrap_or(FLOOR_MTU as u16);
         let chunk = usize::from(mtu).saturating_sub(ATT_HEADER).max(FLOOR_MTU);
