@@ -61,7 +61,7 @@ const SAMPLE_DUCKS = [
   { name: 'Shadow', serial: 'mock-4', colour: 'graphite' },
 ];
 
-const NEW_DUCK = {
+export const NEW_DUCK = {
   address: 'mock-new', name: 'duck-7f3a', rssi: -60, serves_us: true, bonded: false, ipv4: null, connected: false,
 };
 
@@ -430,6 +430,10 @@ export function installMock() {
           lines: [`Dec 01 09:58:01 ${String(a.unit)}[412]: started`, '-- restarted --'],
           truncated: false,
         };
+      case 'plugin:opener|open_url':
+        // The browser stands in for the phone's: links open in a new tab.
+        window.open(String(a.url), '_blank', 'noopener');
+        return null;
       case 'ensure_local_network':
         throw new Error('no video in the mock');
       default:

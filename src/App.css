@@ -2885,11 +2885,16 @@ button.sleep:disabled {
   color: var(--dim);
 }
 
-/* Stop/Start beside Go to sleep: a third of the row, the bed the rest. */
+/* Stop/Start beside Go to sleep: on the grid of the tools above (`.tools`),
+   Stop under the first, the bed under the other two. */
 .sleep-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.sleep-row button.sleep:not(.startstop) {
+  grid-column: span 2;
 }
 
 .sleep-row button.sleep {
@@ -3072,6 +3077,14 @@ button.row.profile-settings {
   border: 2px solid #3a3a48;
   background: var(--surface);
   text-align: left;
+}
+
+/* Settings and Get help, one above the other: apart, as two cards. */
+button.row.profile-settings + button.row.profile-settings {
+  margin-top: 12px;
+}
+.help-ways button.row.profile-settings + button.row.profile-settings {
+  margin-top: 0;
 }
 
 button.profile-settings .row-main {
@@ -4087,6 +4100,13 @@ button.land-key.word {
   margin-top: 10px;
 }
 
+/* The three ways: the guide, Discord, a report. */
+.help-ways {
+  display: grid;
+  gap: 12px;
+  margin-top: 22px;
+}
+
 /* The privacy policy (PrivacyLink.tsx). */
 
 /* At the foot of the first setup screen: at the bottom of the screen while the
@@ -4225,9 +4245,9 @@ button.profile-avatar .duck.big {
   max-height: 92cqh;
   overflow: auto;
   padding: 20px 22px;
-  border: 3px solid #4b8bff;
+  border: 3px solid var(--cyan);
   background: var(--surface);
-  box-shadow: 8px 8px 0 #4b8bff;
+  box-shadow: 8px 8px 0 var(--cyan);
 }
 
 .land-ask h2 {
@@ -4261,7 +4281,7 @@ button.profile-avatar .duck.big {
   border-radius: 50%;
   overflow: hidden;
   background: #fff;
-  box-shadow: 0 0 0 3px #4b8bff;
+  box-shadow: 0 0 0 3px var(--cyan);
 }
 .land-ask .swap-clip video {
   width: 100%;
@@ -4288,7 +4308,7 @@ button.profile-avatar .duck.big {
   left: 50%;
   bottom: 10%;
   transform: translateX(-50%);
-  color: #4b8bff;
+  color: var(--cyan);
   font: 600 13px/1 var(--body, inherit);
 }
 @keyframes swap-pop { from { transform: rotate(-8deg) scale(0.3) } to { transform: rotate(-8deg) scale(1) } }
@@ -4312,6 +4332,36 @@ button.profile-avatar .duck.big {
 
 .land-ask-row button.primary {
   width: auto;
+}
+
+/* The same popup on the home screen, held upright: over the whole screen,
+   the clip above the words. */
+.land-veil.upright {
+  position: fixed;
+  padding: 16px;
+}
+.land-veil.upright .land-ask.how {
+  grid-template-columns: 1fr;
+  justify-items: center;
+}
+.land-veil.upright .land-ask .swap-clip {
+  width: min(220px, 60cqw);
+}
+
+/* With the pack, the modes are one row that scrolls sideways, the one on
+   first. Room under it for the shadow of the one that is on. */
+.mode-tabs.scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin-right: calc(-1 * var(--page-pad, 20px));
+  padding: 0 var(--page-pad, 20px) 8px 0;
+  scrollbar-width: none;
+}
+.mode-tabs.scroll::-webkit-scrollbar {
+  display: none;
+}
+.mode-tabs.scroll .mode-tab {
+  flex: none;
 }
 
 /* The accessory cards already set up: a small row on top, to how they are

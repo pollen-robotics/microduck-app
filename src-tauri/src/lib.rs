@@ -146,6 +146,7 @@ pub fn run() {
             photos::photo_delete,
             photos::photo_native,
             photos::immersive,
+            photos::landscape,
             photos::photo_save,
             photos::photo_share,
             nfc::nfc_write,

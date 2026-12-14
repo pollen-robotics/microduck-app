@@ -838,6 +838,8 @@ export const stopDriving = () => invoke<Intent>('stop_driving');
 /** Android's status and navigation bars hidden (`on`) or shown: the app's
  *  full screen. Does nothing on other platforms. */
 export const setImmersive = (on: boolean) => invoke<void>('immersive', { on });
+/** The drive page held in landscape (Android), or the screen following the phone again. */
+export const setLandscape = (on: boolean) => invoke<void>('landscape', { on });
 
 export const robotPolicies = () => invoke<Policies>('robot_policies');
 export const policyCheck = () => invoke<PolicyCheck>('policy_check');
