@@ -992,6 +992,30 @@ pub async fn robot_vetbook_note(
     )
 }
 
+/// Publish the vet book (`vetbook.share`, API v43; `listed` since v45):
+/// `updaterd` uploads it to a public dataset on the Hugging Face account the
+/// duck is signed in to, draws a card for it on the `microduck-vetbook` Space,
+/// and answers with the card's link. `listed` also puts the duck in the
+/// Space's gallery, DuckStagram; unlisted, only somebody given the link finds
+/// it, and sharing unlisted takes a listed duck back out. An `updaterd` older
+/// than v45 ignores `listed` and never lists. Routed over Bluetooth, on the
+/// slow lane: it is a few seconds of talking to the Hub.
+///
+/// The answer is passed through as the robot gave it rather than read into
+/// `duck_ipc_proto::VetbookShareResult`: that type is the one this app was
+/// built against, and a field a newer `updaterd` adds — `pending`, a book the
+/// Hub was slow to confirm — would be dropped on the way to the page.
+#[tauri::command]
+pub async fn vetbook_share(listed: bool, session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::VetbookShare(duck_ipc_proto::VetbookShareParams {
+                listed,
+            }))
+            .await?,
+    )
+}
+
 /// What each slot is running, and whether config is overriding it.
 #[tauri::command]
 pub async fn robot_policies(session: State<'_, Session>) -> Result<PoliciesResult, String> {

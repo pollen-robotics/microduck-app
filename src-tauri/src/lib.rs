@@ -120,6 +120,7 @@ pub fn run() {
             commands::robot_policies,
             commands::robot_vetbook,
             commands::robot_vetbook_note,
+            commands::vetbook_share,
             commands::policy_check,
             commands::policy_install,
             commands::policy_search,

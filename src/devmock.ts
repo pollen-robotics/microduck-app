@@ -115,7 +115,7 @@ export function installMock() {
     MOCK_UPDATE === 'downloading' ? { phase: 'downloading', progress: 42 } : { phase: 'idle', progress: 0 };
 
   const day = 86_400;
-  const born = Math.floor(Date.now() / 1000) - 74 * day;
+  const born = Math.floor(Date.now() / 1000) - 68 * day;
   const wear = (turns: number, hottest: number, overload = 0) => ({
     torqued_s: 180_000,
     travel_rad: turns * 2 * Math.PI,
@@ -133,13 +133,18 @@ export function installMock() {
     schema: 1,
     opened: born,
     life: {
-      powered_s: 412_000, walking_s: 61_000, standing_s: 90_000, sitting_s: 120_000, in_hands_s: 8_000,
+      powered_s: 412_000, torqued_s: 300_000, walking_s: 61_000, standing_s: 90_000, sitting_s: 120_000,
+      in_hands_s: 8_000, fallen_s: 900, theremin_s: 1_200, singing_s: 300, starts: 140, ground_picks: 9,
+      sit_downs: 310, stand_ups: 305, power_offs: 60, bus_drops: 4, missed_ticks: 120,
+      lowest_volts: 6.42, highest_volts: 8.38,
       distance_m: 3_420, turned_rad: 9_000, boots: 96, updates: 7, falls: 41, soft_landings: 33,
       pickups: 212, wake_ups: 180, pets: 389, songs: 4, charges: 52, motor_reboots: 3,
       skills: { kick: 64, bow: 12 }, hottest_motor_c: 66, hottest_cpu_c: 71,
-      tallies: {}, lows: {},
+      tallies: { photos: 37, sounds: 512, beak_flaps: 2_040, gait_changes: 6, upside_down_s: 40, video_s: 5_400, remote_visits: 12 },
+      lows: { closest_mm: 18 },
       highs: { top_speed_mps: 0.34, walk_streak_m: 212, tilt_survived_deg: 38, spin_dps: 410, on_one_charge_s: 9_400 },
     },
+    last_version: '0.24.2',
     motors: JOINTS.map((joint, i) => ({
       id: 10 + i,
       joint,
@@ -154,7 +159,7 @@ export function installMock() {
       { at: born + 40 * day, kind: 'swap', text: 'new servo in left_knee' },
       { at: born + 41 * day, kind: 'note', text: 'reglued the beak' },
       { at: born + 60 * day, kind: 'update', text: 'updated to 0.6.0' },
-      { at: born + 70 * day, kind: 'charge', text: 'charged' },
+      { at: born + 66 * day, kind: 'charge', text: 'charged' },
     ],
   };
 
@@ -416,6 +421,14 @@ export function installMock() {
         return { photos: [] };
       case 'robot_vetbook':
         return vetbook;
+      case 'vetbook_share':
+        return new Promise((r) => setTimeout(r, 1_500)).then(() => ({
+          url: 'https://pollen-robotics-microduck-vetbook.hf.space/d/someone/mock-duck',
+          image: 'https://pollen-robotics-microduck-vetbook.hf.space/d/someone/mock-duck/card.png',
+          dataset: 'someone/mock-duck-vetbook',
+          card: 'polaroid',
+          listed: !!a.listed,
+        }));
       case 'robot_vetbook_note':
         vetbook.events.push({ at: Math.floor(Date.now() / 1000), kind: 'note', text: String(a.text) });
         return {};

@@ -3574,18 +3574,32 @@ button.notice-later {
 }
 
 .vet-joint {
+  border-bottom: 1px solid var(--line);
+}
+
+/* The row is the button that opens the joint's story. */
+.vet-joint-row {
   display: grid;
   grid-template-columns: 1fr auto;
-  grid-template-areas: 'name trips' 'facts trips';
+  grid-template-areas: 'name trips' 'facts trips' 'age age';
   align-items: center;
-  gap: 2px 12px;
+  gap: 4px 12px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+  text-align: left;
 }
 
 .vet-joint-name {
   grid-area: name;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 700;
+}
+
+.vet-joint-id {
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 400;
 }
 
 .vet-joint-facts {
@@ -3664,6 +3678,256 @@ button.notice-later {
 
 .vet-event-text {
   grid-area: text;
+}
+
+/* The patient card: who, how long, and the vet's one line. */
+.vet-card .sub {
+  margin-bottom: 10px;
+}
+
+.vet-verdict {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 3px solid var(--ink);
+  background: var(--green);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: 4px 4px 0 var(--paper);
+}
+
+.vet-verdict.tone-warn { background: var(--yellow); }
+.vet-verdict.tone-bad { background: var(--pink); }
+
+.vet-verdict-label {
+  margin-right: 6px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.vet-card-facts {
+  margin: 10px 0 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.vet-card-facts strong {
+  color: var(--orange);
+}
+
+button.vet-share-open {
+  margin: 18px 0 6px;
+  border: 3px solid var(--ink);
+  background: var(--orange);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  box-shadow: 5px 5px 0 var(--paper);
+}
+
+button.vet-share-open:active {
+  transform: translate(3px, 3px);
+  box-shadow: 2px 2px 0 var(--paper);
+}
+
+/* Four tabs, one row, the open one yellow. */
+.vet-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 20px 0 6px;
+  border: 2px solid var(--line);
+}
+
+button.vet-tab {
+  padding: 10px 4px;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+button.vet-tab + button.vet-tab {
+  border-left: 2px solid var(--line);
+}
+
+button.vet-tab.on {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+/* How the time goes, as one bar. */
+.vet-bar {
+  display: flex;
+  height: 18px;
+  margin: 6px 0 4px;
+  border: 2px solid var(--ink);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.vet-bar span {
+  min-width: 2px;
+}
+
+.vet-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  vertical-align: baseline;
+}
+
+.vet-list em {
+  margin-left: 6px;
+  color: var(--dim);
+  font-style: normal;
+  font-weight: 400;
+}
+
+.vet-list strong.tone-ok { color: var(--green); }
+.vet-list strong.tone-warn { color: var(--yellow); }
+.vet-list strong.tone-bad { color: var(--bad); }
+
+.vet-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vet-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px;
+  border-left: 4px solid var(--accent);
+  background: var(--surface);
+}
+
+.vet-tile strong {
+  font-size: 17px;
+}
+
+.vet-tile span {
+  color: var(--dim);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.vet-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.vet-dot.mood-warn { background: var(--yellow); }
+.vet-dot.mood-bad { background: var(--bad); }
+
+/* A servo's age against the oldest, in torque-on hours. */
+.vet-age {
+  grid-area: age;
+  height: 4px;
+  background: var(--surface-2);
+}
+
+.vet-age span {
+  display: block;
+  height: 100%;
+  background: var(--green);
+}
+
+.vet-joint.mood-warn .vet-age span { background: var(--yellow); }
+.vet-joint.mood-bad .vet-age span { background: var(--bad); }
+
+.vet-joint-detail {
+  padding: 0 0 14px;
+}
+
+.vet-trips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.vet-original {
+  margin: 8px 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.vet-records {
+  display: grid;
+  gap: 14px;
+}
+
+.vet-record {
+  padding: 4px 14px 2px;
+  border-left: 4px solid var(--accent);
+  background: var(--surface);
+}
+
+.vet-record h3 {
+  margin: 10px 0 0;
+  color: var(--accent);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.vet-record .vet-list li:last-child {
+  border-bottom: 0;
+}
+
+/* The share: a sheet over the page, above the veil. */
+.vet-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 520px;
+  max-height: 88vh;
+  margin: 0 auto;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  border-top: 3px solid var(--pink);
+  background: var(--bg);
+}
+
+.vet-sheet h2 {
+  margin: 0;
+  color: var(--fg);
+  font: 400 28px/1.05 var(--display);
+  letter-spacing: 0.01em;
+}
+
+.vet-sheet .sub {
+  margin: 0;
+}
+
+.vet-share-card {
+  display: block;
+  width: 100%;
+  max-height: 46vh;
+  object-fit: contain;
+  border: 3px solid var(--ink);
+  background: var(--surface);
+}
+
+.vet-share-url {
+  word-break: break-all;
+  user-select: text;
 }
 
 /* Tails: plain, from the middle of the left edge; the bubble's own tilt is
