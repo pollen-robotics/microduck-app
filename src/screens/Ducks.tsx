@@ -30,6 +30,7 @@ import {
   isPinError,
   PIN_NEEDED,
   knownRobots,
+  letGo,
   lookAround,
   openKnown,
   systemInfo,
@@ -114,7 +115,11 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
 
   useEffect(() => {
     void knownRobots().then(setKnown);
-    void look();
+    // Let go of the robot first: one still held advertises as busy, and a sweep
+    // made while the link closes can hear only that broadcast.
+    void letGo()
+      .catch(() => {})
+      .then(look);
   }, []);
 
   async function open(sighting: Sighting, pin?: string) {

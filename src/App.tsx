@@ -48,7 +48,6 @@ import {
   knownRobots,
   onLinkState,
   isPinError,
-  letGo,
   openKnown,
   setImmersive,
   systemInfo,
@@ -285,13 +284,6 @@ export default function App() {
     }, 20_000);
     return () => window.clearInterval(timer);
   }, [link, view.at]);
-
-  // Back on My ducks, let go of the robot. A link kept open makes it advertise
-  // as busy, and the scan there would not offer it until the robot drops the
-  // idle session a minute later (the renewal above stops on this screen).
-  useEffect(() => {
-    if (!MOCK && view.at === 'ducks') void letGo().catch(() => {});
-  }, [view.at]);
 
   function opened(robot: Chosen) {
     setPhotoToOpen(undefined);
