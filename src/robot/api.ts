@@ -104,7 +104,13 @@ export type SystemInfo = {
    *  of Bluetooth address. `null` where there is none to read. */
   serial: string | null;
   uptime_seconds: number;
+  /** What its owner says it looks like. Absent: never said, or before v78. */
+  looks?: Looks | null;
 };
+
+/** Mirrors `duck_ipc_proto::Looks`: plain words, which may be newer than this
+ *  app's own lists (`colours.ts`, `looks.ts`). */
+export type Looks = { colour: string; pattern: string };
 
 /** Mirrors `duck_ipc_proto::Battery`. Absent means *not read yet*, which is not
  *  the same as empty and must never be drawn as an empty battery. */
@@ -226,6 +232,11 @@ export const systemServices = () => invoke<ServiceUnit[]>('system_services');
 /** `name` as *stored*, which may be a trimmed version of what was sent — show
  *  this rather than the input. */
 export const setName = (name: string) => invoke<{ name: string }>('set_name', { name });
+
+/** The API version from which a robot keeps its own looks. */
+export const LOOKS_SINCE = 78;
+export const setLooks = (colour: string, pattern: string) =>
+  invoke<Looks>('set_looks', { colour, pattern });
 
 /** Mirrors `duck_ipc_proto::VolumeResult`. */
 export type Volume = {

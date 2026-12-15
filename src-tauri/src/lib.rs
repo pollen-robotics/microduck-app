@@ -112,6 +112,7 @@ pub fn run() {
             commands::robot_mode,
             commands::system_logs,
             commands::set_name,
+            commands::set_looks,
             commands::robot_volume,
             commands::set_volume,
             commands::telemetry_status,

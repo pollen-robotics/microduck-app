@@ -27,10 +27,11 @@ import {
   COLOURS,
   COLOUR_WORDS,
   duckColour,
-  setDuckColour,
   type DuckColour,
   type DuckKey,
 } from '../robot/colours';
+import { duckPattern } from '../robot/looks';
+import { saveLooks } from '../robot/syncLooks';
 
 /** Where a step is shown. **`wizard`**: one of the set-up questions, with a
  *  way past it. **`settings`**: changing it later, from the robot's settings,
@@ -448,6 +449,22 @@ export function ColourStep({
   mode?: StepMode;
 }) {
   const [picked, setPicked] = useState<DuckColour | null>(() => duckColour(duck));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    if (!picked) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await saveLooks(duck, picked, duckPattern(duck));
+      onDone(picked);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <>
@@ -471,16 +488,9 @@ export function ColourStep({
           </li>
         ))}
       </ul>
-      <button
-        className="primary"
-        disabled={!picked}
-        onClick={() => {
-          if (!picked) return;
-          setDuckColour(duck, picked);
-          onDone(picked);
-        }}
-      >
-        {mode === 'wizard' ? 'Continue' : 'Save'}
+      {error && <ErrorNote text={error} />}
+      <button className="primary" disabled={!picked || busy} onClick={() => void save()}>
+        {busy ? 'Saving…' : mode === 'wizard' ? 'Continue' : 'Save'}
       </button>
     </>
   );

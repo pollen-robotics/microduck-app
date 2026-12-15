@@ -42,6 +42,7 @@ import Status from './screens/Status';
 import Wizard, { Customize } from './screens/Wizard';
 import { CurrentColour, CurrentPattern } from './screens/DuckMark';
 import { duckCardsReady, duckHasPack, duckPattern, setDuckCardsReady } from './robot/looks';
+import { syncLooks } from './robot/syncLooks';
 import { listenForBack, useBack } from './robot/backButton';
 import { duckColour } from './robot/colours';
 import {
@@ -242,7 +243,11 @@ export default function App() {
     const reach = async (mine: number, left: number) => {
       if (mine !== round || document.hidden) return;
       try {
-        await systemInfo();
+        const info = await systemInfo();
+        if (robotAddress === null) return;
+        await syncLooks({ serial: info.serial, address: robotAddress }, info);
+        // The heads are read from browser storage on each render: draw again.
+        if (mine === round) setView((v) => ({ ...v }));
       } catch (e) {
         if (mine !== round) return;
         if (notThisWay(e)) {

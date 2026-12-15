@@ -10,14 +10,14 @@
 
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, Call, ConnectResult, DoParams, EnableParams,
-    HealthResult, IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams,
+    HealthResult, IntentResult, LoadPolicyParams, LogsParams, LogsResult, Looks, NetConnectParams,
     NetForgetParams, NetScanResult, NetStatusResult, OsApplyParams, OsRing, OsSetParams, OsStatus,
     OsSwitchParams, PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult,
     PoliciesResult, PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
-    SetModeParams, SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult,
-    SoundParams, SoundTag, SystemInfoResult, TelemetryResult, TelemetrySetParams, VolumeParams,
-    VolumeResult, MAX_LOG_LINES,
+    SetLooksParams, SetModeParams, SetNameParams, SetNameResult, SkillNameParams, SkillParams,
+    SkillsResult, SoundParams, SoundTag, SystemInfoResult, TelemetryResult, TelemetrySetParams,
+    VolumeParams, VolumeResult, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -607,6 +607,22 @@ pub async fn set_name(name: String, session: State<'_, Session>) -> Result<SetNa
     )
 }
 
+/// Keep the shell colour and sticker pattern on the duck (`system.setLooks`,
+/// API v78), where another phone and the vet book's card find them. An older
+/// robot refuses it by name; `syncLooks.ts` does not ask one.
+#[tauri::command]
+pub async fn set_looks(
+    colour: String,
+    pattern: String,
+    session: State<'_, Session>,
+) -> Result<Looks, String> {
+    typed(
+        session
+            .call(&Call::SystemSetLooks(SetLooksParams { colour, pattern }))
+            .await?,
+    )
+}
+
 /// The duck's speaker level, percent. A robot older than API v66 answers
 /// METHOD_NOT_FOUND, and the settings screen reads that as "no volume row".
 #[tauri::command]
@@ -788,6 +804,7 @@ mod tests {
             // helper failing to compile without it is the dependency working:
             // the app learns about a protocol change from its own build.
             simulated: false,
+            looks: None,
         }
     }
 
@@ -1405,5 +1422,12 @@ pub async fn stop_driving(session: State<'_, Session>) -> Result<IntentResult, S
 /// than a shrug.
 #[tauri::command]
 pub async fn robot_do(skill: String, session: State<'_, Session>) -> Result<IntentResult, String> {
-    typed(session.call(&Call::RobotDo(DoParams { skill })).await?)
+    typed(
+        session
+            .call(&Call::RobotDo(DoParams {
+                skill,
+                command: None,
+            }))
+            .await?,
+    )
 }
