@@ -4,7 +4,7 @@
  * (rollers, NFC action cards) came with it.
  *
  * **Kept on this phone, like its colour** (`colours.ts`), under the serial and
- * the address both, for the same reason: the robot cannot see its own shell.
+ * the address both. The pattern is kept on the robot too (`syncLooks.ts`).
  */
 
 import type { DuckKey } from './colours';

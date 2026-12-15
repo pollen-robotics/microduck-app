@@ -95,6 +95,7 @@ export function installMock() {
    *  effects run two setups side by side. */
   const nfcWritten: string[] = [];
   let sweeps = 0;
+  let looks: { colour: string; pattern: string } | null = null;
   let setupName = NEW_DUCK.name;
   let setupWifi: string | null = null;
   let enabled = MOCK === 'awake';
@@ -287,6 +288,9 @@ export function installMock() {
       case 'set_name':
         setupName = String(a.name);
         return { name: setupName };
+      case 'set_looks':
+        looks = { colour: String(a.colour), pattern: String(a.pattern) };
+        return looks;
       case 'net_scan':
         return new Promise((done) =>
           setTimeout(
@@ -319,7 +323,7 @@ export function installMock() {
       case 'system_info':
         if (MOCK_REACH && UNREACHABLE[MOCK_REACH]) throw UNREACHABLE[MOCK_REACH];
         if (MOCK === 'setup') return { name: setupName, serial: 'mock-new', uptime_seconds: 30 };
-        return { name: 'Ducky-Duck', serial: null, uptime_seconds: 3600 };
+        return { name: 'Ducky-Duck', serial: null, uptime_seconds: 3600, looks };
       case 'account_status':
         return { account: null };
       case 'robot_volume':
@@ -345,7 +349,7 @@ export function installMock() {
         if (typeof a.ring === 'string') ring = a.ring;
         return osNow();
       case 'robot_greeting':
-        return { api_version: 70, daemon_version: 'mock', revision: null };
+        return { api_version: 78, daemon_version: 'mock', revision: null };
       case 'robot_mode':
         return {
           mode: rolling ? 'roller' : 'walk',

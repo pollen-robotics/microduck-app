@@ -51,7 +51,6 @@ import {
   COLOURS,
   COLOUR_WORDS,
   duckColour,
-  setDuckColour,
   type DuckColour,
   type DuckKey,
 } from '../robot/colours';
@@ -60,9 +59,9 @@ import {
   PATTERN_WORDS,
   duckPattern,
   setDuckHasPack,
-  setDuckPattern,
   type Pattern,
 } from '../robot/looks';
+import { saveLooks, syncLooks } from '../robot/syncLooks';
 import powerSide from '../assets/setup/power-side.webp';
 import qrBack from '../assets/setup/qr-back.webp';
 import qrBattery from '../assets/setup/qr-battery.webp';
@@ -464,7 +463,9 @@ function Find({ onFound }: { onFound: (seen: Advertised, info: SystemInfo) => vo
       await selectRobot(seen.address, code);
       // The connect, the code and the robot saying who it is — which is also
       // what makes it a known robot, code included.
-      onFound(seen, await systemInfo());
+      const info = await systemInfo();
+      await syncLooks({ serial: info.serial, address: seen.address }, info);
+      onFound(seen, info);
     } catch (e) {
       setConnecting(null);
       // Either way the code is dropped: the effect that opens the scanned
@@ -945,8 +946,7 @@ export function Customize({
     try {
       // The robot stores a trimmed version and says so; that is the name.
       const name = wanted && wanted !== current ? (await setName(wanted)).name : current;
-      setDuckColour(duck, colour);
-      setDuckPattern(duck, pattern);
+      await saveLooks(duck, colour, pattern);
       onDone(name, { colour, pattern });
     } catch (e) {
       setError(String(e));

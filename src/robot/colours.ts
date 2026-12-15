@@ -1,8 +1,8 @@
 /**
  * The colour of each duck's shell, as its owner said in setup.
  *
- * **Kept on this phone, not on the robot.** It only picks which head the app
- * draws, and the robot has no colour sensor to tell it otherwise. Browser
+ * **Kept on this phone, and on the robot since v78** (`syncLooks.ts`): this is
+ * the copy the app draws from, the only one for an older duck. Browser
  * storage, under the serial (the durable handle) and the Bluetooth address
  * both: a duck heard nearby but not yet known (forgotten, say, and back to be
  * set up again) has only its address to be looked up by. A duck never asked,
