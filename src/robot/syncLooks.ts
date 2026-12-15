@@ -12,13 +12,26 @@ import { LOOKS_SINCE, robotGreeting, setLooks, type SystemInfo } from './api';
 import { COLOURS, duckColour, setDuckColour, type DuckColour, type DuckKey } from './colours';
 import { PATTERNS, duckPattern, setDuckPattern, type Pattern } from './looks';
 
-const keepsLooks = async () => ((await robotGreeting())?.api_version ?? 0) >= LOOKS_SINCE;
+/** `say.rs`'s sentence for a call the duck does not know. */
+const TOO_OLD = /cannot do this yet/i;
+
+/** Give the robot its looks, if it can keep them. The version alone does not
+ *  say: it is one daemon's, and after an update that did not finish another may
+ *  still be the old one and refuse the call. That duck is an older duck here. */
+async function tellRobot(colour: DuckColour, pattern: Pattern) {
+  if (((await robotGreeting())?.api_version ?? 0) < LOOKS_SINCE) return;
+  try {
+    await setLooks(colour, pattern);
+  } catch (e) {
+    if (!TOO_OLD.test(String(e))) throw e;
+  }
+}
 
 /** Save what was picked: on the robot if it can keep it, and on this phone.
  *  Throws, with nothing saved here, if a robot that can keep it did not: this
  *  phone's copy would be overwritten by the robot's on the next connect. */
 export async function saveLooks(duck: DuckKey, colour: DuckColour, pattern: Pattern) {
-  if (await keepsLooks()) await setLooks(colour, pattern);
+  await tellRobot(colour, pattern);
   setDuckColour(duck, colour);
   setDuckPattern(duck, pattern);
 }
@@ -37,7 +50,7 @@ export async function syncLooks(duck: DuckKey, info: SystemInfo) {
   const colour = duckColour(duck);
   if (!colour) return;
   try {
-    if (await keepsLooks()) await setLooks(colour, duckPattern(duck));
+    await tellRobot(colour, duckPattern(duck));
   } catch {
     // Next connect.
   }
