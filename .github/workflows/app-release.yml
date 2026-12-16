@@ -1,0 +1,35 @@
+# **Tells the app that a store has a newer version.**
+#
+# Putting a version on the App Store and on Google Play is done by hand, and
+# each appears when its review is over, which nothing here is told about. So
+# this looks at the two public listings a few times a day and writes what they
+# say to the file the app reads. See "Telling people there is a new version" in
+# docs/development.md.
+#
+# By hand, to not wait for the next look: `gh workflow run app-release.yml`.
+name: app-release
+
+on:
+  schedule:
+    # Every six hours, off the hour, when GitHub's queue is shorter.
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: app-release
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # No `npm ci`: the script uses nothing but node.
+      - run: node scripts/app-release.mjs --publish
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}

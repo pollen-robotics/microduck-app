@@ -175,15 +175,30 @@ file it reads at most once a day: `latest.json` in the Hugging Face dataset
 }
 ```
 
-**Change it by hand once the store really has the version**, not when the
-GitHub release is published: App Store review and the Play upload come after,
-and a popup that leads to the old version is worse than none. Each platform
-has its own entry, and one left out says nothing. `url` has to be on
-`apps.apple.com`, `testflight.apple.com` or `play.google.com`; the app ignores
-anything else.
+**The file is written by `app-release.yml`**, which looks at the two public
+listings every six hours and publishes what they say. So putting a version on
+the App Store and on Google Play stays a thing done by hand, and the popup
+follows once people can really install it, each platform in its own time. To
+not wait for the next look:
 
-`"minimum": "0.10.0"` is optional: an app older than that is told on every
-launch that it is no longer supported. It can still be used.
+```bash
+gh workflow run app-release.yml
+```
+
+Google has no public API for this, so the version is read out of the Play
+page. If that page changes the job goes red and the file keeps what it said.
+
+It needs the dataset to exist and be public, and one secret, `HF_TOKEN`: a
+fine-grained Hugging Face token that can write to that dataset and nothing
+else.
+
+`scripts/app-minimum.json` is the one part decided by hand: an app older than
+the version there is told on every launch that it is no longer supported. It
+can still be used. `null` is no minimum. `node scripts/app-release.mjs` shows
+what would be published.
+
+The app opens only links on `apps.apple.com`, `testflight.apple.com` and
+`play.google.com`, whatever the file says.
 
 
 ## Android

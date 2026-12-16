@@ -5,8 +5,8 @@
  *
  * What is out is read from a small public file rather than from this repo's
  * releases: the repo is private, and a GitHub release exists hours or days
- * before the stores have it. The file is changed by hand once a version can
- * really be installed (`docs/development.md`), one platform at a time:
+ * before the stores have it. A scheduled job writes the file from the stores'
+ * public listings (`scripts/app-release.mjs`), each platform in its own time:
  *
  *     { "ios":     { "latest": "0.12.0", "minimum": "0.10.0", "url": "https://apps.apple.com/…" },
  *       "android": { "latest": "0.12.0", "url": "https://play.google.com/…" } }
