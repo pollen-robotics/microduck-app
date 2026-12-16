@@ -161,6 +161,31 @@ signs with, when they expire and how to replace one are in
 [`KEY_ROTATION.md`](../KEY_ROTATION.md).
 
 
+## Telling people there is a new version
+
+The app cannot update itself; the stores do that. It shows a popup on My ducks
+whose button opens its store page (`src/robot/appUpdate.ts`), from a public
+file it reads at most once a day: `latest.json` in the Hugging Face dataset
+`pollen-robotics/microduck-app-release`.
+
+```json
+{
+  "ios": { "latest": "0.12.0", "url": "https://apps.apple.com/app/id…" },
+  "android": { "latest": "0.12.0", "url": "https://play.google.com/store/apps/details?id=…" }
+}
+```
+
+**Change it by hand once the store really has the version**, not when the
+GitHub release is published: App Store review and the Play upload come after,
+and a popup that leads to the old version is worse than none. Each platform
+has its own entry, and one left out says nothing. `url` has to be on
+`apps.apple.com`, `testflight.apple.com` or `play.google.com`; the app ignores
+anything else.
+
+`"minimum": "0.10.0"` is optional: an app older than that is told on every
+launch that it is no longer supported. It can still be used.
+
+
 ## Android
 
 **To give the app to somebody else, take the APK off CI.** Every push builds a

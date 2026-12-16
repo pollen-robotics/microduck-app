@@ -15,7 +15,8 @@
  * says why (`robot/reach.ts`).
  *
  * **`?mock=welcome`** is the welcome screen (My ducks) with `&ducks=0`, `1`
- * or `4` known ducks (`&fresh` adds a new one nearby). **`?mock=setup`** walks
+ * or `4` known ducks (`&fresh` adds a new one nearby; `&app=new` or
+ * `&app=required` says there is a newer app). **`?mock=setup`** walks
  * the whole setup against a pretend new duck, which shows up after a couple
  * of sweeps and joins any network but "Neighbours" (wrong password). Scan
  * the QR code reads the new duck's label; `&nocamera` is a device without a
@@ -37,6 +38,8 @@ export const MOCK_STEP = MOCK !== null ? params.get('step') : null;
 /** `&cards`: the duck's accessory cards are set up already. Read by each page
  *  rather than kept, so frames side by side can each show their own. */
 export const MOCK_CARDS = MOCK !== null && params.has('cards');
+/** `&app=new` or `required`: a newer app is in the store. */
+export const MOCK_APP = MOCK !== null ? params.get('app') : null;
 const MOCK_UPDATE = MOCK !== null ? params.get('update') : null;
 const MOCK_HEALTH = MOCK !== null ? params.get('health') : null;
 /** `&reach=held` and the like: why the pretend duck cannot be reached. */
