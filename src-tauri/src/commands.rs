@@ -267,6 +267,17 @@ pub async fn forget_robot(
     Ok(())
 }
 
+/// Let go of whichever robot this session holds, still knowing it.
+///
+/// Back on My ducks: a session kept open there keeps `btd` advertising as
+/// busy, so the scan on that screen does not offer the robot the app itself
+/// is holding, until `btd` drops the idle session a minute later.
+#[tauri::command]
+pub async fn let_go(session: State<'_, Session>) -> Result<(), String> {
+    session.unbind().await;
+    Ok(())
+}
+
 /// Make it quack, so whoever is setting it up can tell it from the others.
 ///
 /// §8.2's `identify` is still a physical signal nobody has built; a sound is one

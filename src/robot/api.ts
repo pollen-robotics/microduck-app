@@ -619,6 +619,8 @@ export const openKnown = (address: string, serial: string | null, pin?: string) 
   invoke<void>('open_known', { address, serial, pin: pin ?? null });
 export const forgetRobot = (robot: Remembered) =>
   invoke<void>('forget_robot', { serial: robot.serial, address: robot.address });
+/** Close the link to the robot the session holds, still knowing it. */
+export const letGo = () => invoke<void>('let_go');
 /** Make it quack, so it can be told from the others. */
 export const robotChirp = () => invoke<unknown>('robot_chirp');
 

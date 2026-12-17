@@ -30,6 +30,7 @@ import {
   isPinError,
   PIN_NEEDED,
   knownRobots,
+  letGo,
   lookAround,
   openKnown,
   systemInfo,
@@ -74,7 +75,8 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
       lastSweep = value;
       return value;
     });
-  const [looking, setLooking] = useState(false);
+  // True from the start: arriving here always looks, after letting go of the robot.
+  const [looking, setLooking] = useState(true);
   const [error, setError] = useState<string | null>(null);
   /** Which card is connecting, and what went wrong on which. */
   const [opening, setOpening] = useState<string | null>(null);
@@ -115,7 +117,11 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
 
   useEffect(() => {
     void knownRobots().then(setKnown);
-    void look();
+    // Let go of the robot first: one still held advertises as busy, and a sweep
+    // made while the link closes can hear only that broadcast.
+    void letGo()
+      .catch(() => {})
+      .then(look);
   }, []);
 
   async function open(sighting: Sighting, pin?: string) {
@@ -227,7 +233,8 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
               const key = keyOf(sighting.robot);
               const here = sighting.seen !== null;
               const state =
-                opening === key ? 'connecting' : here ? 'here' : swept ? 'away' : 'looking';
+                // A sweep running says more than the last one's "not found".
+                opening === key ? 'connecting' : here ? 'here' : swept && !looking ? 'away' : 'looking';
               const colour = duckColour(sighting.robot) ?? 'cream';
               const name = sighting.robot.name || 'a duck';
               return (
