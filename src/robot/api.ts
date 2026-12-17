@@ -602,8 +602,9 @@ export type Remembered = {
 };
 
 /** Mirrors `crate::remembered::Sighting`: a known robot, and whether this
- *  sweep heard it. */
-export type Sighting = { robot: Remembered; seen: Advertised | null };
+ *  sweep heard it. `in_use`: heard, but something else is connected to it, so
+ *  `seen` is `null`. */
+export type Sighting = { robot: Remembered; seen: Advertised | null; in_use: boolean };
 
 /** Mirrors `crate::remembered::Nearby`. `new` is every robot heard that
  *  matches no known one, those without a network first. */

@@ -10,12 +10,13 @@
  * came.
  * `&health=degraded` and `&health=bad` are a duck that is not well. There is no
  * video — the eye shows its frame and "No video". `&reach=held` (or
- * `not-seen`, `stale-bond`, `code`, `too-old`, `bluetooth`) is a duck this
+ * `in-use`, `not-seen`, `stale-bond`, `code`, `too-old`, `bluetooth`) is a duck this
  * phone cannot reach, for that reason: the link starts down, and Get help
  * says why (`robot/reach.ts`).
  *
  * **`?mock=welcome`** is the welcome screen (My ducks) with `&ducks=0`, `1`
- * or `4` known ducks (`&fresh` adds a new one nearby). **`?mock=setup`** walks
+ * or `4` known ducks (`&fresh` adds a new one nearby,
+ * `&inuse` has the third connected to something else). **`?mock=setup`** walks
  * the whole setup against a pretend new duck, which shows up after a couple
  * of sweeps and joins any network but "Neighbours" (wrong password). Scan
  * the QR code reads the new duck's label; `&nocamera` is a device without a
@@ -220,10 +221,12 @@ export function installMock() {
             setTimeout(
               () =>
                 done({
-                  // The last of four is switched off, to show a duck not found.
+                  // The last of four is switched off, to show a duck not found; with
+                  // `&inuse`, the third is connected to something else.
                   known: welcomeDucks.map((robot, i) => ({
                     robot,
-                    seen: i === 3 ? null : { ...NEW_DUCK, address: robot.address, name: robot.name, bonded: true },
+                    in_use: i === 2 && params.has('inuse'),
+                    seen: i === 3 || (i === 2 && params.has('inuse')) ? null : { ...NEW_DUCK, address: robot.address, name: robot.name, bonded: true },
                   })),
                   new: params.has('fresh') ? [NEW_DUCK] : [],
                 }),
@@ -238,7 +241,7 @@ export function installMock() {
         const seen = {
           address: 'mock', name: 'Ducky-Duck', rssi: -71, serves_us: true, bonded: true, ipv4: null, connected: false,
         };
-        return { known: [{ robot, seen: MOCK_REACH === 'not-seen' ? null : seen }], new: [] };
+        return { known: [{ robot, in_use: MOCK_REACH === 'in-use', seen: MOCK_REACH === 'not-seen' || MOCK_REACH === 'in-use' ? null : seen }], new: [] };
       }
       case 'open_known':
         return null;

@@ -100,6 +100,7 @@ export default function Help({ address, link, inRobot, onDone }: Props) {
         link,
         scan_error: null,
         seen: null,
+        in_use: false,
         connect_error: null,
         cause: null,
       };
@@ -110,7 +111,9 @@ export default function Help({ address, link, inRobot, onDone }: Props) {
       let at: string | null = null;
       try {
         const nearby = await lookAround();
-        const seen = nearby.known.find((s) => sameDuck(s.robot, duck))?.seen ?? null;
+        const sighting = nearby.known.find((s) => sameDuck(s.robot, duck));
+        phone.in_use = sighting?.in_use ?? false;
+        const seen = sighting?.seen ?? null;
         if (seen) {
           at = seen.address;
           phone.seen = {

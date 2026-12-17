@@ -212,8 +212,8 @@ pub fn known_robots(app: AppHandle) -> Vec<Remembered> {
 #[tauri::command]
 pub async fn look_around(app: AppHandle) -> Result<Nearby, String> {
     let handler = tauri_plugin_blec::get_handler().map_err(|e| e.to_string())?;
-    let seen = crate::session::scan(handler).await?;
-    let nearby = remembered::sort(remembered::load(&app), seen);
+    let sweep = crate::session::scan(handler).await?;
+    let nearby = remembered::sort(remembered::load(&app), sweep.seen, &sweep.in_use);
     remembered::note(&app, &nearby);
     Ok(nearby)
 }

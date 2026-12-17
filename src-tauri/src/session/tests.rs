@@ -452,6 +452,7 @@ async fn discover() -> String {
     super::scan(handler())
         .await
         .expect("scan failed")
+        .seen
         .into_iter()
         .find(|d| d.name == "duck-c51b")
         .expect("the robot was not discovered")
@@ -465,7 +466,7 @@ async fn an_advertisement_is_read_without_connecting() {
     reset(world).await;
     let device = a_robot(world);
 
-    let seen = super::scan(handler()).await.expect("scan failed");
+    let seen = super::scan(handler()).await.expect("scan failed").seen;
     let robot = seen
         .iter()
         .find(|d| d.name == "duck-c51b")

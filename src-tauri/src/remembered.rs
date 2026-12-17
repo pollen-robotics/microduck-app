@@ -73,6 +73,9 @@ impl Remembered {
 pub struct Sighting {
     pub robot: Remembered,
     pub seen: Option<Advertised>,
+    /// Here, and connected to something else: `seen` is `None`, since there is
+    /// nothing to connect to.
+    pub in_use: bool,
 }
 
 /// One sweep, sorted: the robots this phone knows, and the ones it does not.
@@ -221,7 +224,10 @@ pub fn is_a_robot(seen: &Advertised) -> bool {
 /// the address moves (§8.6) and the name only moves when somebody renames it.
 /// Neither is proof — both are how to try, and the serial is how to check, when
 /// the robot is opened. Each sighting is claimed at most once.
-pub fn sort(known: Vec<Remembered>, seen: Vec<Advertised>) -> Nearby {
+///
+/// A robot named in `in_use` is reported so instead of seen: whatever the sweep
+/// lists for it is from before something else connected to it.
+pub fn sort(known: Vec<Remembered>, seen: Vec<Advertised>, in_use: &[String]) -> Nearby {
     let mut left: Vec<Advertised> = seen.into_iter().filter(is_a_robot).collect();
     let mut found: Vec<Option<Advertised>> = known
         .iter()
@@ -300,7 +306,14 @@ pub fn sort(known: Vec<Remembered>, seen: Vec<Advertised>) -> Nearby {
         known: known
             .into_iter()
             .zip(found)
-            .map(|(robot, seen)| Sighting { robot, seen })
+            .map(|(robot, seen)| {
+                let in_use = in_use.contains(&robot.name);
+                Sighting {
+                    robot,
+                    seen: seen.filter(|_| !in_use),
+                    in_use,
+                }
+            })
             .collect(),
         new: left,
     }
@@ -340,6 +353,7 @@ mod tests {
         let nearby = sort(
             vec![robot("s1", "AA", "kitchen")],
             vec![heard("AA", "kitchen", Some("10.0.0.5"), -50)],
+            &[],
         );
         assert_eq!(nearby.known[0].seen.as_ref().unwrap().address, "AA");
         assert!(nearby.new.is_empty());
@@ -352,6 +366,7 @@ mod tests {
         let nearby = sort(
             vec![robot("s1", "AA", "kitchen")],
             vec![heard("BB", "kitchen", None, -50)],
+            &[],
         );
         assert_eq!(nearby.known[0].seen.as_ref().unwrap().address, "BB");
         assert!(nearby.new.is_empty());
@@ -362,9 +377,25 @@ mod tests {
         let nearby = sort(
             vec![robot("s1", "AA", "kitchen")],
             vec![heard("CC", "duck-c51b", None, -60)],
+            &[],
         );
         assert!(nearby.known[0].seen.is_none());
         assert_eq!(nearby.new.len(), 1);
+    }
+
+    #[test]
+    fn a_robot_in_use_is_not_offered_at_its_old_listing() {
+        let nearby = sort(
+            vec![robot("s1", "AA", "kitchen"), robot("s2", "BB", "pantry")],
+            vec![
+                heard("AA", "kitchen", None, -50),
+                heard("BB", "pantry", None, -50),
+            ],
+            &["kitchen".to_owned()],
+        );
+        assert!(nearby.known[0].in_use && nearby.known[0].seen.is_none());
+        assert!(!nearby.known[1].in_use && nearby.known[1].seen.is_some());
+        assert!(nearby.new.is_empty());
     }
 
     /// One sighting cannot be two robots: an address match claims it before a
@@ -374,6 +405,7 @@ mod tests {
         let nearby = sort(
             vec![robot("s1", "AA", "duck"), robot("s2", "ZZ", "duck")],
             vec![heard("AA", "duck", None, -50)],
+            &[],
         );
         assert!(nearby.known[0].seen.is_some());
         assert!(nearby.known[1].seen.is_none());
@@ -389,6 +421,7 @@ mod tests {
                 heard("AA", "lavandepierre", None, -40),
                 heard("BB", "lavandepierre", Some("192.168.0.35"), -45),
             ],
+            &[],
         );
         let seen = nearby.known[0].seen.as_ref().unwrap();
         assert_eq!(seen.address, "AA");
@@ -408,6 +441,7 @@ mod tests {
                 heard("BB", "lavandepierre", Some("192.168.0.35"), -40),
                 connected,
             ],
+            &[],
         );
         assert_eq!(nearby.new.len(), 1);
         assert_eq!(nearby.new[0].address, "AA");
@@ -420,7 +454,7 @@ mod tests {
         known.ipv4 = Some("10.0.0.5".into());
         let mut here = heard("AA", "kitchen", None, -50);
         here.connected = true;
-        let nearby = sort(vec![known], vec![here]);
+        let nearby = sort(vec![known], vec![here], &[]);
         assert_eq!(
             nearby.known[0].seen.as_ref().unwrap().ipv4.as_deref(),
             Some("10.0.0.5")
@@ -433,7 +467,7 @@ mod tests {
     fn an_unconnected_robot_without_an_address_has_no_network() {
         let mut known = robot("s1", "AA", "kitchen");
         known.ipv4 = Some("10.0.0.5".into());
-        let nearby = sort(vec![known], vec![heard("AA", "kitchen", None, -50)]);
+        let nearby = sort(vec![known], vec![heard("AA", "kitchen", None, -50)], &[]);
         assert!(nearby.known[0].seen.as_ref().unwrap().ipv4.is_none());
     }
 
@@ -446,6 +480,7 @@ mod tests {
                 heard("B", "duck-b", None, -80),
                 heard("C", "duck-c", None, -45),
             ],
+            &[],
         );
         let order: Vec<&str> = nearby.new.iter().map(|s| s.address.as_str()).collect();
         assert_eq!(order, ["C", "B", "A"]);
@@ -455,7 +490,7 @@ mod tests {
     fn earbuds_are_not_robots() {
         let mut buds = heard("E", "AirPods", None, -30);
         buds.serves_us = false;
-        assert!(sort(vec![], vec![buds]).new.is_empty());
+        assert!(sort(vec![], vec![buds], &[]).new.is_empty());
     }
 
     #[test]

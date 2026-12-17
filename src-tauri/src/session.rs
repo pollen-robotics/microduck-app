@@ -960,7 +960,7 @@ impl CallError {
 }
 
 /// Scan for robots. Needs no session — that is the point of it.
-pub async fn scan(handler: &'static Handler) -> Result<Vec<link::Advertised>, String> {
+pub async fn scan(handler: &'static Handler) -> Result<link::Sweep, String> {
     link::scan(handler).await
 }
 
