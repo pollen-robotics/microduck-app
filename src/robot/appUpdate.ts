@@ -4,8 +4,7 @@
  * page there (`screens/AppUpdate.tsx`).
  *
  * What is out is read from a small public file rather than from this repo's
- * releases: the repo is private, and a GitHub release exists hours or days
- * before the stores have it. A scheduled job writes the file from the stores'
+ * releases: a GitHub release exists hours or days before the stores have it. A scheduled job writes the file from the stores'
  * public listings (`scripts/app-release.mjs`), each platform in its own time:
  *
  *     { "ios":     { "latest": "0.12.0", "minimum": "0.10.0", "url": "https://apps.apple.com/…" },
