@@ -8,6 +8,13 @@ thumb with its camera on screen.
 
 iOS and Android, built with [Tauri](https://tauri.app).
 
+<p align="center">
+  <img src="docs/screenshots/my-ducks.png" width="23%" alt="My ducks: four ducks, three of them nearby">
+  <img src="docs/screenshots/setup.png" width="23%" alt="Setting up a new duck: turn it on and wait for the quack">
+  <img src="docs/screenshots/home.png" width="23%" alt="A resting duck, with a button to wake it up">
+  <img src="docs/screenshots/vet-book.png" width="23%" alt="The vet book: distance walked, falls, pets and more">
+</p>
+
 ## Looking for something else?
 
 **To get a Microduck, or learn what it is, start at
