@@ -35,13 +35,18 @@ import {
 } from '@tauri-apps/plugin-barcode-scanner';
 import { useBack } from '../robot/backButton';
 import { setupCodeOf } from '../robot/api';
+import { wifiQrOf } from '../robot/wifiQr';
 import ErrorNote from './ErrorNote';
 import { withDetail } from '../robot/say';
 
 type Props = {
-  /** A setup code was read. The caller closes the scanner. */
+  /** A setup code was read (or, for `wifi`, the text of a Wi-Fi QR code).
+   *  The caller closes the scanner. */
   onCode: (code: string) => void;
   onClose: () => void;
+  /** What it is reading: a duck's setup code (the default), or a network's
+   *  Wi-Fi QR code. */
+  kind?: 'duck' | 'wifi';
 };
 
 type Phase = 'asking' | 'scanning' | 'denied' | 'photo';
@@ -54,7 +59,10 @@ type Miss = 'camera-other' | 'photo-other' | 'photo-none';
  *  part of the frame is still hundreds of pixels across at this size. */
 const DECODE_MAX = 1600;
 
-export default function Scanner({ onCode, onClose }: Props) {
+export default function Scanner({ onCode, onClose, kind = 'duck' }: Props) {
+  /** The code this scanner is for, in the text read, or null. */
+  const codeIn = (text: string) =>
+    kind === 'wifi' ? (wifiQrOf(text) ? text.trim() : null) : setupCodeOf(text.trim());
   const [phase, setPhase] = useState<Phase>('asking');
   // Android's back closes the camera, as Cancel does.
   useBack(onClose, 2);
@@ -89,7 +97,7 @@ export default function Scanner({ onCode, onClose }: Props) {
       while (current()) {
         const { content } = await scan({ windowed: true, formats: [Format.QRCode] });
         if (!current()) return;
-        const code = setupCodeOf(content.trim());
+        const code = codeIn(content);
         if (code) {
           onCode(code);
           return;
@@ -165,7 +173,7 @@ export default function Scanner({ onCode, onClose }: Props) {
     try {
       const content = await decodeImage(picked);
       if (!live.current) return;
-      const code = content ? setupCodeOf(content.trim()) : null;
+      const code = content ? codeIn(content) : null;
       if (code) {
         onCode(code);
         return;
@@ -178,7 +186,17 @@ export default function Scanner({ onCode, onClose }: Props) {
   }
 
   const hint =
-    miss === 'photo-none'
+    kind === 'wifi'
+      ? miss === 'photo-none'
+        ? 'No QR code found in that photo. Try one where the code is sharp and fills more of the picture.'
+        : miss === 'photo-other' || miss === 'camera-other'
+          ? 'That QR code is not a Wi-Fi one. Look for the code on the router, or a phone’s Share Wi-Fi screen.'
+          : phase === 'denied'
+            ? 'Camera access is off for microduck. Allow it in Settings to scan, or choose a photo of the QR code instead.'
+            : phase === 'photo'
+              ? 'Choose a photo of the Wi-Fi QR code.'
+              : 'Point the camera at the Wi-Fi QR code: on the router, or a phone’s Share Wi-Fi screen.'
+      : miss === 'photo-none'
       ? 'No QR code found in that photo. Try one where the code is sharp and fills more of the picture.'
       : miss === 'photo-other'
         ? 'The QR code in that photo is not a duck’s. Choose a photo of the one on its label.'

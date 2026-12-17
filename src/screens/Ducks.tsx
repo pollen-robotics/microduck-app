@@ -43,6 +43,7 @@ import ErrorNote from './ErrorNote';
 import { duckColour } from '../robot/colours';
 import ShellHead, { SHELLS } from './ShellHead';
 import { duckPattern } from '../robot/looks';
+import { syncLooks } from '../robot/syncLooks';
 import walk from '../assets/setup/walk.webp';
 import sit from '../assets/setup/sit.webp';
 import './setup.css';
@@ -133,6 +134,7 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
       // Connects, sends the PIN, and refuses a robot whose serial is not this
       // one's. Its answer is also what keeps the stored name current.
       const info = await systemInfo();
+      await syncLooks({ serial: info.serial, address: sighting.seen.address }, info);
       setAsking(null);
       onOpened({ ...sighting.robot, name: info.name, address: sighting.seen.address });
     } catch (e) {
@@ -240,9 +242,17 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
                   <button
                     className={`md-tile ${state}`}
                     style={{ '--accent': SHELLS[colour].accent } as CSSProperties}
-                    aria-label={state === 'away' ? `${name}: not found. Get help` : `Open ${name}`}
-                    disabled={editing || state === 'looking' || state === 'connecting' || opening !== null}
-                    onClick={() => (here ? void open(sighting) : onHelp(sighting.robot))}
+                    aria-label={state === 'away' ? `${name}: not found` : `Open ${name}`}
+                    // A duck not found is not a way into the report page:
+                    // that is Help's, below.
+                    disabled={
+                      editing ||
+                      state === 'looking' ||
+                      state === 'connecting' ||
+                      state === 'away' ||
+                      opening !== null
+                    }
+                    onClick={() => here && void open(sighting)}
                   >
                     <span className="where">
                       {state === 'connecting' && 'connecting…'}

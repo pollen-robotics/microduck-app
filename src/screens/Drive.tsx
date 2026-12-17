@@ -35,6 +35,12 @@
  *   The photo and the light sit over the left stick; over the right, *Sit*
  *   (or *Stand*, the same latch) and *Pick*, the ground-pick skill the pad has
  *   on A.
+ * - *Stop* (or *Start*) over the left stick, in every mode: the policy
+ *   stopped where the duck stands, as on the home screen.
+ * - **On rollers** the controls are the pad's roller ones: the left stick
+ *   forward and back, the right one turns, no head; *Crouch* (the skill the
+ *   ground-pick slot holds on wheels) in place of Sit and Pick, and the light
+ *   without the photo.
  *
  * Leaving stops the sticks and leaves the mode as it is.
  */
@@ -56,6 +62,7 @@ import {
   robotPolicies,
   robotSetMode,
   robotSound,
+  setLandscape,
   startDriving,
   stopDriving,
   stopLine,
@@ -70,6 +77,8 @@ import { flapBeak } from '../robot/beak';
 import { useBack } from '../robot/backButton';
 import Joystick, { type Vector } from './Joystick';
 import ModeTabs, { MODE_LOOK, accentOf, driveModes, type ModeTab } from './ModeTabs';
+import { MOCK_STEP } from '../devmock';
+import { RollersAsk, modeRefusal } from './Rollers';
 
 const REPEAT_MS = 100;
 /** `padd`'s defaults, so the sticks ask for what the gamepad asks for. */
@@ -80,6 +89,12 @@ const SITTING_POLL_MS = 2000;
 /** `[pad_head]`'s defaults: full stick is this far, radians, and `expo` bends
  *  the stick so half of it is 28 % of the travel. */
 const HEAD_MAX = 2.5;
+/** **On rollers**, the pad's roller preset (`padd`): forward and brake a
+ *  little faster than walking, turning gentler, no strafe — and no head, a
+ *  policy input the roller network was not trained with. */
+const ROLLER_FORWARD = 0.6;
+const ROLLER_BACKWARD = 0.5;
+const ROLLER_TURN = 0.3;
 const HEAD_EXPO = 0.6;
 const shapeHead = (v: number) => v * (1 - HEAD_EXPO) + v * v * v * HEAD_EXPO;
 
@@ -137,6 +152,9 @@ export default function Drive({
   const look = useRef({ x: 0, y: 0 });
   /** Whether the sticks drive right now, for the timer that sends them. */
   const steering = useRef(false);
+  /** Whether the right stick moves the head right now: also while it sits,
+   *  where the legs stay put but the head is free. */
+  const looking = useRef(false);
   /** A game is on: the sticks take over from it rather than stream. */
   const gaming = useRef(false);
   /** The duck on its own is on: a touched stick switches it off. */
@@ -161,8 +179,13 @@ export default function Drive({
   const [driving, setDriving] = useState<boolean | null>(null);
   /** On its rollers (`robot.policies`' mode): switched by its card or the pad. */
   const [rolling, setRolling] = useState(false);
+  /** The same, for the stick loop. */
+  const onWheels = useRef(false);
+  onWheels.current = rolling;
   /** Asking whether the rollers are on (`'on'`), or off before `off` starts. */
-  const [wheels, setWheels] = useState<'on' | { off: ModeTab } | null>(null);
+  const [wheels, setWheels] = useState<'on' | { off: ModeTab } | null>(() =>
+    MOCK_STEP === 'roller' || MOCK_STEP === 'swap' ? 'on' : null,
+  );
 
   // Android's back answers the rollers question with Not yet.
   useBack(wheels ? () => cancelWheels() : null, 2);
@@ -185,6 +208,12 @@ export default function Drive({
 
   // The answers to this page's mode requests come back on the shared channel.
   useEffect(() => onLine(answered), [address]);
+
+  // Held in landscape while here, either way up: turning the phone does not turn the page.
+  useEffect(() => {
+    void setLandscape(true).catch(() => {});
+    return () => void setLandscape(false).catch(() => {});
+  }, []);
 
   useEffect(() => {
     void robotGreeting()
@@ -247,9 +276,14 @@ export default function Drive({
     // so the release is heard; then quiet, and the game has the duck back.
     let releasing = 0;
     const timer = setInterval(() => {
-      const vx = ahead.current * (ahead.current >= 0 ? MAX_LINEAR : MAX_LINEAR_BACKWARD);
-      const vyaw = -turn.current * MAX_ANGULAR;
       const { x, y } = look.current;
+      // On rollers the left stick is forward and back only, the right one
+      // turns, and the head is left alone.
+      const wheeled = onWheels.current;
+      const vx = wheeled
+        ? ahead.current * (ahead.current >= 0 ? ROLLER_FORWARD : ROLLER_BACKWARD)
+        : ahead.current * (ahead.current >= 0 ? MAX_LINEAR : MAX_LINEAR_BACKWARD);
+      const vyaw = wheeled ? -x * ROLLER_TURN : -turn.current * MAX_ANGULAR;
       const touched = vx !== 0 || vyaw !== 0 || x !== 0 || y !== 0;
       // **Taking over a game.** Laser and soccer let a stick off centre win
       // and take the legs back when it is let go (`robotd`), so in a game the
@@ -263,8 +297,9 @@ export default function Drive({
         } else if (releasing > 0) releasing -= 1;
         else return;
       }
-      void moveLine(vx, 0, vyaw).then(send);
-      if (steering.current) {
+      // Sitting, only the head: a walk line would be the legs asked to move.
+      if (steering.current) void moveLine(vx, 0, vyaw).then(send);
+      if (looking.current && !wheeled) {
         // Right is a right turn and up is up — both negated, as the pad does.
         const pitch = -shapeHead(y) * HEAD_MAX;
         const yaw = -shapeHead(x) * HEAD_MAX;
@@ -327,10 +362,34 @@ export default function Drive({
   const walkOn = playing.length === 0;
   const live = phase === 'connected';
   const held = !!state && state.policy === 'held';
+  /** Stopped here, for when the picture (and so `robot.state`) is not up. */
+  const [stoppedHere, setStoppedHere] = useState(false);
+  const stopped = state ? held : stoppedHere;
+
+  /** Stop the policy, the duck standing where it is, or start it again: the
+   *  home screen's Stop/Start, in every mode. */
+  async function startStop() {
+    const stop = !stopped;
+    setBusy(true);
+    setSaid(null);
+    try {
+      const reply = stop ? await stopDriving() : await startDriving();
+      if (!reply.accepted)
+        setSaid(reply.reason ?? (stop ? 'It would not stop.' : 'It would not start.'));
+      else setStoppedHere(stop);
+    } catch (e) {
+      setSaid(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   const walking = live && !!state && !held && sitting !== true;
   // The sticks work in every mode: in a game they take over (see the send
   // loop), which is how somebody gets the duck back if something goes wrong.
   const steers = walking;
+  /** The head moves sitting down too; on rollers the right stick turns the
+   *  wheels instead, which sitting does not allow. */
+  const looks = live && !!state && !held && (sitting !== true || !rolling);
   /** The modes and the light can be switched: over the video when it is up,
    *  else over Bluetooth on a robot whose `btd` takes them (v67). Unknown
    *  version: let it try, the answer will say. */
@@ -339,6 +398,7 @@ export default function Drive({
    *  video's state when there is one, else by what Bluetooth says. */
   const upForSkills = live && state ? walking : driving === true && sitting !== true;
   steering.current = steers;
+  looking.current = looks;
   gaming.current = !walkOn;
   onItsOwn.current = autonomous && !asking.includes('autonomous');
   takeOver.current = () => {
@@ -459,7 +519,7 @@ export default function Drive({
       const reply = await robotSetMode(to);
       if (!reply.accepted) {
         // Refused, it stays in the mode it was in, game and all — and drives again.
-        setSaid(reply.reason ?? 'It would not change mode.');
+        setSaid(modeRefusal(reply.reason ?? 'It would not change mode.'));
         return;
       }
       if (to === 'roller') walk();
@@ -474,7 +534,7 @@ export default function Drive({
       );
       if (then && then.key !== 'walk') play(then.key as PlayMode);
     } catch (e) {
-      setSaid(String(e));
+      setSaid(modeRefusal(String(e)));
     } finally {
       // Stopped for the popup: driving again, in whichever mode it is now.
       await startDriving().catch(() => {});
@@ -583,12 +643,14 @@ export default function Drive({
           down or getting up, and the ground pick. */}
       <div className="land-stick left">
         <div className="land-keys">
-          <button className="land-key" aria-label="Take a photo" onClick={() => void snap()}>
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
-              <circle cx="12" cy="13" r="4" />
-            </svg>
-          </button>
+          {!rolling && (
+            <button className="land-key" aria-label="Take a photo" onClick={() => void snap()}>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </button>
+          )}
           <button
             className={`land-key${lit ? ' on' : ''}`}
             aria-label="Light"
@@ -602,6 +664,14 @@ export default function Drive({
               <line x1="12" y1="13" x2="12" y2="15" />
             </svg>
           </button>
+          <button
+            className="land-key"
+            aria-label={stopped ? 'Start' : 'Stop'}
+            disabled={busy}
+            onClick={() => void startStop()}
+          >
+            <span className={stopped ? 'start-mark' : 'stop-mark'} aria-hidden />
+          </button>
         </div>
         <Joystick
           turned={upright}
@@ -614,56 +684,47 @@ export default function Drive({
       </div>
       <div className="land-stick right">
         <div className="land-keys">
-          <button
-            className={`land-key word${sitting === true ? ' on' : ''}`}
-            aria-pressed={sitting === true}
-            disabled={busy || sitting === null}
-            onClick={() => void sitOrStand()}
-          >
-            {sitting === true ? 'Stand' : 'Sit'}
-          </button>
-          <button
-            className="land-key word"
-            disabled={busy || !upForSkills}
-            onClick={() => void skill('ground_pick', 'It would not pick.')}
-          >
-            Pick
-          </button>
+          {rolling ? (
+            // On wheels the ground-pick slot holds the crouch, as the pad's B.
+            <button
+              className="land-key word wide"
+              disabled={busy || !upForSkills}
+              onClick={() => void skill('ground_pick', 'It would not crouch.')}
+            >
+              Crouch
+            </button>
+          ) : (
+            <>
+              <button
+                className={`land-key word${sitting === true ? ' on' : ''}`}
+                aria-pressed={sitting === true}
+                disabled={busy || sitting === null}
+                onClick={() => void sitOrStand()}
+              >
+                {sitting === true ? 'Stand' : 'Sit'}
+              </button>
+              <button
+                className="land-key word"
+                disabled={busy || !upForSkills}
+                onClick={() => void skill('ground_pick', 'It would not pick.')}
+              >
+                Pick
+              </button>
+            </>
+          )}
         </div>
-        <Joystick turned={upright} onChange={(v: Vector) => (look.current = v)} disabled={!steers} />
+        <Joystick
+          turned={upright}
+          onChange={(v: Vector) => (look.current = v)}
+          disabled={rolling ? !steers : !looks}
+        />
       </div>
       {wheels && (
-        <div className="land-veil" onClick={cancelWheels}>
-          <div className="land-ask" role="dialog" aria-modal onClick={(e) => e.stopPropagation()}>
-            {wheels === 'on' ? (
-              <>
-                <h2>Put its rollers on</h2>
-                <p>It stands still while you do. Once they are on, it rolls.</p>
-                <div className="land-ask-row">
-                  <button className="primary" onClick={() => void shift('roller')}>
-                    They're on
-                  </button>
-                  <button className="quiet" onClick={cancelWheels}>
-                    Cancel
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <h2>Take its rollers off</h2>
-                <p>It stands still while you do. Once they are off, it walks.</p>
-                <div className="land-ask-row">
-                  <button className="primary" onClick={() => void shift('walk', wheels.off)}>
-                    They're off
-                  </button>
-                  <button className="quiet" onClick={cancelWheels}>
-                    Cancel
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        <RollersAsk
+          on={wheels === 'on'}
+          onDone={() => void (wheels === 'on' ? shift('roller') : shift('walk', wheels.off))}
+          onCancel={cancelWheels}
+        />
       )}
     </div>
   );

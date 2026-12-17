@@ -220,7 +220,23 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
     permission_ready().await?;
     radio_ready(handler).await?;
 
+    // **The receiver lives in its own task, not in this future.** blec's scan
+    // task outlives the call that started it, and it `expect`s every send: a
+    // dropped receiver is a panic, and with `panic = "abort"` the whole app
+    // goes (crash report 2026-12-11, `handler.rs:790`). This future is dropped
+    // whenever its caller is cancelled — a session torn down mid-sweep — so
+    // the receiver must not be. Detached, the drain runs until blec's task
+    // ends and drops the sender, which bounds it to the sweep.
     let (tx, mut rx) = mpsc::channel::<Vec<BleDevice>>(16);
+    // Each tick carries the whole cumulative list, so the last one is the
+    // answer rather than something to accumulate.
+    let drain = tokio::spawn(async move {
+        let mut last: Vec<BleDevice> = Vec::new();
+        while let Some(batch) = rx.recv().await {
+            last = batch;
+        }
+        last
+    });
     handler
         .discover(Some(tx), SCAN_MS, ScanFilter::None, false)
         .await
@@ -232,12 +248,7 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
             )
         })?;
 
-    // Each tick carries the whole cumulative list, so the last one is the
-    // answer rather than something to accumulate.
-    let mut devices: Vec<BleDevice> = Vec::new();
-    while let Some(batch) = rx.recv().await {
-        devices = batch;
-    }
+    let devices = drain.await.map_err(|e| e.to_string())?;
 
     let mut seen = without_echoes(devices.iter().map(Advertised::from).collect());
     for d in seen.iter().filter(|d| d.plausible()) {

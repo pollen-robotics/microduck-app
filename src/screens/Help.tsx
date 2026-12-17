@@ -24,6 +24,7 @@
  */
 
 import { useState } from 'react';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   knownRobots,
   lookAround,
@@ -36,6 +37,13 @@ import { adviceFor, causeOf, type PhoneSide } from '../robot/reach';
 import { buildReport, phoneOnlyReport, sendReport } from '../robot/report';
 import ErrorNote from './ErrorNote';
 import { usePrivacyPolicy } from './PrivacyLink';
+import { useBack } from '../robot/backButton';
+import { withDetail } from '../robot/say';
+
+/** What to check first: the microduck's FAQ. */
+export const TROUBLESHOOTING_URL = 'https://pollen-robotics.com/microduck/faq/';
+/** Pollen Robotics' community server, where the team and other owners answer. */
+export const DISCORD_URL = 'https://discord.com/invite/pollen-community-519098054377340948';
 
 type Props = {
   /** The duck this is about, by address; `null` from My ducks with none picked. */
@@ -63,7 +71,22 @@ const TRY_MS = 40_000;
 export default function Help({ address, link, inRobot, onDone }: Props) {
   const [note, setNote] = useState('');
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
+  /** The report form, picked from the three ways to get help. */
+  const [reporting, setReporting] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
   const privacy = usePrivacyPolicy();
+
+  // Android's back leaves the report form for the three ways, not the page.
+  useBack(reporting && phase.at !== 'working' ? () => (setReporting(false), setPhase({ at: 'idle' })) : null, 1);
+
+  async function visit(url: string) {
+    setOpening(null);
+    try {
+      await openUrl(url);
+    } catch (e) {
+      setOpening(withDetail(`Could not open the browser. It is at ${url}`, e));
+    }
+  }
 
   const step = (what: string) => setPhase({ at: 'working', step: what });
 
@@ -155,7 +178,10 @@ export default function Help({ address, link, inRobot, onDone }: Props) {
             The duck could not answer {phase.missing} of the questions; that is in the report too.
           </p>
         )}
-        <button className="secondary" onClick={() => (onDone ? onDone() : setPhase({ at: 'idle' }))}>
+        <button
+          className="secondary"
+          onClick={() => (onDone ? onDone() : (setPhase({ at: 'idle' }), setReporting(false)))}
+        >
           Done
         </button>
       </div>
@@ -189,9 +215,41 @@ export default function Help({ address, link, inRobot, onDone }: Props) {
 
   const busy = phase.at === 'working';
 
+  if (!reporting)
+    return (
+      <div className="help">
+        <h1>Get help</h1>
+        <p className="sub">Something not right? Start with the troubleshooting guide.</p>
+        <div className="help-ways">
+          <button className="row profile-settings" onClick={() => void visit(TROUBLESHOOTING_URL)}>
+            <span className="row-main">Troubleshooting</span>
+            <span className="row-sub">the usual problems, and how to fix them</span>
+            <span className="chev" aria-hidden>
+              ↗
+            </span>
+          </button>
+          <button className="row profile-settings" onClick={() => void visit(DISCORD_URL)}>
+            <span className="row-main">Ask on Discord</span>
+            <span className="row-sub">the Pollen Robotics team and other duck owners</span>
+            <span className="chev" aria-hidden>
+              ↗
+            </span>
+          </button>
+          <button className="row profile-settings" onClick={() => setReporting(true)}>
+            <span className="row-main">Send a report</span>
+            <span className="row-sub">what you see, and what your duck says about itself</span>
+            <span className="chev" aria-hidden>
+              ›
+            </span>
+          </button>
+        </div>
+        {opening && <ErrorNote text={opening} />}
+      </div>
+    );
+
   return (
     <div className="help">
-      <h1>Get help</h1>
+      <h1>Send a report</h1>
       <p className="sub">
         Something not right? Send Pollen Robotics a report: what you see, and what your duck says
         about itself.

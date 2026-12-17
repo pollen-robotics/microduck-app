@@ -10,14 +10,14 @@
 
 use duck_ipc_proto::{
     AccountLoginParams, AccountStatusResult, Call, ConnectResult, DoParams, EnableParams,
-    HealthResult, IntentResult, LoadPolicyParams, LogsParams, LogsResult, NetConnectParams,
+    HealthResult, IntentResult, LoadPolicyParams, LogsParams, LogsResult, Looks, NetConnectParams,
     NetForgetParams, NetScanResult, NetStatusResult, OsApplyParams, OsRing, OsSetParams, OsStatus,
     OsSwitchParams, PadForgetParams, PadForgetResult, PadPairParams, PadStatusResult,
     PoliciesResult, PolicyCheckResult, PolicyFetchParams, PolicyFetchResult, PolicyInstallParams,
     PolicyInstallResult, PolicySearchParams, PolicySearchResult, RebootMotorsParams, ServiceUnit,
-    SetModeParams, SetNameParams, SetNameResult, SkillNameParams, SkillParams, SkillsResult,
-    SoundParams, SoundTag, SystemInfoResult, TelemetryResult, TelemetrySetParams, VolumeParams,
-    VolumeResult, MAX_LOG_LINES,
+    SetLooksParams, SetModeParams, SetNameParams, SetNameResult, SkillNameParams, SkillParams,
+    SkillsResult, SoundParams, SoundTag, SystemInfoResult, TelemetryResult, TelemetrySetParams,
+    VolumeParams, VolumeResult, MAX_LOG_LINES,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -618,6 +618,22 @@ pub async fn set_name(name: String, session: State<'_, Session>) -> Result<SetNa
     )
 }
 
+/// Keep the shell colour and sticker pattern on the duck (`system.setLooks`,
+/// API v78), where another phone and the vet book's card find them. An older
+/// robot refuses it by name; `syncLooks.ts` does not ask one.
+#[tauri::command]
+pub async fn set_looks(
+    colour: String,
+    pattern: String,
+    session: State<'_, Session>,
+) -> Result<Looks, String> {
+    typed(
+        session
+            .call(&Call::SystemSetLooks(SetLooksParams { colour, pattern }))
+            .await?,
+    )
+}
+
 /// The duck's speaker level, percent. A robot older than API v66 answers
 /// METHOD_NOT_FOUND, and the settings screen reads that as "no volume row".
 #[tauri::command]
@@ -799,6 +815,7 @@ mod tests {
             // helper failing to compile without it is the dependency working:
             // the app learns about a protocol change from its own build.
             simulated: false,
+            looks: None,
         }
     }
 
@@ -999,6 +1016,30 @@ pub async fn robot_vetbook_note(
             .call(&Call::RobotVetbookNote(
                 duck_ipc_proto::vetbook::VetbookNoteParams { text },
             ))
+            .await?,
+    )
+}
+
+/// Publish the vet book (`vetbook.share`, API v43; `listed` since v45):
+/// `updaterd` uploads it to a public dataset on the Hugging Face account the
+/// duck is signed in to, draws a card for it on the `microduck-vetbook` Space,
+/// and answers with the card's link. `listed` also puts the duck in the
+/// Space's gallery, DuckStagram; unlisted, only somebody given the link finds
+/// it, and sharing unlisted takes a listed duck back out. An `updaterd` older
+/// than v45 ignores `listed` and never lists. Routed over Bluetooth, on the
+/// slow lane: it is a few seconds of talking to the Hub.
+///
+/// The answer is passed through as the robot gave it rather than read into
+/// `duck_ipc_proto::VetbookShareResult`: that type is the one this app was
+/// built against, and a field a newer `updaterd` adds — `pending`, a book the
+/// Hub was slow to confirm — would be dropped on the way to the page.
+#[tauri::command]
+pub async fn vetbook_share(listed: bool, session: State<'_, Session>) -> Result<Value, String> {
+    result_of(
+        session
+            .call(&Call::VetbookShare(duck_ipc_proto::VetbookShareParams {
+                listed,
+            }))
             .await?,
     )
 }
@@ -1392,5 +1433,12 @@ pub async fn stop_driving(session: State<'_, Session>) -> Result<IntentResult, S
 /// than a shrug.
 #[tauri::command]
 pub async fn robot_do(skill: String, session: State<'_, Session>) -> Result<IntentResult, String> {
-    typed(session.call(&Call::RobotDo(DoParams { skill })).await?)
+    typed(
+        session
+            .call(&Call::RobotDo(DoParams {
+                skill,
+                command: None,
+            }))
+            .await?,
+    )
 }

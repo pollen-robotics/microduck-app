@@ -18,9 +18,21 @@
  * before then. So the wait is short, and the screen says how long is left.
  */
 
-import { useEffect, useRef, useState } from 'react';
-import { nfcHold, nfcRead, nfcWrite, type NfcReadResult } from '../robot/api';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  nfcHold,
+  nfcRead,
+  nfcWrite,
+  robotDo,
+  robotPolicies,
+  startDriving,
+  stopDriving,
+  type NfcReadResult,
+} from '../robot/api';
 import ErrorNote from './ErrorNote';
+import { MOCK_STEP } from '../devmock';
+import { MODE_LOOK, type ModeKey } from './ModeTabs';
+import { settle } from '../robot/settle';
 
 /** How long the duck waits for a card. Short, because it cannot be cancelled. */
 const WAIT_S = 30;
@@ -38,6 +50,18 @@ import rollerImage from '../assets/cards/roller-skating.jpg';
 import soccerImage from '../assets/cards/soccer.jpg';
 import laserImage from '../assets/cards/laser.jpg';
 import autonomousImage from '../assets/cards/autonomous.jpg';
+import walkingClip from '../assets/cards/on-head/card-walking.mp4';
+import walkingPoster from '../assets/cards/on-head/card-walking.png';
+import rollerClip from '../assets/cards/on-head/card-roller-skating.mp4';
+import rollerPoster from '../assets/cards/on-head/card-roller-skating.png';
+import soccerClip from '../assets/cards/on-head/card-soccer.mp4';
+import soccerPoster from '../assets/cards/on-head/card-soccer.png';
+import laserClip from '../assets/cards/on-head/card-laser-tracking.mp4';
+import laserPoster from '../assets/cards/on-head/card-laser-tracking.png';
+import autonomousClip from '../assets/cards/on-head/card-autonomous.mp4';
+import autonomousPoster from '../assets/cards/on-head/card-autonomous.png';
+import readyClip from '../assets/cards/on-head/ready.mp4';
+import readyPoster from '../assets/cards/on-head/ready.png';
 
 /** `image` is the printed card's front, for the cards of the accessory pack
  *  (`nfc_images/`, trimmed of its bleed): the screen shows the card to take. */
@@ -80,6 +104,16 @@ const CARDS: Card[] = [
   },
 ];
 
+/** Each accessory card going onto a seated duck's head: what the setup shows
+ *  while it waits for that card. */
+const ON_HEAD: Record<string, { clip: string; poster: string }> = {
+  walk_mode: { clip: walkingClip, poster: walkingPoster },
+  roller_skating_mode: { clip: rollerClip, poster: rollerPoster },
+  soccer_mode: { clip: soccerClip, poster: soccerPoster },
+  laser_mode: { clip: laserClip, poster: laserPoster },
+  autonomous_mode: { clip: autonomousClip, poster: autonomousPoster },
+};
+
 /** The accessory pack's cards, in the order the setup walks through them. */
 const ACCESSORY: Card[] = [
   'walk_mode',
@@ -103,7 +137,7 @@ function Fan({ done }: { done?: boolean[] }) {
   );
 }
 
-export type CardsView = 'home' | 'read' | 'write' | 'setup';
+export type CardsView = 'home' | 'read' | 'write' | 'setup' | 'guide';
 
 // ── home ─────────────────────────────────────────────────────────────────────
 
@@ -113,24 +147,51 @@ export type CardsView = 'home' | 'read' | 'write' | 'setup';
  * — it is what somebody who just opened the pack came for. Read and Write are
  * the tools behind it, side by side under it.
  */
-export function CardsHome({ onOpen }: { onOpen: (view: Exclude<CardsView, 'home'>) => void }) {
+export function CardsHome({
+  onOpen,
+  ready = false,
+}: {
+  onOpen: (view: Exclude<CardsView, 'home'>) => void;
+  /** The accessory cards are already set up: their setup is then not the
+   *  page's big card but a small button on top, to how they are played. */
+  ready?: boolean;
+}) {
   return (
     <div className="software cards cards-home">
       <h1>NFC cards</h1>
       <p className="sub">Your duck reads and writes cards with its head and beak.</p>
 
-      <section className="cards-hero">
-        <span className="cards-hero-tag">Accessory pack</span>
-        <Fan />
-        <h2 className="cards-hero-title">Set up your cards</h2>
-        <p className="cards-hero-sub">
-          Stick the stickers, flash each card with the right information, and all{' '}
-          {ACCESSORY.length} are ready to play.
-        </p>
-        <button className="primary" onClick={() => onOpen('setup')}>
-          Start
+      {ready && (
+        <button className="cards-mine" onClick={() => onOpen('guide')}>
+          <span className="cards-mine-fan" aria-hidden>
+            {ACCESSORY.slice(0, 3).map((c) => (
+              <img key={c.text} src={c.image} alt="" />
+            ))}
+          </span>
+          <span className="cards-mine-text">
+            <span className="cards-mine-title">Accessory cards</span>
+            <span className="cards-mine-sub">How to use them</span>
+          </span>
+          <span className="cards-mine-go" aria-hidden>
+            ›
+          </span>
         </button>
-      </section>
+      )}
+
+      {!ready && (
+        <section className="cards-hero">
+          <span className="cards-hero-tag">Accessory pack</span>
+          <Fan />
+          <h2 className="cards-hero-title">Set up your cards</h2>
+          <p className="cards-hero-sub">
+            Stick the stickers, flash each card with the right information, and all{' '}
+            {ACCESSORY.length} are ready to play.
+          </p>
+          <button className="primary" onClick={() => onOpen('setup')}>
+            Start
+          </button>
+        </section>
+      )}
 
       <div className="cards-tools">
         <button className="cards-tool read" onClick={() => onOpen('read')}>
@@ -147,6 +208,24 @@ export function CardsHome({ onOpen }: { onOpen: (view: Exclude<CardsView, 'home'
         Works with NTAG213, NTAG215 and NTAG216 stickers and cards, and ISO 15693 (NFC
         Type 5) tags.
       </p>
+    </div>
+  );
+}
+
+// ── how to use them ──────────────────────────────────────────────────────────
+
+/** The accessory cards once set up: the setup's last page again — the duck
+ *  taking them one after the other, the modes they put it in, and what they
+ *  are for. Setting them up again is at the bottom, for a card rewritten or
+ *  lost. */
+export function CardsGuide({ onSetup }: { onSetup: () => void }) {
+  return (
+    <div className="software cards cards-guide">
+      <h1>Accessory cards</h1>
+      <ReadyShow />
+      <button className="quiet cards-guide-again" onClick={onSetup}>
+        Set them up again
+      </button>
     </div>
   );
 }
@@ -206,6 +285,45 @@ const HOLD_EVERY_MS = 10_000;
  * (v75) or a call that failed, and the page then guards the old way, with a
  * read always waiting (`useReading`) — gaps and all.
  */
+/**
+ * The duck holds still while the cards are set up: standing, it sits down
+ * first, then its policy is stopped, so neither its legs nor its head (the
+ * idle look-around runs seated too) move under a card being placed on it. On
+ * leaving it drives again, still seated — only if it was driving when the
+ * page opened, so a duck somebody had stopped stays stopped.
+ */
+function useStill() {
+  useEffect(() => {
+    let gone = false;
+    let stopped = false;
+    void (async () => {
+      try {
+        const p = await robotPolicies();
+        if (gone || !p.enabled) return;
+        // Standing, it sits first: a stop holds a seated duck in its seat
+        // (`robotd`), where a standing one would be left on stiff legs.
+        if (p.sitting !== true) {
+          const sat = await robotDo('sit_toggle');
+          if (sat.accepted)
+            await settle(robotPolicies, (now) => gone || now.sitting === true, {
+              tries: 20,
+              gap: 400,
+            });
+          if (gone) return;
+        }
+        stopped = true;
+        await stopDriving();
+      } catch {
+        // It keeps moving: the setup still works, only less comfortably.
+      }
+    })();
+    return () => {
+      gone = true;
+      if (stopped) void startDriving().catch(() => {});
+    };
+  }, []);
+}
+
 function useHold(): boolean {
   const [held, setHeld] = useState(false);
   useEffect(() => {
@@ -505,10 +623,21 @@ type Step =
  * card already set up here is asked to be lifted off; any other is written at
  * once — it is still on the head — then read back.
  */
-export function CardsSetup({ onDone }: { onDone: () => void }) {
+export function CardsSetup({
+  onDone,
+  onReady,
+}: {
+  onDone: () => void;
+  /** All the accessory cards are set up: kept, so the menu shows it. */
+  onReady?: () => void;
+}) {
   const held = useHold();
-  /** `-1` is the sticker page; `ACCESSORY.length` the end. */
-  const [index, setIndex] = useState(-1);
+  useStill();
+  /** `-1` is the sticker page; `ACCESSORY.length` the end. The mock's
+   *  `&step=card` and `&step=ready` open on the first card and the end. */
+  const [index, setIndex] = useState(
+    MOCK_STEP === 'card' ? 0 : MOCK_STEP === 'ready' ? ACCESSORY.length : -1,
+  );
   const [done, setDone] = useState<boolean[]>(() => ACCESSORY.map(() => false));
   const [step, setStep] = useState<Step>({ at: 'ready' });
   const [error, setError] = useState<string | null>(null);
@@ -595,6 +724,12 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
   // by the duck, or, on one too old to hold them, by a read always waiting.
   const guardError = useReading(index < 0 && !held, () => {});
 
+  // All of them done: said once, so the menu stops making a big thing of it.
+  const allDone = !card && index >= 0;
+  useEffect(() => {
+    if (allDone) onReady?.();
+  }, [allDone]);
+
   // Each card page starts listening as it opens.
   useEffect(() => {
     if (card) void flash();
@@ -650,14 +785,8 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
   if (!card)
     return (
       <div className="software cards">
-        <h1>Accessory cards</h1>
-        <Fan done={done} />
-        <section className="card-block uptodate">
-          <span className="verdict">✓ All {ACCESSORY.length} cards are ready</span>
-          <span className="stat-sub">
-            Touch one to the duck’s head and it does what the sticker shows.
-          </span>
-        </section>
+        <h1>Your cards are ready</h1>
+        <ReadyShow />
         <button className="primary" onClick={onDone}>
           Done
         </button>
@@ -677,11 +806,22 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
           <img src={card.image} alt={`The ${card.name} card`} />
           <Tick on={step.at === 'done'} big />
         </span>
-        <div>
+        {ON_HEAD[card.text] ? (
+          // Where it goes: on the seated duck's head.
+          <OnHead key={card.text} {...ON_HEAD[card.text]} />
+        ) : (
+          <div>
+            <h1>{card.name}</h1>
+            <p className="setup-card-does">{card.does}</p>
+          </div>
+        )}
+      </div>
+      {ON_HEAD[card.text] && (
+        <div className="setup-card-words">
           <h1>{card.name}</h1>
           <p className="setup-card-does">{card.does}</p>
         </div>
-      </div>
+      )}
 
       {step.at === 'waiting' && (
         <Listening title={`Take the ${card.name} card`} until={step.until} />
@@ -725,6 +865,84 @@ export function CardsSetup({ onDone }: { onDone: () => void }) {
           </button>
         )
       )}
+    </div>
+  );
+}
+
+/** When the duck in `ready.mp4` opens its beak, seconds: once per card, in
+ *  the order of [`ACCESSORY`] — the moment the card is read and its mode on. */
+const READY_QUACKS = [2.08, 6.12, 10.2, 14.24, 18.28];
+/** How long "Quack!" shows from each. */
+const QUACK_FOR = 0.7;
+
+/** The mode tab each accessory card switches to. */
+const MODE_OF: Record<string, ModeKey> = {
+  walk_mode: 'walk',
+  roller_skating_mode: 'roller',
+  soccer_mode: 'soccer_auto',
+  laser_mode: 'laser',
+  autonomous_mode: 'autonomous',
+};
+
+/**
+ * The cards' last page: the duck in the middle taking them one after the
+ * other, what they are for under it, and the modes on its right, the one
+ * the card on its head has put it in lit — following the video, frame by
+ * frame, as it loops.
+ */
+function ReadyShow() {
+  const video = useRef<HTMLVideoElement | null>(null);
+  const [t, setT] = useState(0);
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => {
+      if (video.current) setT(video.current.currentTime);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  // The last card read; none yet at the start of each loop.
+  const current = READY_QUACKS.reduce((on, at, i) => (t >= at ? i : on), -1);
+  const quacking = READY_QUACKS.some((at) => t >= at && t < at + QUACK_FOR);
+
+  return (
+    <>
+      <p className="ready-done">✓ All {ACCESSORY.length} cards are set up.</p>
+      <div className="ready-show">
+        <div className="ready-duck" aria-hidden>
+          <video ref={video} src={readyClip} poster={readyPoster} autoPlay loop muted playsInline />
+          {quacking && <span className="ready-quack">Quack!</span>}
+        </div>
+        <ul className="ready-modes" aria-label="Modes">
+          {ACCESSORY.map((c, i) => {
+            const look = MODE_LOOK[MODE_OF[c.text]];
+            return (
+              <li
+                key={c.text}
+                className={i === current ? 'on' : ''}
+                style={{ '--accent': look.accent } as CSSProperties}
+              >
+                <span className="mode-square" />
+                {look.label}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <div className="ready-words">
+        <p>Put a card on the duck’s head to change its mode.</p>
+        <p>Then drive it with the gamepad, or with Drive in the app.</p>
+      </div>
+    </>
+  );
+}
+
+/** A short loop of a card going onto the duck's head. */
+function OnHead({ clip, poster }: { clip: string; poster: string }) {
+  return (
+    <div className="on-head" aria-hidden>
+      <video src={clip} poster={poster} autoPlay loop muted playsInline />
     </div>
   );
 }

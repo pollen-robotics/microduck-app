@@ -51,6 +51,7 @@ export const setupCodeOf = (text: string) => SETUP_CODE.exec(text)?.[1] ?? null;
  *  what it advertises until somebody renames it. */
 export const setupCodeRobot = (code: string) => SETUP_CODE.exec(code)?.[2] ?? null;
 
+
 /** This build can read a setup-code QR with the camera: phones only. */
 export const canScan = () => invoke<boolean>('can_scan');
 
@@ -103,7 +104,13 @@ export type SystemInfo = {
    *  of Bluetooth address. `null` where there is none to read. */
   serial: string | null;
   uptime_seconds: number;
+  /** What its owner says it looks like. Absent: never said, or before v78. */
+  looks?: Looks | null;
 };
+
+/** Mirrors `duck_ipc_proto::Looks`: plain words, which may be newer than this
+ *  app's own lists (`colours.ts`, `looks.ts`). */
+export type Looks = { colour: string; pattern: string };
 
 /** Mirrors `duck_ipc_proto::Battery`. Absent means *not read yet*, which is not
  *  the same as empty and must never be drawn as an empty battery. */
@@ -225,6 +232,11 @@ export const systemServices = () => invoke<ServiceUnit[]>('system_services');
 /** `name` as *stored*, which may be a trimmed version of what was sent — show
  *  this rather than the input. */
 export const setName = (name: string) => invoke<{ name: string }>('set_name', { name });
+
+/** The API version from which a robot keeps its own looks. */
+export const LOOKS_SINCE = 78;
+export const setLooks = (colour: string, pattern: string) =>
+  invoke<Looks>('set_looks', { colour, pattern });
 
 /** Mirrors `duck_ipc_proto::VolumeResult`. */
 export type Volume = {
@@ -839,6 +851,8 @@ export const stopDriving = () => invoke<Intent>('stop_driving');
 /** Android's status and navigation bars hidden (`on`) or shown: the app's
  *  full screen. Does nothing on other platforms. */
 export const setImmersive = (on: boolean) => invoke<void>('immersive', { on });
+/** The drive page held in landscape (Android), or the screen following the phone again. */
+export const setLandscape = (on: boolean) => invoke<void>('landscape', { on });
 
 export const robotPolicies = () => invoke<Policies>('robot_policies');
 export const policyCheck = () => invoke<PolicyCheck>('policy_check');
@@ -1004,25 +1018,41 @@ export type Vetbook = {
   opened: number;
   life: {
     powered_s: number;
+    /** Time with torque on: on its feet, or posing. */
+    torqued_s: number;
     walking_s: number;
     standing_s: number;
     sitting_s: number;
     in_hands_s: number;
+    /** Time lying on the floor after a fall. */
+    fallen_s: number;
+    theremin_s: number;
+    singing_s: number;
     distance_m: number;
     turned_rad: number;
     boots: number;
+    /** Daemon starts, a crash's restart included. */
+    starts: number;
     updates: number;
     falls: number;
     soft_landings: number;
     pickups: number;
+    ground_picks: number;
+    sit_downs: number;
+    stand_ups: number;
     wake_ups: number;
     pets: number;
     songs: number;
-    charges: number;
     motor_reboots: number;
+    power_offs: number;
+    charges: number;
     skills: Record<string, number>;
+    bus_drops: number;
+    missed_ticks: number;
     hottest_motor_c: number;
     hottest_cpu_c: number;
+    lowest_volts: number;
+    highest_volts: number;
     tallies: Record<string, number>;
     highs: Record<string, number>;
     lows: Record<string, number>;
@@ -1030,9 +1060,68 @@ export type Vetbook = {
   motors: MotorRecord[];
   /** Oldest first. */
   events: VetEvent[];
+  /** The software version it last booted, e.g. `0.24.2`. */
+  last_version: string;
 };
+
+/** `duck_ipc_proto::vetbook::FIRST_BOOK`, 2026-10-01 UTC: no vet book is older
+ *  than the vet book itself. */
+export const VET_FIRST_BOOK = 1_790_812_800;
+
+/** When the book was really opened (`Vetbook::opened_at`). The board has no
+ *  RTC: a `robotd` that opened its book before NTP set the clock wrote
+ *  systemd's build date, months early — "200 days" on a new duck. A date
+ *  before {@link VET_FIRST_BOOK} is that; the first real date in the book
+ *  stands in for it, or nothing if there is none yet. */
+export function vetOpenedAt(book: Vetbook): number | null {
+  if (book.opened >= VET_FIRST_BOOK) return book.opened;
+  const dates = [
+    ...book.events.map((e) => e.at),
+    ...book.motors.flatMap((m) => [m.installed, ...(m.retired ?? []).flatMap((r) => [r.installed, r.removed])]),
+  ].filter((at) => at >= VET_FIRST_BOOK);
+  return dates.length ? Math.min(...dates) : null;
+}
+
+/** `duck_ipc_proto::vetbook::HOT_C`: a servo at or above this is running hot. */
+export const VET_HOT_C = 60;
 
 /** Since API v42; an older `robotd` answers METHOD_NOT_FOUND. */
 export const VETBOOK_SINCE = 42;
 export const robotVetbook = () => invoke<Vetbook>('robot_vetbook');
 export const robotVetbookNote = (text: string) => invoke<unknown>('robot_vetbook_note', { text });
+
+/** Mirrors `duck_ipc_proto::VetbookShareResult`: where the shared book went. */
+export type VetbookShareResult = {
+  /** The card's page, with buttons to post it; it unfurls as the card. */
+  url: string;
+  /** The card alone, as a PNG. */
+  image: string;
+  /** `<user>/<robot name>-vetbook`. */
+  dataset: string;
+  /** Which card the share drew: `notebook`, `purikura`, `fifa`… */
+  card: string;
+  /** In the gallery after this share. Always false from an `updaterd` before v45. */
+  listed: boolean;
+  /** Sent, but Hugging Face had not said it was saved when the duck stopped
+   *  waiting; it lands a minute or so later. Absent from an older `updaterd`,
+   *  which called that a network error (see {@link vetShareMayHaveLanded}). */
+  pending?: boolean;
+};
+
+/** Whether a failed share may have gone through after all. An `updaterd`
+ *  from before `pending` gave up on a slow Hub after 30 s and reported
+ *  "uploading the vet book: error sending request", while the Hub saved the
+ *  book anyway (49 s, seen). A refusal — "Hugging Face answered 401" — or a
+ *  failure before the upload is a real failure. */
+export function vetShareMayHaveLanded(error: string): boolean {
+  return error.includes('uploading the vet book') && !error.includes('Hugging Face answered');
+}
+/** `vetbook.share` since v43; `listed` since v45 (ignored before: never listed). */
+export const VETBOOK_SHARE_SINCE = 43;
+export const VETBOOK_LISTED_SINCE = 45;
+/** The vet book Space, whose front page is the gallery of listed ducks —
+ *  DuckStagram (`updater/src/vetbook.rs`'s `SPACE_URL`). */
+export const DUCKSTAGRAM_URL = 'https://pollen-robotics-microduck-vetbook.hf.space';
+/** Publish the vet book to the duck's Hugging Face account, `listed` in
+ *  DuckStagram or not. Needs the duck signed in; a few seconds of network. */
+export const vetbookShare = (listed: boolean) => invoke<VetbookShareResult>('vetbook_share', { listed });

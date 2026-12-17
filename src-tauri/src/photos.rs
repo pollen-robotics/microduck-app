@@ -98,6 +98,19 @@ pub async fn photo_fetch(
 /// WebView has neither `navigator.share` nor a long-press "save image", so there it is the plugin.
 /// The app's full screen on Android: the system bars hidden (`on`) or shown again. Nothing
 /// elsewhere: a desktop window and iOS keep theirs.
+/// The drive page held in landscape on Android (`on`), or following the phone again.
+/// Nothing elsewhere: the page turns itself when the window is upright (`App.css`).
+#[tauri::command]
+pub async fn landscape(on: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return tauri_plugin_duck_bond::landscape(on).await;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = on;
+        Ok(())
+    }
+}
+
 #[tauri::command]
 pub async fn immersive(on: bool) -> Result<(), String> {
     #[cfg(target_os = "android")]

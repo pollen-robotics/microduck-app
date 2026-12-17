@@ -4,7 +4,7 @@
  * (rollers, NFC action cards) came with it.
  *
  * **Kept on this phone, like its colour** (`colours.ts`), under the serial and
- * the address both, for the same reason: the robot cannot see its own shell.
+ * the address both. The pattern is kept on the robot too (`syncLooks.ts`).
  */
 
 import type { DuckKey } from './colours';
@@ -24,6 +24,7 @@ export const PATTERN_WORDS: Record<Pattern, string> = {
 
 const PATTERN_KEY = 'microduck.patterns';
 const PACK_KEY = 'microduck.pack';
+const CARDS_KEY = 'microduck.cards';
 
 const keyOf = (duck: DuckKey) => duck.serial || duck.address;
 
@@ -70,6 +71,12 @@ export function duckHasPack(duck: DuckKey): boolean | null {
 }
 
 export const setDuckHasPack = (duck: DuckKey, has: boolean) => write(PACK_KEY, duck, has);
+
+/** Whether the accessory cards were all set up for this duck, on this phone:
+ *  the NFC page then makes setting them up again a small thing. */
+export const duckCardsReady = (duck: DuckKey) => said(CARDS_KEY, duck) === true;
+
+export const setDuckCardsReady = (duck: DuckKey) => write(CARDS_KEY, duck, true);
 
 /** Where to buy the accessory pack: its page on Pollen's store. */
 export const PACK_URL = 'https://store.pollen-robotics.com/products/accessory-pack?variant=58538525294966';

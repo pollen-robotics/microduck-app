@@ -31,6 +31,12 @@ const params = new URLSearchParams(location.search);
 export const MOCK = import.meta.env.DEV && params.has('mock') ? params.get('mock') || 'asleep' : null;
 /** `&page=settings` and the like: the page the pretend duck opens on. */
 export const MOCK_PAGE = MOCK !== null ? params.get('page') : null;
+/** `&step=`: open a page part way through — setup at `power`, `pad` or
+ *  `find`; Drive with the rollers popup (`roller`) or its swap clip (`swap`). */
+export const MOCK_STEP = MOCK !== null ? params.get('step') : null;
+/** `&cards`: the duck's accessory cards are set up already. Read by each page
+ *  rather than kept, so frames side by side can each show their own. */
+export const MOCK_CARDS = MOCK !== null && params.has('cards');
 const MOCK_UPDATE = MOCK !== null ? params.get('update') : null;
 const MOCK_HEALTH = MOCK !== null ? params.get('health') : null;
 /** `&reach=held` and the like: why the pretend duck cannot be reached. */
@@ -55,7 +61,7 @@ const SAMPLE_DUCKS = [
   { name: 'Shadow', serial: 'mock-4', colour: 'graphite' },
 ];
 
-const NEW_DUCK = {
+export const NEW_DUCK = {
   address: 'mock-new', name: 'duck-7f3a', rssi: -60, serves_us: true, bonded: false, ipv4: null, connected: false,
 };
 
@@ -84,7 +90,12 @@ export function installMock() {
       'microduck.pack',
       JSON.stringify({ ...JSON.parse(localStorage.getItem('microduck.pack') ?? '{}'), mock: params.has('pack') }),
     );
+  let nfcTag = 0;
+  /** Written and not yet read back: a queue, since development's double
+   *  effects run two setups side by side. */
+  const nfcWritten: string[] = [];
   let sweeps = 0;
+  let looks: { colour: string; pattern: string } | null = null;
   let setupName = NEW_DUCK.name;
   let setupWifi: string | null = null;
   let enabled = MOCK === 'awake';
@@ -105,7 +116,7 @@ export function installMock() {
     MOCK_UPDATE === 'downloading' ? { phase: 'downloading', progress: 42 } : { phase: 'idle', progress: 0 };
 
   const day = 86_400;
-  const born = Math.floor(Date.now() / 1000) - 74 * day;
+  const born = Math.floor(Date.now() / 1000) - 68 * day;
   const wear = (turns: number, hottest: number, overload = 0) => ({
     torqued_s: 180_000,
     travel_rad: turns * 2 * Math.PI,
@@ -123,13 +134,18 @@ export function installMock() {
     schema: 1,
     opened: born,
     life: {
-      powered_s: 412_000, walking_s: 61_000, standing_s: 90_000, sitting_s: 120_000, in_hands_s: 8_000,
+      powered_s: 412_000, torqued_s: 300_000, walking_s: 61_000, standing_s: 90_000, sitting_s: 120_000,
+      in_hands_s: 8_000, fallen_s: 900, theremin_s: 1_200, singing_s: 300, starts: 140, ground_picks: 9,
+      sit_downs: 310, stand_ups: 305, power_offs: 60, bus_drops: 4, missed_ticks: 120,
+      lowest_volts: 6.42, highest_volts: 8.38,
       distance_m: 3_420, turned_rad: 9_000, boots: 96, updates: 7, falls: 41, soft_landings: 33,
       pickups: 212, wake_ups: 180, pets: 389, songs: 4, charges: 52, motor_reboots: 3,
       skills: { kick: 64, bow: 12 }, hottest_motor_c: 66, hottest_cpu_c: 71,
-      tallies: {}, lows: {},
+      tallies: { photos: 37, sounds: 512, beak_flaps: 2_040, gait_changes: 6, upside_down_s: 40, video_s: 5_400, remote_visits: 12 },
+      lows: { closest_mm: 18 },
       highs: { top_speed_mps: 0.34, walk_streak_m: 212, tilt_survived_deg: 38, spin_dps: 410, on_one_charge_s: 9_400 },
     },
+    last_version: '0.24.2',
     motors: JOINTS.map((joint, i) => ({
       id: 10 + i,
       joint,
@@ -144,7 +160,7 @@ export function installMock() {
       { at: born + 40 * day, kind: 'swap', text: 'new servo in left_knee' },
       { at: born + 41 * day, kind: 'note', text: 'reglued the beak' },
       { at: born + 60 * day, kind: 'update', text: 'updated to 0.6.0' },
-      { at: born + 70 * day, kind: 'charge', text: 'charged' },
+      { at: born + 66 * day, kind: 'charge', text: 'charged' },
     ],
   };
 
@@ -272,6 +288,9 @@ export function installMock() {
       case 'set_name':
         setupName = String(a.name);
         return { name: setupName };
+      case 'set_looks':
+        looks = { colour: String(a.colour), pattern: String(a.pattern) };
+        return looks;
       case 'net_scan':
         return new Promise((done) =>
           setTimeout(
@@ -304,7 +323,7 @@ export function installMock() {
       case 'system_info':
         if (MOCK_REACH && UNREACHABLE[MOCK_REACH]) throw UNREACHABLE[MOCK_REACH];
         if (MOCK === 'setup') return { name: setupName, serial: 'mock-new', uptime_seconds: 30 };
-        return { name: 'Ducky-Duck', serial: null, uptime_seconds: 3600 };
+        return { name: 'Ducky-Duck', serial: null, uptime_seconds: 3600, looks };
       case 'account_status':
         return { account: null };
       case 'robot_volume':
@@ -330,7 +349,7 @@ export function installMock() {
         if (typeof a.ring === 'string') ring = a.ring;
         return osNow();
       case 'robot_greeting':
-        return { api_version: 70, daemon_version: 'mock', revision: null };
+        return { api_version: 78, daemon_version: 'mock', revision: null };
       case 'robot_mode':
         return {
           mode: rolling ? 'roller' : 'walk',
@@ -352,6 +371,27 @@ export function installMock() {
           else enabled = true;
         }
         return yes;
+      // A blank card touched a moment after each wait starts, a new one each
+      // time; written, it reads back as what was written.
+      case 'nfc_read':
+        return new Promise((done) =>
+          setTimeout(() => {
+            // The read back after a write (the setup's 10 s one) is the card
+            // just written; a wait for a card (30 s) is a new blank one.
+            const value = a.timeoutS === 10 ? nfcWritten.shift() : undefined;
+            if (value !== undefined) {
+              done({ read: true, uid: `mock-tag-${nfcTag}`, records: [{ type: 'text', value }] });
+              return;
+            }
+            nfcTag += 1;
+            done({ read: true, uid: `mock-tag-${nfcTag}`, records: [] });
+          }, 1200),
+        );
+      case 'nfc_write':
+        nfcWritten.push(String(a.text));
+        return new Promise((done) =>
+          setTimeout(() => done({ written: true, uid: `mock-tag-${nfcTag}` }), 900),
+        );
       case 'nfc_hold':
         // `&nohold`: a duck from before `nfc.hold` (v75).
         return !params.has('nohold');
@@ -385,6 +425,14 @@ export function installMock() {
         return { photos: [] };
       case 'robot_vetbook':
         return vetbook;
+      case 'vetbook_share':
+        return new Promise((r) => setTimeout(r, 1_500)).then(() => ({
+          url: 'https://pollen-robotics-microduck-vetbook.hf.space/d/someone/mock-duck',
+          image: 'https://pollen-robotics-microduck-vetbook.hf.space/d/someone/mock-duck/card.png',
+          dataset: 'someone/mock-duck-vetbook',
+          card: 'polaroid',
+          listed: !!a.listed,
+        }));
       case 'robot_vetbook_note':
         vetbook.events.push({ at: Math.floor(Date.now() / 1000), kind: 'note', text: String(a.text) });
         return {};
@@ -399,6 +447,10 @@ export function installMock() {
           lines: [`Dec 01 09:58:01 ${String(a.unit)}[412]: started`, '-- restarted --'],
           truncated: false,
         };
+      case 'plugin:opener|open_url':
+        // The browser stands in for the phone's: links open in a new tab.
+        window.open(String(a.url), '_blank', 'noopener');
+        return null;
       case 'ensure_local_network':
         throw new Error('no video in the mock');
       default:

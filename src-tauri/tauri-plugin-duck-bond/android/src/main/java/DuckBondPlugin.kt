@@ -3,6 +3,7 @@ package com.pollenrobotics.duckbond
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
+import android.content.pm.ActivityInfo
 import android.content.ContentValues
 import android.os.Environment
 import android.provider.MediaStore
@@ -82,6 +83,19 @@ class DuckBondPlugin(private val activity: Activity) : Plugin(activity) {
         receiver?.let { activity.unregisterReceiver(it) }
         receiver = null
         if (error == null) invoke.resolve() else invoke.reject(error)
+    }
+
+    /** Held in landscape (`on`, either way up) while driving, so turning the phone does not
+     *  turn the page; back to following the phone otherwise. */
+    @Command
+    fun landscape(invoke: Invoke) {
+        val args = invoke.parseArgs(ImmersiveArgs::class.java)
+        activity.runOnUiThread {
+            activity.requestedOrientation =
+                if (args.on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            invoke.resolve()
+        }
     }
 
     /**

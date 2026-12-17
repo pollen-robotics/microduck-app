@@ -108,7 +108,7 @@ export default function Profile({
 
       <button className="row profile-settings" onClick={onHelp}>
         <span className="row-main">Get help</span>
-        <span className="row-sub">something not right? send us a report</span>
+        <span className="row-sub">troubleshooting, Discord, or a report</span>
         <span className="chev" aria-hidden>
           ›
         </span>
