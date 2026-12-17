@@ -4352,16 +4352,12 @@ button.land-key.word {
 /* The app's own version (AppVersion.tsx), selectable to paste in a message. */
 .app-version {
   display: block;
-  margin-top: 8px;
+  margin-top: 24px;
   color: var(--dim);
   font-size: 12px;
   text-align: center;
   -webkit-user-select: text;
   user-select: text;
-}
-
-.help .app-version {
-  margin-top: 24px;
 }
 
 /* What to try first, when the duck could not be reached. */

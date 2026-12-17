@@ -19,7 +19,6 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import Account from './Account';
-import AppVersion from './AppVersion';
 import PrivacyLink from './PrivacyLink';
 import Scanner, { decodeImage } from './Scanner';
 import ErrorNote from './ErrorNote';
@@ -364,7 +363,6 @@ function Power({ onYes }: { onYes: () => void }) {
       </button>
       <div className="privacy-foot">
         <PrivacyLink />
-        <AppVersion />
       </div>
     </>
   );
