@@ -453,6 +453,8 @@ export function installMock() {
         return null;
       case 'ensure_local_network':
         throw new Error('no video in the mock');
+      case 'plugin:app|version':
+        return '0.11.0';
       default:
         return null;
     }
