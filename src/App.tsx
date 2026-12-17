@@ -21,6 +21,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import AppUpdate from './screens/AppUpdate';
 import Ducks from './screens/Ducks';
 import Drive from './screens/Drive';
 import Fallback from './screens/Fallback';
@@ -309,6 +310,7 @@ export default function App() {
           onSetUp={() => setView({ at: 'setup' })}
           onHelp={(robot) => setView({ at: 'help', address: robot?.address ?? null })}
         />
+        <AppUpdate />
       </main>
     );
 

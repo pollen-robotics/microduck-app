@@ -113,13 +113,13 @@ mod credential_tests {
     #[test]
     fn the_whole_qr_line_parses_to_the_same_credential_as_the_code() {
         let code = format!("md1:duck-ccf2:{}", "ab".repeat(32));
-        let line = format!("202004743264300098:{code}");
+        let line = format!("200000000000000001:{code}");
         let from_line = SecureCredential::parse(&line).unwrap();
         assert!(from_line == SecureCredential::parse(&code).unwrap());
         assert_eq!(from_line.spelled(), code);
         // Only an 18-digit serial is a prefix; anything else is not a setup code.
         assert!(SecureCredential::parse(&format!("12345:{code}")).is_none());
-        assert!(SecureCredential::parse(&format!("20200474326430009x:{code}")).is_none());
+        assert!(SecureCredential::parse(&format!("20000000000000000x:{code}")).is_none());
     }
 
     #[test]

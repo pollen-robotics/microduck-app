@@ -35,6 +35,7 @@ import {
 } from '../robot/api';
 import { adviceFor, causeOf, type PhoneSide } from '../robot/reach';
 import { buildReport, phoneOnlyReport, sendReport } from '../robot/report';
+import AppVersion from './AppVersion';
 import ErrorNote from './ErrorNote';
 import { usePrivacyPolicy } from './PrivacyLink';
 import { useBack } from '../robot/backButton';
@@ -247,6 +248,7 @@ export default function Help({ address, link, inRobot, onDone }: Props) {
           </button>
         </div>
         {opening && <ErrorNote text={opening} />}
+        <AppVersion />
       </div>
     );
 

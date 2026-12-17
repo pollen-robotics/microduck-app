@@ -19,7 +19,8 @@
  *
  * **Get help is here too**, because this is where somebody whose duck will
  * not connect is stuck: on a card that is not found or would not open, and at
- * the bottom for the rest (`Help.tsx` tries once, then says why).
+ * the bottom for the rest (`Help.tsx` tries once, then says why). With no duck
+ * yet it is there all the same: a first setup that fails ends up here.
  */
 
 import { useEffect, useState, type CSSProperties } from 'react';
@@ -366,9 +367,14 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
             </button>
           </div>
         ) : (
-          <button className="md-go" onClick={() => onSetUp(offer)}>
-            Set up a new Microduck
-          </button>
+          <>
+            <button className="md-go" onClick={() => onSetUp(offer)}>
+              Set up a new Microduck
+            </button>
+            <button className="md-text wide" onClick={() => onHelp(null)}>
+              Help
+            </button>
+          </>
         )}
       </div>
     </div>

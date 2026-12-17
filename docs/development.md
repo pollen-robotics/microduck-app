@@ -161,6 +161,46 @@ signs with, when they expire and how to replace one are in
 [`KEY_ROTATION.md`](../KEY_ROTATION.md).
 
 
+## Telling people there is a new version
+
+The app cannot update itself; the stores do that. It shows a popup on My ducks
+whose button opens its store page (`src/robot/appUpdate.ts`), from a public
+file it reads at most once a day: `latest.json` in the Hugging Face dataset
+`pollen-robotics/microduck-app-release`.
+
+```json
+{
+  "ios": { "latest": "0.12.0", "url": "https://apps.apple.com/app/id…" },
+  "android": { "latest": "0.12.0", "url": "https://play.google.com/store/apps/details?id=…" }
+}
+```
+
+**The file is written by `app-release.yml`**, which looks at the two public
+listings every six hours and publishes what they say. So putting a version on
+the App Store and on Google Play stays a thing done by hand, and the popup
+follows once people can really install it, each platform in its own time. To
+not wait for the next look:
+
+```bash
+gh workflow run app-release.yml
+```
+
+Google has no public API for this, so the version is read out of the Play
+page. If that page changes the job goes red and the file keeps what it said.
+
+It needs the dataset to exist and be public, and one secret, `HF_TOKEN`: a
+fine-grained Hugging Face token that can write to that dataset and nothing
+else.
+
+`scripts/app-minimum.json` is the one part decided by hand: an app older than
+the version there is told on every launch that it is no longer supported. It
+can still be used. `null` is no minimum. `node scripts/app-release.mjs` shows
+what would be published.
+
+The app opens only links on `apps.apple.com`, `testflight.apple.com` and
+`play.google.com`, whatever the file says.
+
+
 ## Android
 
 **To give the app to somebody else, take the APK off CI.** Every push builds a
