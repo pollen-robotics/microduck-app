@@ -42,14 +42,17 @@ export type PhoneSide = {
   scan_error: string | null;
   /** What the sweep heard of the duck: `null` when it did not, or never looked. */
   seen: { rssi: number | null; serves_us: boolean; bonded: boolean; connected: boolean; on_wifi: boolean } | null;
+  /** The sweep heard it busy: something else is connected to it. */
+  in_use: boolean;
   /** How the one attempt to connect failed, if it was made and did. */
   connect_error: string | null;
   /** What this app concluded from the three. */
   cause: Cause | null;
 };
 
-export function causeOf(side: Pick<PhoneSide, 'scan_error' | 'seen' | 'connect_error'>): Cause {
+export function causeOf(side: Pick<PhoneSide, 'scan_error' | 'seen' | 'in_use' | 'connect_error'>): Cause {
   if (side.scan_error) return 'bluetooth';
+  if (side.in_use) return 'held';
   if (!side.seen) return 'not-seen';
   const e = side.connect_error ?? '';
   if (isPinError(e)) return 'code';

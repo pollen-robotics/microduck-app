@@ -106,6 +106,7 @@ pub fn run() {
             commands::look_around,
             commands::open_known,
             commands::forget_robot,
+            commands::let_go,
             commands::robot_chirp,
             commands::robot_sound,
             commands::robot_play,

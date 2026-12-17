@@ -602,8 +602,9 @@ export type Remembered = {
 };
 
 /** Mirrors `crate::remembered::Sighting`: a known robot, and whether this
- *  sweep heard it. */
-export type Sighting = { robot: Remembered; seen: Advertised | null };
+ *  sweep heard it. `in_use`: heard, but something else is connected to it, so
+ *  `seen` is `null`. */
+export type Sighting = { robot: Remembered; seen: Advertised | null; in_use: boolean };
 
 /** Mirrors `crate::remembered::Nearby`. `new` is every robot heard that
  *  matches no known one, those without a network first. */
@@ -619,6 +620,8 @@ export const openKnown = (address: string, serial: string | null, pin?: string) 
   invoke<void>('open_known', { address, serial, pin: pin ?? null });
 export const forgetRobot = (robot: Remembered) =>
   invoke<void>('forget_robot', { serial: robot.serial, address: robot.address });
+/** Close the link to the robot the session holds, still knowing it. */
+export const letGo = () => invoke<void>('let_go');
 /** Make it quack, so it can be told from the others. */
 export const robotChirp = () => invoke<unknown>('robot_chirp');
 

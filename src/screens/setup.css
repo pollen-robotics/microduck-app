@@ -924,6 +924,9 @@
   background: var(--orange);
   animation: md-blinkdot 1.2s ease-in-out infinite;
 }
+.md-tile.in-use .where::before {
+  background: var(--orange);
+}
 .md-tile.away img {
   opacity: 0.45;
   filter: grayscale(0.6);

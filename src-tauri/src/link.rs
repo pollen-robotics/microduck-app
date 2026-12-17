@@ -8,7 +8,9 @@
 //! refused. Keeping them in one place is how a refusal ends up being retried
 //! and a drop ends up being reported to the user.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use duck_ble::adv;
 use duck_ble::framing::{self, Reassembler};
@@ -77,6 +79,83 @@ pub fn reached(address: &str) {
     if !reached.iter().any(|a| a == address) {
         reached.push(address.to_owned());
     }
+}
+
+/// The address this app last let go of, and when.
+static LET_GO: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+
+/// How long after letting go a busy broadcast may still be this app's doing.
+/// `btd` takes up to about 5 s to turn connectable again after a session.
+const LET_GO_GRACE: Duration = Duration::from_secs(15);
+
+fn just_let_go() -> Option<String> {
+    let let_go = LET_GO.lock().unwrap();
+    let (address, at) = let_go.as_ref()?;
+    (at.elapsed() < LET_GO_GRACE).then(|| address.clone())
+}
+
+/// What one sweep heard.
+pub struct Sweep {
+    /// Everything that can be connected to, ours first.
+    pub seen: Vec<Advertised>,
+    /// Names of robots something else is connected to: see [`in_use`].
+    pub in_use: Vec<String>,
+}
+
+/// Which devices are on the air during a sweep, as against only listed.
+///
+/// Every tick of a sweep lists every device since the app started, with its
+/// last advertisement (see [`ECHOES`]), so being listed says nothing about
+/// now. Signal strength does: it moves from one advertisement to the next,
+/// and a listing nobody is refreshing keeps the same one for good.
+#[derive(Default)]
+struct OnAir {
+    last: Option<HashMap<String, Option<i16>>>,
+    heard: HashSet<String>,
+}
+
+impl OnAir {
+    fn tick<'a>(&mut self, batch: impl Iterator<Item = (&'a str, Option<i16>)>) {
+        let now: HashMap<String, Option<i16>> = batch
+            .map(|(address, rssi)| (address.to_owned(), rssi))
+            .collect();
+        if let Some(last) = &self.last {
+            for (address, rssi) in &now {
+                if last.get(address) != Some(rssi) {
+                    self.heard.insert(address.clone());
+                }
+            }
+        }
+        self.last = Some(now);
+    }
+}
+
+/// The robots something else is connected to, by name: on the air as busy, and
+/// not as connectable.
+///
+/// **By name**, because a busy robot broadcasts from an address nobody has
+/// seen before. Never one this app is connected to, or has just let go of:
+/// then it is this app that made it busy.
+fn in_use(
+    listed: &[Advertised],
+    on_air: &HashSet<String>,
+    just_let_go: Option<&str>,
+) -> Vec<String> {
+    let mut names: Vec<String> = listed
+        .iter()
+        .filter(|d| d.busy && d.serves_us && !d.name.is_empty() && on_air.contains(&d.address))
+        .map(|d| d.name.clone())
+        .collect();
+    names.sort();
+    names.dedup();
+    names.retain(|name| {
+        !listed.iter().filter(|d| d.name == *name).any(|d| {
+            d.connected
+                || just_let_go == Some(d.address.as_str())
+                || (!d.busy && on_air.contains(&d.address))
+        })
+    });
+    names
 }
 
 /// Note the echoes in one sweep, and drop every echo ever noted.
@@ -215,7 +294,7 @@ impl Advertised {
 /// CoreBluetooth returns only peripherals matching the filter, and a later
 /// lookup by identifier can then match nothing else. The Reachy Mini app's scan
 /// core arrived at the same rule independently.
-pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> {
+pub async fn scan(handler: &'static Handler) -> Result<Sweep, String> {
     let _one_at_a_time = SWEEPING.lock().await;
     permission_ready().await?;
     radio_ready(handler).await?;
@@ -232,10 +311,12 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
     // answer rather than something to accumulate.
     let drain = tokio::spawn(async move {
         let mut last: Vec<BleDevice> = Vec::new();
+        let mut on_air = OnAir::default();
         while let Some(batch) = rx.recv().await {
+            on_air.tick(batch.iter().map(|d| (d.address.as_str(), d.rssi)));
             last = batch;
         }
-        last
+        (last, on_air.heard)
     });
     handler
         .discover(Some(tx), SCAN_MS, ScanFilter::None, false)
@@ -248,9 +329,14 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
             )
         })?;
 
-    let devices = drain.await.map_err(|e| e.to_string())?;
+    let (devices, on_air) = drain.await.map_err(|e| e.to_string())?;
 
-    let mut seen = without_echoes(devices.iter().map(Advertised::from).collect());
+    let listed: Vec<Advertised> = devices.iter().map(Advertised::from).collect();
+    let in_use = in_use(&listed, &on_air, just_let_go().as_deref());
+    if !in_use.is_empty() {
+        tracing::info!(?in_use, "connected to something else");
+    }
+    let mut seen = without_echoes(listed);
     for d in seen.iter().filter(|d| d.plausible()) {
         tracing::debug!(
             address = %d.address, name = %d.name, connected = d.connected,
@@ -265,7 +351,7 @@ pub async fn scan(handler: &'static Handler) -> Result<Vec<Advertised>, String> 
             std::cmp::Reverse(d.rssi.unwrap_or(i16::MIN)),
         )
     });
-    Ok(seen)
+    Ok(Sweep { seen, in_use })
 }
 
 /// Ask for the radio, on the platform that makes you ask at runtime.
@@ -355,6 +441,11 @@ impl Link {
         address: &str,
         on_drop: impl FnOnce() + Send + 'static,
     ) -> Result<(Self, mpsc::UnboundedReceiver<String>), String> {
+        let held = address.to_owned();
+        let on_drop = move || {
+            *LET_GO.lock().unwrap() = Some((held, Instant::now()));
+            on_drop();
+        };
         handler
             .connect(address, OnDisconnectHandler::from_sync(on_drop), false)
             .await
@@ -365,14 +456,20 @@ impl Link {
         // link: a callback holding a live sender forever would keep the
         // reassembler task alive across reconnects.
         let sink = Arc::new(Mutex::new(Some(chunk_tx)));
-        handler
+        if let Err(e) = handler
             .subscribe(RPC_UUID, None, move |data: Vec<u8>| {
                 if let Some(tx) = sink.lock().unwrap().as_ref() {
                     let _ = tx.send(data);
                 }
             })
             .await
-            .map_err(|e| e.to_string())?;
+        {
+            // Hang up, or the retry reuses this link. Android can come out of a
+            // "services changed" from the robot with an empty list of services
+            // that it keeps for as long as the link lasts.
+            let _ = handler.disconnect().await;
+            return Err(e.to_string());
+        }
 
         let mtu = handler.mtu().await.unwrap_or(FLOOR_MTU as u16);
         let chunk = usize::from(mtu).saturating_sub(ATT_HEADER).max(FLOOR_MTU);
@@ -509,6 +606,73 @@ mod tests {
         let seen = without_echoes(vec![robot, echo]);
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].ipv4.as_deref(), Some("192.168.0.35"));
+    }
+
+    fn named(name: &str, address: &str, busy: bool) -> Advertised {
+        let mut d = heard(address, false);
+        d.name = name.into();
+        d.busy = busy;
+        d
+    }
+
+    fn on_air(addresses: &[&str]) -> HashSet<String> {
+        addresses.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    /// A listing that never changes is one from earlier; one that changes, or
+    /// turns up during the sweep, is a device talking now.
+    #[test]
+    fn only_a_device_whose_signal_moves_is_on_the_air() {
+        let mut air = OnAir::default();
+        air.tick([("STALE", Some(-50)), ("LIVE", Some(-60))].into_iter());
+        air.tick([("STALE", Some(-50)), ("LIVE", Some(-63))].into_iter());
+        air.tick(
+            [
+                ("STALE", Some(-50)),
+                ("LIVE", Some(-63)),
+                ("LATE", Some(-70)),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(air.heard, on_air(&["LIVE", "LATE"]));
+    }
+
+    /// The connectable listing is from before something else took the robot.
+    #[test]
+    fn a_robot_on_the_air_only_as_busy_is_in_use() {
+        let listed = [
+            named("duck-a", "ROBOT", false),
+            named("duck-a", "BUSY", true),
+        ];
+        assert_eq!(in_use(&listed, &on_air(&["BUSY"]), None), ["duck-a"]);
+    }
+
+    /// A busy broadcast from earlier, from a robot that is off now.
+    #[test]
+    fn a_stale_busy_listing_is_not_in_use() {
+        let listed = [named("duck-a", "BUSY", true)];
+        assert!(in_use(&listed, &on_air(&[]), None).is_empty());
+    }
+
+    #[test]
+    fn a_robot_let_go_of_during_the_sweep_is_not_in_use() {
+        let listed = [
+            named("duck-a", "ROBOT", false),
+            named("duck-a", "BUSY", true),
+        ];
+        assert!(in_use(&listed, &on_air(&["ROBOT", "BUSY"]), None).is_empty());
+    }
+
+    #[test]
+    fn a_robot_this_app_made_busy_is_not_in_use() {
+        let mut listed = [
+            named("duck-a", "ROBOT", false),
+            named("duck-a", "BUSY", true),
+        ];
+        let air = on_air(&["BUSY"]);
+        assert!(in_use(&listed, &air, Some("ROBOT")).is_empty());
+        listed[0].connected = true;
+        assert!(in_use(&listed, &air, None).is_empty());
     }
 
     #[test]

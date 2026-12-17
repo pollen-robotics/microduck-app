@@ -212,8 +212,8 @@ pub fn known_robots(app: AppHandle) -> Vec<Remembered> {
 #[tauri::command]
 pub async fn look_around(app: AppHandle) -> Result<Nearby, String> {
     let handler = tauri_plugin_blec::get_handler().map_err(|e| e.to_string())?;
-    let seen = crate::session::scan(handler).await?;
-    let nearby = remembered::sort(remembered::load(&app), seen);
+    let sweep = crate::session::scan(handler).await?;
+    let nearby = remembered::sort(remembered::load(&app), sweep.seen, &sweep.in_use);
     remembered::note(&app, &nearby);
     Ok(nearby)
 }
@@ -264,6 +264,17 @@ pub async fn forget_robot(
     if session.bound_to().as_deref() == Some(address.as_str()) {
         session.unbind().await;
     }
+    Ok(())
+}
+
+/// Let go of whichever robot this session holds, still knowing it.
+///
+/// Back on My ducks: a session kept open there keeps `btd` advertising as
+/// busy, so the scan on that screen does not offer the robot the app itself
+/// is holding, until `btd` drops the idle session a minute later.
+#[tauri::command]
+pub async fn let_go(session: State<'_, Session>) -> Result<(), String> {
+    session.unbind().await;
     Ok(())
 }
 

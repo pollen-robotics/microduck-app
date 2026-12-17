@@ -31,6 +31,7 @@ import {
   isPinError,
   PIN_NEEDED,
   knownRobots,
+  letGo,
   lookAround,
   openKnown,
   systemInfo,
@@ -75,7 +76,8 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
       lastSweep = value;
       return value;
     });
-  const [looking, setLooking] = useState(false);
+  // True from the start: arriving here always looks, after letting go of the robot.
+  const [looking, setLooking] = useState(true);
   const [error, setError] = useState<string | null>(null);
   /** Which card is connecting, and what went wrong on which. */
   const [opening, setOpening] = useState<string | null>(null);
@@ -116,7 +118,11 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
 
   useEffect(() => {
     void knownRobots().then(setKnown);
-    void look();
+    // Let go of the robot first: one still held advertises as busy, and a sweep
+    // made while the link closes can hear only that broadcast.
+    void letGo()
+      .catch(() => {})
+      .then(look);
   }, []);
 
   async function open(sighting: Sighting, pin?: string) {
@@ -165,7 +171,7 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
     const sighting = nearby?.known.find((s) => keyOf(s.robot) === keyOf(robot));
     return sighting
       ? { sighting: { ...sighting, robot }, swept: true }
-      : { sighting: { robot, seen: null }, swept: false };
+      : { sighting: { robot, seen: null, in_use: false }, swept: false };
   });
   const fresh = nearby?.new ?? [];
 
@@ -228,7 +234,16 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
               const key = keyOf(sighting.robot);
               const here = sighting.seen !== null;
               const state =
-                opening === key ? 'connecting' : here ? 'here' : swept ? 'away' : 'looking';
+                // A sweep running says more than the last one's "not found".
+                opening === key
+                  ? 'connecting'
+                  : here
+                    ? 'here'
+                    : !swept || looking
+                      ? 'looking'
+                      : sighting.in_use
+                        ? 'in-use'
+                        : 'away';
               const colour = duckColour(sighting.robot) ?? 'cream';
               const name = sighting.robot.name || 'a duck';
               return (
@@ -236,7 +251,13 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
                   <button
                     className={`md-tile ${state}`}
                     style={{ '--accent': SHELLS[colour].accent } as CSSProperties}
-                    aria-label={state === 'away' ? `${name}: not found` : `Open ${name}`}
+                    aria-label={
+                      state === 'away'
+                        ? `${name}: not found`
+                        : state === 'in-use'
+                          ? `${name}: in use by another phone or computer`
+                          : `Open ${name}`
+                    }
                     // A duck not found is not a way into the report page:
                     // that is Help's, below.
                     disabled={
@@ -244,6 +265,7 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
                       state === 'looking' ||
                       state === 'connecting' ||
                       state === 'away' ||
+                      state === 'in-use' ||
                       opening !== null
                     }
                     onClick={() => here && void open(sighting)}
@@ -252,6 +274,7 @@ export default function Ducks({ onOpened, onSetUp, onHelp }: Props) {
                       {state === 'connecting' && 'connecting…'}
                       {state === 'here' && (sighting.seen?.ipv4 ? 'nearby · wifi' : 'nearby')}
                       {state === 'away' && 'not found'}
+                      {state === 'in-use' && 'in use'}
                       {state === 'looking' && 'looking…'}
                     </span>
                     <span className="head">
