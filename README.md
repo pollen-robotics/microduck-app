@@ -39,6 +39,12 @@ go over BLE, because that is the link that works when the duck has no network
 yet. Only driving uses wifi: video and the joystick go over WebRTC, to an
 address the robot gives the app over the radio.
 
+So driving needs the phone to reach the duck directly on the wifi. Guest
+networks, networks that keep their devices apart (client isolation), VPNs and
+some phone hotspots block that, even with the phone and the duck on the same
+network: setup and status still work over Bluetooth, but the video stays on
+"Connecting to its eye…" and the joysticks stay off. Put both on the main wifi.
+
 **The protocol lives in Rust, not in the web page.** The app depends on the
 robot's own crates — `duck-ipc-proto` for the messages, `duck-ble` for the
 chunking and the GATT UUIDs — so a protocol change in the daemon breaks this
